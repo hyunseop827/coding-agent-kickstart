@@ -37,7 +37,7 @@ async function main() {
     if (!['A', 'B'].includes(agent.id) || !['codex', 'claude'].includes(agent.cli)) throw new Error('Unsupported agent or CLI.');
     const startup = '.workflow/workflows/' + workflow.id + '/START-' + agent.id + '.md';
     await readFile(path.join(root, startup), 'utf8');
-    const prompt = 'Read ' + startup + ' first. Follow its startup-only instructions. Read the actual project documents and your assigned instructions. Do not implement, test, review, create branches, or resume work on startup.';
+    const prompt = 'Read ' + startup + ' first. Follow its startup-only instructions. Read the actual project documents and your assigned instructions. Do not implement, test, review, create branches, or resume work on startup. Respond in the language used by the project instructions.' + (process.platform === 'win32' ? ' These documents are UTF-8. To prevent Korean text corruption in Windows shell output, read them with Node.js fs.readFileSync(path, "utf8"), JSON-stringify the content, and escape non-ASCII characters as Unicode sequences before printing. Read the decoded JSON text as the document; do not rewrite files or change system encoding settings.' : '');
     plans.push({agent:agent.id, cli:agent.cli, cwd:root, startup, args:[prompt]});
   }
   if (dryRun) {
@@ -84,14 +84,14 @@ async function main() {
         '$p=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(' + quotePS(data) + '))|ConvertFrom-Json; ' +
         '$Host.UI.RawUI.WindowTitle="Workflow Studio / "+$p.agent+" / "+$p.cli; ' +
         'Set-Location -LiteralPath $p.cwd; Write-Host ("Starting agent "+$p.agent+" with "+$p.cli); ' +
-        '[System.IO.File]::WriteAllText($p.receiptPath,(@{pid=$PID;agent=$p.agent;startedAt=[DateTime]::UtcNow.ToString("o")}|ConvertTo-Json),[System.Text.UTF8Encoding]::new($false)); ' +
+        '[System.IO.File]::WriteAllText($p.receiptPath,(@{pid=$PID;agent=$p.agent;startedAt=[DateTime]::UtcNow.ToString("o");processStartedTicks=([Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks.ToString())}|ConvertTo-Json),[System.Text.UTF8Encoding]::new($false)); ' +
         '$agentArgs=@($p.args); & $p.executable @agentArgs; ' +
         'exit $LASTEXITCODE';
       const encoded = encodePS(childSource);
       const result = spawnSync(windowsTerminal,['-w','new','new-tab','--title','Workflow '+plan.agent,powershell,'-NoProfile','-EncodedCommand',encoded],{encoding:'utf8',windowsHide:false,env:childEnv});
       if (result.status !== 0) throw new Error('Could not open the terminal for agent ' + plan.agent + '. Earlier agents may already be open.');
       const deadline=Date.now()+10000;
-      while(Date.now()<deadline){try{const receipt=JSON.parse(await readFile(plan.receiptPath,'utf8'));if(receipt.agent===plan.agent&&Number.isInteger(receipt.pid)){plan.terminalPid=receipt.pid;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
+      while(Date.now()<deadline){try{const receipt=JSON.parse(await readFile(plan.receiptPath,'utf8'));if(receipt.agent===plan.agent&&Number.isInteger(receipt.pid)&&/^[0-9]+$/.test(receipt.processStartedTicks||'')){plan.terminalPid=receipt.pid;plan.terminalStartedTicks=receipt.processStartedTicks;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
       if(!plan.terminalPid)throw new Error('The Windows Terminal window did not acknowledge startup for '+plan.agent+'. Inspect the opened window before retrying.');
     } else {
       const commandPath = path.join(runDir, plan.agent + '.command');
@@ -101,7 +101,7 @@ async function main() {
       const result = spawnSync('/usr/bin/open', ['-a','Terminal',commandPath], {encoding:'utf8'});
       if (result.status !== 0) throw new Error('Could not open Terminal for agent ' + plan.agent + '. Earlier agents may already be open.');
     }
-    if(plan.cli==='codex'){const session=native.metadata.agents.find(item=>item.agent===plan.agent);session.terminalPid=plan.terminalPid||null;session.startupStatus='requested_in_native_cli';await saveNativeSessions(root,native.metadata);}
+    if(plan.cli==='codex'){const session=native.metadata.agents.find(item=>item.agent===plan.agent);session.terminalPid=plan.terminalPid||null;session.terminalStartedTicks=plan.terminalStartedTicks||null;session.startupStatus='requested_in_native_cli';await saveNativeSessions(root,native.metadata);}
     console.log('Opened ' + plan.agent + ' / ' + plan.cli + (plan.terminalPid ? ' / terminal PID ' + plan.terminalPid : ''));
   }
   await writeFile(path.join(runDir, 'launch.json'), JSON.stringify({runId,workflowId:workflow.id,plans},null,2));

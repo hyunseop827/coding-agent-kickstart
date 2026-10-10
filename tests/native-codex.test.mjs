@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {PassThrough,Writable} from 'node:stream';
+import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
@@ -17,10 +18,12 @@ async function fixture(t){
   t.after(()=>rm(root,{recursive:true,force:true}));
   const lib=path.join(root,'.workflow','lib');await mkdir(lib,{recursive:true});
   await writeFile(path.join(lib,'native-codex.mjs'),getNativeCodexSource());
-  const native=await import(pathToFileURL(path.join(lib,'native-codex.mjs')).href);
+  const implementation=await import(pathToFileURL(path.join(lib,'native-codex.mjs')).href);
+  const noNativeProcesses=async()=>({check:async()=>{},close:()=>{}});
+  const native={...implementation,createNativeStageAdapter:options=>implementation.createNativeStageAdapter({windowMonitorFactory:noNativeProcesses,...options}),deliverNativeNotice:options=>implementation.deliverNativeNotice({windowMonitorFactory:noNativeProcesses,...options})};
   const workflow={id:'reverse',name:'자유 역할',primaryAgent:'B',agents:[{id:'A',enabled:true,cli:'codex',role:'검증',editMode:'configured'},{id:'B',enabled:true,cli:'codex',role:'구현',editMode:'configured'}]};
   const config={schemaVersion:2,project:{name:'테스트'},defaultWorkflowId:workflow.id,workflows:[workflow]};
-  const metadata={schemaVersion:1,root,workflowId:workflow.id,configHash:native.configurationHash(config),configSnapshot:config,agents:workflow.agents.map(agent=>({agent:agent.id,cli:'codex',threadId:ids[agent.id],terminalPid:process.pid}))};
+  const metadata={schemaVersion:1,root,workflowId:workflow.id,configHash:native.configurationHash(config),configSnapshot:config,agents:workflow.agents.map(agent=>({agent:agent.id,cli:'codex',threadId:ids[agent.id],terminalPid:process.pid,terminalStartedTicks:'1234567890'}))};
   await native.saveNativeSessions(root,metadata);
   const attemptDir=path.join(root,'attempt');await mkdir(attemptDir);
   return {root,native,workflow,config,metadata,attemptDir};
@@ -29,6 +32,10 @@ function mockConnection(handler){
   const calls=[],listeners=new Set(),closers=new Set();let closed=false;
   const connection={calls,get closed(){return closed;},async rpc(method,params){calls.push({method,params});return handler(method,params,connection);},emit(message){for(const fn of listeners)fn(message);},onMessage(fn){listeners.add(fn);return()=>listeners.delete(fn);},onClose(fn){closers.add(fn);return()=>closers.delete(fn);},close(){closed=true;},send(){}};
   return connection;
+}
+function fakeWindowMonitor(){
+  let notify,lost;const state={checks:0,closes:0,sessions:[]};
+  return {state,factory:async({sessions,onLost})=>{state.sessions=sessions;notify=onLost;return {check:async()=>{state.checks++;if(lost)throw lost;},close:()=>{state.closes++;notify=null;}};},lose(agent='A'){lost=new Error('Required native CLI window '+agent+' closed.');lost.name='AbortError';lost.code='NATIVE_WINDOW_CLOSED';notify?.(lost);return lost;}};
 }
 function serverFrame(opcode,payload,fin=true){
   const value=Buffer.from(payload);let header;
@@ -268,4 +275,85 @@ test('unknown start transport failure remains uncertain and never interrupts an 
   const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
   await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir}),error=>{assert.equal(error.cleanupRequired,true);return true;});
   assert.ok(!connection.calls.some(call=>call.method==='turn/interrupt'));
+});
+
+test('window loss before dispatch or while waiting never interrupts the existing user turn',async t=>{
+  for(const beforeDispatch of [true,false]){
+    const {root,native,workflow,attemptDir}=await fixture(t);const monitor=fakeWindowMonitor();let connections=0;
+    const connection=mockConnection(method=>method==='thread/read'?{thread:{status:{type:'active'}}}:{});
+    const factory=async options=>{const value=await monitor.factory(options);if(beforeDispatch)monitor.lose();return value;};
+    const adapter=native.createNativeStageAdapter({root,windowMonitorFactory:factory,connectionFactory:async()=>{connections++;return connection;},onEvent:event=>{if(event.type==='waiting_for_cli')queueMicrotask(()=>monitor.lose());}});
+    await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir}),error=>error.code==='NATIVE_WINDOW_CLOSED');
+    assert.equal(connections,beforeDispatch?0:1);assert.equal(monitor.state.closes,1);assert.ok(!connection.calls.some(call=>call.method==='turn/start'||call.method==='turn/interrupt'));
+  }
+});
+
+test('losing either required window interrupts only the owned stage and never returns a done result',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);const monitor=fakeWindowMonitor();
+  const connection=mockConnection((method,params,c)=>{
+    if(method==='thread/read')return {thread:{status:{type:'idle'}}};
+    if(method==='turn/start')return {turn:{id:'owned-b'}};
+    if(method==='turn/interrupt'){c.emit({method:'turn/completed',params:{threadId:ids.B,turn:{id:'owned-b',status:'interrupted'}}});return {};}return {};
+  });
+  const adapter=native.createNativeStageAdapter({root,windowMonitorFactory:monitor.factory,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[1],prompt:'B work',attemptDir,onSession:async value=>{if(value.turnId)monitor.lose('A');}}),error=>{assert.equal(error.code,'NATIVE_WINDOW_CLOSED');assert.equal(Boolean(error.cleanupRequired),false);return true;});
+  assert.deepEqual(monitor.state.sessions.map(session=>session.agent),['A','B']);assert.deepEqual(connection.calls.filter(call=>call.method==='turn/interrupt').map(call=>call.params),[{threadId:ids.B,turnId:'owned-b'}]);assert.equal(monitor.state.closes,1);
+});
+
+test('window loss wins over a simultaneous completed result without interrupting an already finished turn',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);const monitor=fakeWindowMonitor();
+  const connection=mockConnection((method,params,c)=>{
+    if(method==='thread/read')return {thread:{status:{type:'idle'}}};
+    if(method==='turn/start'){c.emit({method:'item/completed',params:{threadId:ids.A,turnId:'done',item:{type:'agentMessage',text:JSON.stringify(final)}}});c.emit({method:'turn/completed',params:{threadId:ids.A,turn:{id:'done',status:'completed'}}});return {turn:{id:'done'}};}return {};
+  });
+  const adapter=native.createNativeStageAdapter({root,windowMonitorFactory:monitor.factory,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir,onSession:async value=>{if(value.turnId)monitor.lose();}}),error=>error.code==='NATIVE_WINDOW_CLOSED');
+  assert.ok(!connection.calls.some(call=>call.method==='turn/interrupt'));assert.equal(monitor.state.closes,1);await assert.rejects(readFile(path.join(attemptDir,'result.json')),error=>error.code==='ENOENT');
+});
+
+test('unconfirmed owned-turn interruption after window loss preserves cleanup required',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);const monitor=fakeWindowMonitor();
+  const connection=mockConnection(method=>method==='thread/read'?{thread:{status:{type:'idle'}}}:method==='turn/start'?{turn:{id:'uncertain'}}:{});
+  const adapter=native.createNativeStageAdapter({root,windowMonitorFactory:monitor.factory,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir,onSession:async value=>{if(value.turnId)monitor.lose();}}),error=>{assert.equal(error.code,'NATIVE_WINDOW_CLOSED');assert.equal(error.cleanupRequired,true);return true;});
+  assert.deepEqual(connection.calls.filter(call=>call.method==='turn/interrupt').map(call=>call.params),[{threadId:ids.A,turnId:'uncertain'}]);assert.equal(monitor.state.closes,1);
+});
+
+test('notice window loss fails only that delivery and disposes its finite observer',async t=>{
+  const {root,native}=await fixture(t);const monitor=fakeWindowMonitor();
+  const connection=mockConnection((method,params,c)=>{if(method==='thread/read')return {thread:{status:{type:'idle'}}};if(method==='turn/start')return {turn:{id:'notice-owned'}};if(method==='turn/interrupt'){c.emit({method:'turn/completed',params:{threadId:ids.A,turn:{id:'notice-owned',status:'interrupted'}}});return {};}return {};});
+  await assert.rejects(native.deliverNativeNotice({root,agentId:'A',notice:{status:'completed'},windowMonitorFactory:monitor.factory,connectionFactory:async()=>connection,onSession:async value=>{if(value.turnId)monitor.lose();}}),error=>{assert.equal(error.code,'NATIVE_WINDOW_CLOSED');assert.equal(Boolean(error.cleanupRequired),false);return true;});
+  assert.deepEqual(connection.calls.filter(call=>call.method==='turn/interrupt').map(call=>call.params),[{threadId:ids.A,turnId:'notice-owned'}]);assert.equal(monitor.state.closes,1);
+});
+
+test('successful stage and preflight dispose their observers and verify liveness immediately before returning',async t=>{
+  const {root,native,config,workflow,attemptDir}=await fixture(t);const monitors=[];
+  const factory=async options=>{const monitor=fakeWindowMonitor();monitors.push(monitor);return monitor.factory(options);};
+  const connection=mockConnection((method,params,c)=>{if(method==='thread/read')return {thread:{status:{type:'idle'}}};if(method==='turn/start'){c.emit({method:'item/completed',params:{threadId:ids.A,turnId:'success',item:{type:'agentMessage',text:JSON.stringify(final)}}});c.emit({method:'turn/completed',params:{threadId:ids.A,turn:{id:'success',status:'completed'}}});return {turn:{id:'success'}};}return {};});
+  const adapter=native.createNativeStageAdapter({root,windowMonitorFactory:factory,connectionFactory:async()=>connection});await adapter.preflight(['codex'],{snapshot:{config,workflow}});const result=await adapter({agent:workflow.agents[0],prompt:'work',attemptDir});
+  assert.equal(result.result.status,'done');assert.equal(monitors.length,2);assert.deepEqual(monitors.map(monitor=>monitor.state.closes),[1,1]);assert.deepEqual(monitors.map(monitor=>monitor.state.checks),[2,4]);
+});
+
+test('observer cleanup failure cannot hide an uncertain native turn or clear its cleanup flag',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);
+  const connection=mockConnection(method=>{if(method==='thread/read')return {thread:{status:{type:'idle'}}};if(method==='turn/start')throw new Error('native submission outcome unknown');return {};});
+  const windowMonitorFactory=async()=>({check:async()=>{},close:async()=>{throw new Error('observer still exiting');}});
+  const adapter=native.createNativeStageAdapter({root,windowMonitorFactory,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir}),error=>{assert.equal(error.cleanupRequired,true);assert.match(error.message,/native submission outcome unknown/);assert.match(error.monitorCleanupError,/observer still exiting/);return true;});
+  assert.ok(!connection.calls.some(call=>call.method==='turn/interrupt'));
+});
+
+test('an observer kill error is not evidence that its spawned helper exited', {skip:process.platform!=='win32'},async t=>{
+  const {native,metadata}=await fixture(t);const child=new EventEmitter();let killCalls=0;
+  Object.assign(child,{pid:2147483647,exitCode:null,signalCode:null,stdout:new PassThrough(),stderr:new PassThrough(),stdin:new Writable({write(chunk,encoding,callback){callback();}}),kill(){killCalls++;child.emit('error',new Error('mock helper kill denied'));return false;}});
+  t.after(()=>{child.stdout.destroy();child.stderr.destroy();child.stdin.destroy();});
+  const monitor=await native.createWindowsWindowMonitor({sessions:metadata.agents,spawnProcess:()=>{queueMicrotask(()=>child.stdout.write('{"type":"ready"}\n'));return child;}});
+  await assert.rejects(monitor.close(),/could not confirm its own exit/);assert.equal(killCalls,1);
+});
+
+test('a helper spawn failure has no process to reap and preserves the actual startup error', {skip:process.platform!=='win32'},async t=>{
+  const {native,metadata}=await fixture(t);const child=new EventEmitter();let killCalls=0;
+  Object.assign(child,{pid:undefined,exitCode:null,signalCode:null,stdout:new PassThrough(),stderr:new PassThrough(),stdin:new Writable({write(chunk,encoding,callback){callback();}}),kill(){killCalls++;return false;}});
+  t.after(()=>{child.stdout.destroy();child.stderr.destroy();child.stdin.destroy();});
+  await assert.rejects(native.createWindowsWindowMonitor({sessions:metadata.agents,spawnProcess:()=>{queueMicrotask(()=>child.emit('error',new Error('mock spawn unavailable')));return child;}}),/mock spawn unavailable/);assert.equal(killCalls,0);
 });
