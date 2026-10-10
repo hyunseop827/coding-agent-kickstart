@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {RESULT_SCHEMA,createDisabledHandoff,normalizeHandoff,validateHandoff,createHandoffPreset,getHandoffModelSource} from '../dist/handoff-model.mjs';
+import {RESULT_SCHEMA,createDisabledHandoff,normalizeHandoff,validateHandoff,createHandoffPreset,getHandoffModelSource} from '../public/handoff-model.mjs';
 
 const agents=()=>[{id:'A',enabled:true,cli:'claude',role:'임의 역할 A'},{id:'B',enabled:true,cli:'codex',role:'임의 역할 B'}];
 

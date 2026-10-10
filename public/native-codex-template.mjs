@@ -1,0 +1,228 @@
+/** Official Codex daemon transport and native TUI session binding, bundled into each ZIP. */
+export function getNativeCodexSource() {
+  return String.raw`import {readFile,writeFile,mkdir,rename,stat,readdir,access,open,unlink} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {spawn,spawnSync} from 'node:child_process';
+
+export const configurationHash=config=>createHash('sha256').update(JSON.stringify(config)).digest('hex');
+const isAlive=pid=>{if(!Number.isInteger(pid)||pid<1)return false;try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
+export function childEnvironment(){const env={...process.env};for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE'])delete env[key];return env;}
+async function isExecutable(file){try{if(!(await stat(file)).isFile())return false;await access(file,process.platform==='win32'?constants.F_OK:constants.X_OK);return true;}catch{return false;}}
+export async function resolveCodexCommand(){
+  for(const entry of (process.env.PATH||'').split(path.delimiter).filter(Boolean)){
+    const dir=entry.replace(/^"|"$/g,'');
+    if(process.platform!=='win32'){const file=path.resolve(dir,'codex');if(await isExecutable(file))return {file,prefix:[]};continue;}
+    const file=path.resolve(dir,'codex.exe');if(await isExecutable(file))return {file,prefix:[]};
+    // Official standalone release ZIPs retain the platform-qualified executable name.
+    const triple=(process.arch==='arm64'?'aarch64':'x86_64')+'-pc-windows-msvc';
+    try{const pkg=JSON.parse(await readFile(path.join(dir,'codex-package.json'),'utf8'));const expected='codex-'+triple+'.exe';if(pkg.layoutVersion===1&&pkg.variant==='codex'&&pkg.target===triple&&pkg.entrypoint===expected&&await isExecutable(path.join(dir,expected)))return {file:path.join(dir,expected),prefix:[]};}catch{}
+    if(await isExecutable(path.resolve(dir,'codex.cmd'))){
+      for(const modules of [path.join(dir,'node_modules'),path.resolve(dir,'..')]){
+        const entryFile=path.join(modules,'@openai','codex','bin','codex.js');
+        try{if(!(await stat(entryFile)).isFile())continue;}catch{continue;}
+        for(const pkg of ['codex','codex-win32-'+process.arch])for(const folder of ['codex','bin']){
+          const candidate=path.join(modules,'@openai',pkg,'vendor',triple,folder,'codex.exe');if(await isExecutable(candidate))return {file:candidate,prefix:[]};
+        }
+        return {file:process.execPath,prefix:[entryFile]};
+      }
+    }
+  }
+  throw new Error('Official Codex CLI 0.162.1 or newer must be installed and available on PATH.');
+}
+export function encodeWebSocketFrame(opcode,value){
+  const bytes=Buffer.from(value);let header;
+  if(bytes.length<126)header=Buffer.from([0x80|opcode,0x80|bytes.length]);
+  else if(bytes.length<=65535){header=Buffer.alloc(4);header[0]=0x80|opcode;header[1]=0xfe;header.writeUInt16BE(bytes.length,2);}
+  else{header=Buffer.alloc(10);header[0]=0x80|opcode;header[1]=0xff;header.writeBigUInt64BE(BigInt(bytes.length),2);}
+  const mask=randomBytes(4),payload=Buffer.from(bytes);for(let i=0;i<payload.length;i++)payload[i]^=mask[i%4];return Buffer.concat([header,mask,payload]);
+}
+
+/** The native daemon control socket uses WebSocket framing, even through stdio proxy. */
+export function createWebSocketPeer({readable,writable,timeoutMs=30000}){
+  let buffer=Buffer.alloc(0),upgraded=false,ended=false,nextId=1,fragments=[],fragmentBytes=0;
+  const pending=new Map(),listeners=new Set(),closeListeners=new Set(),key=randomBytes(16).toString('base64');
+  let readyResolve,readyReject;const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
+  const timer=setTimeout(()=>stop(new Error('Codex daemon WebSocket handshake timed out.')),timeoutMs);
+  function stop(error=new Error('Native Codex connection closed.')){if(ended)return;ended=true;clearTimeout(timer);readyReject(error);for(const p of pending.values()){clearTimeout(p.timer);p.reject(error);}pending.clear();for(const fn of closeListeners)fn(error);writable.end();}
+  function receive(text){let message;try{message=JSON.parse(text);}catch{stop(new Error('Native Codex returned malformed JSON.'));return;}if(Object.hasOwn(message,'id')&&pending.has(message.id)&&!message.method){const p=pending.get(message.id);pending.delete(message.id);clearTimeout(p.timer);message.error?p.reject(new Error(JSON.stringify(message.error))):p.resolve(message.result);}else for(const fn of listeners)fn(message);}
+  readable.on('data',chunk=>{
+    if(ended)return;buffer=Buffer.concat([buffer,chunk]);
+    if(!upgraded){const end=buffer.indexOf('\r\n\r\n');if(end<0){if(buffer.length>16384)stop(new Error('Oversized WebSocket handshake.'));return;}const headers=buffer.subarray(0,end).toString();buffer=buffer.subarray(end+4);const expected=createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');const accept=headers.split('\r\n').find(line=>line.toLowerCase().startsWith('sec-websocket-accept:'))?.split(':').slice(1).join(':').trim();if(!headers.startsWith('HTTP/1.1 101')||accept!==expected){stop(new Error('Official daemon WebSocket upgrade failed.'));return;}upgraded=true;clearTimeout(timer);readyResolve();}
+    while(buffer.length>=2&&!ended){
+      const first=buffer[0],second=buffer[1],opcode=first&15;let length=second&127,offset=2;
+      if(length===126){if(buffer.length<4)return;length=buffer.readUInt16BE(2);offset=4;}else if(length===127){if(buffer.length<10)return;const size=buffer.readBigUInt64BE(2);if(size>32n*1024n*1024n){stop(new Error('Native frame exceeds 32 MiB.'));return;}length=Number(size);offset=10;}
+      if(length>32*1024*1024){stop(new Error('Native frame exceeds 32 MiB.'));return;}
+      const masked=Boolean(second&128);if(masked)offset+=4;if(buffer.length<offset+length)return;
+      const payload=Buffer.from(buffer.subarray(offset,offset+length));if(masked){const mask=buffer.subarray(offset-4,offset);for(let i=0;i<payload.length;i++)payload[i]^=mask[i%4];}buffer=buffer.subarray(offset+length);
+      if(opcode===9){writable.write(encodeWebSocketFrame(10,payload));continue;}if(opcode===8){stop();return;}
+      if(opcode===1||opcode===0){fragments.push(payload);fragmentBytes+=payload.length;if(fragmentBytes>32*1024*1024){stop(new Error('Native message exceeds 32 MiB.'));return;}if(first&128){receive(Buffer.concat(fragments).toString('utf8'));fragments=[];fragmentBytes=0;}}
+    }
+  });
+  readable.once('end',()=>stop());readable.once('error',stop);writable.once('error',stop);
+  writable.write('GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: '+key+'\r\nSec-WebSocket-Version: 13\r\n\r\n');
+  function send(message){if(ended)throw new Error('Native connection is closed.');writable.write(encodeWebSocketFrame(1,JSON.stringify(message)));}
+  return {ready,send,close:()=>{if(!ended)writable.write(encodeWebSocketFrame(8,Buffer.alloc(0)));stop();},onMessage(fn){listeners.add(fn);return()=>listeners.delete(fn);},onClose(fn){closeListeners.add(fn);return()=>closeListeners.delete(fn);},rpc(method,params,{deadlineMs=timeoutMs}={}){return new Promise((resolve,reject)=>{const id=nextId++;const timeout=setTimeout(()=>{pending.delete(id);reject(new Error('Native RPC timed out: '+method));},deadlineMs);pending.set(id,{resolve,reject,timer:timeout});try{send({id,method,params});}catch(error){pending.delete(id);clearTimeout(timeout);reject(error);}});}};
+}
+
+export async function connectNative({command,endpoint,spawnProcess=spawn}={}){
+  command=command||endpoint?.command;
+  command=command||await resolveCodexCommand();
+  const child=spawnProcess(command.file,[...command.prefix,'app-server','proxy',...(endpoint?.socketPath?['--sock',endpoint.socketPath]:[])],{stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true,env:childEnvironment()});
+  const peer=createWebSocketPeer({readable:child.stdout,writable:child.stdin});
+  let stderr='';child.stderr.on('data',data=>{stderr=(stderr+data.toString()).slice(-2000);});
+  child.once('error',()=>peer.close());
+  try{await peer.ready;await peer.rpc('initialize',{clientInfo:{name:'workflow_studio',version:'0.2.0'}});peer.send({method:'initialized',params:{}});return peer;}
+  catch(error){peer.close();throw new Error(error.message+(stderr?' '+stderr:''));}
+}
+async function atomic(file,value){const temporary=file+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(value,null,2)+'\n',{mode:0o600});await rename(temporary,file);}
+export async function readNativeSessions(root){const value=JSON.parse(await readFile(path.join(root,'.workflow','runtime','sessions.json'),'utf8'));if(value.schemaVersion!==1||!Array.isArray(value.agents)||value.root!==path.resolve(root))throw new Error('Invalid native CLI session metadata. Run the startup command again.');return value;}
+export async function saveNativeSessions(root,value){await mkdir(path.join(root,'.workflow','runtime'),{recursive:true});await atomic(path.join(root,'.workflow','runtime','sessions.json'),value);}
+
+/** A project-scoped official app-server. There is no custom resident relay or authentication cache. */
+export async function startProjectAppServer({root,command,spawnProcess=spawn}){
+  const directory=path.join(root,'.workflow','runtime');await mkdir(directory,{recursive:true});
+  const metadataPath=path.join(directory,'native-server.json');
+  const previous=await readFile(metadataPath,'utf8').then(JSON.parse).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+  if(previous&&isAlive(previous.pid)){
+    if(JSON.stringify(previous.command)!==JSON.stringify(command))throw new Error('A different official Codex binary is already serving this project. Close its project CLI sessions and server before changing versions.');
+    if(!(await readdir(path.dirname(previous.socketPath))).includes(path.basename(previous.socketPath)))throw new Error('The recorded project Codex server is alive but its socket is unavailable. Inspect '+previous.logPath+' before starting again.');
+    return previous;
+  }
+  const socketDirectory=path.join(os.tmpdir(),'workflow-native-'+configurationHash(root).slice(0,10)+'-'+randomBytes(3).toString('hex'));
+  const socketPath=path.join(socketDirectory,'control.sock');
+  if(Buffer.byteLength(socketPath)>104)throw new Error('The temporary directory path is too long for the official local Codex socket. Use a shorter temporary directory.');
+  // The official server creates this absent directory with its native private ACL.
+  // Node mkdir(mode=0700) does not create a private Windows DACL.
+  const logPath=path.join(directory,'native-server-'+Date.now()+'.log');const log=await open(logPath,'wx',0o600);
+  const endpoint={kind:'project_app_server',socketPath,url:'unix://'+socketPath.replaceAll('\\','/'),command,root,pid:null,logPath,createdAt:new Date().toISOString()};
+  const version=spawnSync(command.file,[...command.prefix,'--version'],{encoding:'utf8',windowsHide:true,env:childEnvironment(),timeout:10000});
+  if(version.status!==0){await log.close();throw new Error('Could not read the installed Codex version.');}endpoint.version=version.stdout.trim();
+  let child,error;
+  try{child=spawnProcess(command.file,[...command.prefix,'app-server','--listen',endpoint.url],{cwd:root,detached:true,stdio:['ignore',log.fd,log.fd],windowsHide:true,shell:false,env:childEnvironment()});child.once('error',value=>{error=value;});}
+  finally{await log.close();}
+  endpoint.pid=child.pid;child.unref();await atomic(metadataPath,endpoint);
+  const deadline=Date.now()+30000;
+  while(Date.now()<deadline){if(error||child.exitCode!==null)throw new Error('The official project app-server could not start. See '+logPath+(error?' '+error.message:''));try{if((await readdir(socketDirectory)).includes(path.basename(socketPath)))return endpoint;}catch{}await new Promise(resolve=>setTimeout(resolve,200));}
+  throw new Error('The official app-server did not create its local socket within 30 seconds. Inspect '+logPath+' before starting again.');
+}
+
+export async function acquireStartupLock(root){
+  const directory=path.join(root,'.workflow');await mkdir(directory,{recursive:true});const file=path.join(directory,'start.lock');let handle;
+  try{handle=await open(file,'wx',0o600);}catch(error){if(error.code==='EEXIST')throw new Error('Another project startup owns '+file+'. If its process exited, inspect existing native windows before manually removing this startup lock.');throw error;}
+  const token=randomUUID();await handle.writeFile(JSON.stringify({pid:process.pid,token,createdAt:new Date().toISOString()}));await handle.close();
+  return async()=>{const current=JSON.parse(await readFile(file,'utf8'));if(current.token!==token)throw new Error('Project startup lock ownership changed.');await unlink(file);};
+}
+export async function prepareNativeSessions(options){
+  const release=options.startupLockHeld?async()=>{}:await acquireStartupLock(options.root);
+  try{return await prepareSessions(options);}finally{await release();}
+}
+async function prepareSessions({root,config,workflow,command,connectionFactory=connectNative,startDaemon=true,serverFactory=startProjectAppServer}){
+  root=path.resolve(root);command=command||await resolveCodexCommand();
+  const old=await readNativeSessions(root).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+  if(old?.agents.some(agent=>agent.terminalPid&&isAlive(agent.terminalPid)))throw new Error('Native CLI windows for this project are already open. Continue there or close those windows before starting a new configuration.');
+  const endpoint=startDaemon?await serverFactory({root,command}):undefined;
+  const connection=await connectionFactory({command,endpoint});
+  const metadata={schemaVersion:1,root,workflowId:workflow.id,configHash:configurationHash(config),configSnapshot:config,endpoint,createdAt:new Date().toISOString(),agents:[]};
+  try{
+    for(const agent of workflow.agents.filter(agent=>agent.enabled&&agent.cli==='codex')){
+      const response=await connection.rpc('thread/start',{cwd:root});const threadId=response.thread?.id;
+      if(!/^[0-9a-f-]{36}$/i.test(threadId||''))throw new Error('Official Codex did not return a valid thread ID.');
+      await connection.rpc('thread/name/set',{threadId,name:'Workflow '+agent.id+' · '+config.project.name+' · '+workflow.name});
+      metadata.agents.push({agent:agent.id,cli:'codex',threadId,terminalPid:null,startedAt:new Date().toISOString(),startupStatus:'thread_created'});
+    }
+    if(old)await writeFile(path.join(root,'.workflow','runtime','sessions-'+Date.now()+'.json'),JSON.stringify(old,null,2),{mode:0o600});
+    await saveNativeSessions(root,metadata);return {metadata,command};
+  }finally{connection.close();}
+}
+
+export function publicProgress(message){
+  const p=message.params||{},item=p.item||{};
+  if(message.method==='item/completed'&&item.type==='agentMessage'){let text=String(item.text||'');try{text=JSON.parse(text).summary||text;}catch{}return {type:'agent_message',message:text,threadId:p.threadId,turnId:p.turnId};}
+  if(['item/started','item/completed'].includes(message.method)&&['commandExecution','fileChange','mcpToolCall'].includes(item.type))return {type:message.method==='item/started'?'tool_started':'tool_completed',message:item.type==='commandExecution'?(message.method==='item/started'?'Command started':'Command completed'+(Number.isInteger(item.exitCode)?' (exit '+item.exitCode+')':'')):item.type==='fileChange'?'File changes':String(item.tool||item.toolName||'MCP tool'),threadId:p.threadId,turnId:p.turnId,status:item.status};
+  if(message.method==='turn/started'||message.method==='turn/completed')return {type:message.method.replace('/','_'),message:p.turn?.status||'',threadId:p.threadId,turnId:p.turn?.id};
+  if(message.method?.includes('requestApproval')||message.method==='item/tool/requestUserInput')return {type:'user_attention',message:'The native CLI requires user input or permission.',threadId:p.threadId,turnId:p.turnId};
+  return null;
+}
+
+/** Wait is bounded by the request's AbortSignal; it observes only this assigned thread. */
+async function waitIdle(connection,threadId,signal,onEvent){
+  let announced=false;
+  while(true){if(signal?.aborted)throw signal.reason||new Error('Interrupted');const response=await connection.rpc('thread/read',{threadId,includeTurns:false});const status=response.thread?.status?.type;
+    if(status!=='active')return;
+    if(!announced){onEvent?.({type:'waiting_for_cli',message:'Waiting for the current native CLI turn to finish.',threadId});announced=true;}
+    await new Promise((resolve,reject)=>{const timer=setTimeout(done,500);function done(){signal?.removeEventListener('abort',abort);resolve();}function abort(){clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(signal.reason||new Error('Interrupted'));}signal?.addEventListener('abort',abort,{once:true});});
+  }
+}
+
+export function createNativeStageAdapter({root,connectionFactory=connectNative,onEvent}={}){
+  let metadata;
+  const adapter=async({agent,prompt,attemptDir,signal,outputSchema,onSession})=>{
+    if(agent.editMode==='project')throw new Error('Per-stage project edit mode cannot be restored safely while a native Codex window is attached. Choose configured permissions explicitly and set the desired permissions in that native CLI.');
+    metadata=metadata||await readNativeSessions(root);const assigned=metadata.agents.find(item=>item.agent===agent.id);
+    if(!assigned)throw new Error('No visible native Codex session for '+agent.id+'. Run node workflow.mjs start first.');
+    if(process.platform==='win32'&&!isAlive(assigned.terminalPid))throw new Error('The visible CLI window for '+agent.id+' is no longer running. Open the project with the startup command.');
+    const connection=await connectionFactory({endpoint:metadata.endpoint});let turnId,finished=false,unsubscribe,removeClose,abortHandler,abortTimer,startRequested=false;
+    const events=[],messages=[];let completeResolve,completeReject;
+    const complete=new Promise((resolve,reject)=>{completeResolve=resolve;completeReject=reject;});
+    // A handler is attached before RPC so fast completion cannot be lost.
+    complete.catch(()=>{});
+    const eventTurn=message=>message.params?.turnId||message.params?.turn?.id;
+    const consume=message=>{
+      if(!turnId||eventTurn(message)!==turnId)return;
+      const visible=publicProgress(message);if(visible)onEvent?.({...visible,agentId:agent.id});
+      if(message.method==='item/completed'&&message.params.item?.type==='agentMessage')messages.push({turnId:message.params.turnId,text:message.params.item.text});
+      if(turnId&&message.method==='turn/completed'&&message.params.turn?.id===turnId){finished=true;completeResolve(message.params.turn);}
+    };
+    unsubscribe=connection.onMessage(message=>{
+      if(message.params?.threadId!==assigned.threadId)return;
+      events.push(message);consume(message);
+    });
+    removeClose=connection.onClose(error=>completeReject(error));
+    try{
+      await connection.rpc('thread/resume',{threadId:assigned.threadId});
+      await waitIdle(connection,assigned.threadId,signal,onEvent);
+      const params={threadId:assigned.threadId,input:[{type:'text',text:prompt}],outputSchema};
+      if(signal?.aborted)throw signal.reason||new Error('Interrupted');
+      await onSession?.({threadId:assigned.threadId,turnId:null,terminalPid:assigned.terminalPid});
+      if(signal?.aborted)throw signal.reason||new Error('Interrupted');startRequested=true;
+      const response=await connection.rpc('turn/start',params);turnId=response.turn?.id;if(!turnId)throw new Error('Native CLI returned no turn ID.');
+      for(const event of events)consume(event);
+      await onSession?.({threadId:assigned.threadId,turnId,terminalPid:assigned.terminalPid});
+      const prior=events.find(message=>message.method==='turn/completed'&&message.params.turn?.id===turnId);if(prior){finished=true;completeResolve(prior.params.turn);}
+      abortHandler=()=>{connection.rpc('turn/interrupt',{threadId:assigned.threadId,turnId}).catch(()=>{});abortTimer=setTimeout(()=>completeReject(new Error('Native CLI interruption could not be confirmed.')),2500);};signal?.addEventListener('abort',abortHandler,{once:true});if(signal?.aborted)abortHandler();
+      const end=await complete;
+      if(end.status!=='completed')throw new Error('Native CLI turn '+end.status+': '+(end.error?.message||''));
+      if(events.some(event=>eventTurn(event)===turnId&&event.params?.item?.status==='declined'))throw new Error('The native CLI reported a declined permission in this stage. No subsequent stage will start until the user reviews the denied action.');
+      const text=messages.filter(message=>message.turnId===turnId).at(-1)?.text;if(!text)throw new Error('Native CLI returned no final stage result.');
+      await writeFile(path.join(attemptDir,'native-events.jsonl'),events.filter(event=>eventTurn(event)===turnId&&!event.method?.toLowerCase().includes('reasoning')&&event.params?.item?.type!=='reasoning').map(event=>JSON.stringify(event)).join('\n')+'\n',{mode:0o600});
+      await writeFile(path.join(attemptDir,'result.json'),text,{mode:0o600});
+      return {exitCode:0,result:JSON.parse(text),threadId:assigned.threadId,turnId,nativeWindowLinked:true};
+    }catch(error){if(startRequested&&!finished){error.cleanupRequired=true;error.message+=' Native turn completion is uncertain; inspect its CLI before retrying.';}throw error;}
+    finally{clearTimeout(abortTimer);signal?.removeEventListener('abort',abortHandler);unsubscribe?.();removeClose?.();connection.close();}
+  };
+  adapter.preflight=async(clis,{snapshot}={})=>{metadata=await readNativeSessions(root);if(snapshot&&(metadata.workflowId!==snapshot.workflow.id||metadata.configHash!==configurationHash(snapshot.config)))throw new Error('CLI session configuration differs from this run. Start native CLI windows with the same saved configuration first.');for(const agent of snapshot?.workflow.agents.filter(item=>item.enabled&&item.cli==='codex')||[]){if(agent.editMode==='project')throw new Error('Per-stage project edit mode cannot be restored safely with an attached native Codex window. Choose configured permissions explicitly.');const session=metadata.agents.find(item=>item.agent===agent.id);if(!session||(process.platform==='win32'&&!isAlive(session.terminalPid)))throw new Error('Visible Codex window missing for '+agent.id+'. Run the startup command first.');}};
+  return adapter;
+}
+
+/** Calls an already configured native MCP connection; never reads OAuth/cache credentials. */
+export async function callConfiguredMcpTool({root,agentId,server,tool,arguments:args,expectedOrigin,connectionFactory=connectNative}){
+  if(typeof tool!=='string'||!tool||(!server&&!expectedOrigin))throw new Error('An exact MCP tool and an expected server or HTTP origin are required.');
+  if(server!==undefined&&(typeof server!=='string'||!server))throw new Error('Expected MCP server must be a nonempty string.');
+  const metadata=await readNativeSessions(root),assigned=metadata.agents.find(item=>item.agent===agentId);if(!assigned)throw new Error('Native agent session is missing.');
+  const connection=await connectionFactory({endpoint:metadata.endpoint});
+  try{
+    await connection.rpc('thread/resume',{threadId:assigned.threadId});let cursor;const candidates=[];const seen=new Set();
+    do{const page=await connection.rpc('mcpServerStatus/list',{threadId:assigned.threadId,...(server?{serverName:server}:{}),detail:'toolsAndAuthOnly',limit:100,...(cursor?{cursor}:{})});for(const item of page.data||[])if(!seen.has(item.name)){seen.add(item.name);candidates.push(item);}cursor=page.nextCursor;}while(cursor);
+    const configured=candidates.filter(item=>(!server||item.name===server)&&item.runtimeStatus==='connected'&&Object.hasOwn(item.tools||{},tool));
+    if(!configured.length)throw new Error('Expected configured MCP server/tool is not connected: '+(server||'matching origin')+'/'+tool);
+    if(expectedOrigin&&configured.some(item=>!item.httpOrigin))throw new Error('The MCP connection has no HTTP origin metadata. Configure the expected server explicitly with a verified HTTP origin before reporting.');
+    const matched=configured.filter(item=>!expectedOrigin||item.httpOrigin===expectedOrigin);
+    if(matched.length!==1)throw new Error(matched.length?'Multiple MCP servers match this project origin and tool. Configure one exact server name.':'MCP server origin does not match the expected project endpoint.');
+    const result=await connection.rpc('mcpServer/tool/call',{threadId:assigned.threadId,server:matched[0].name,tool,arguments:args});if(result.isError)throw new Error('MCP tool returned an error.');return result;
+  }finally{connection.close();}
+}
+`;
+}

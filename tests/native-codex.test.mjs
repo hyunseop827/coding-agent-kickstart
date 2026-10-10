@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {PassThrough,Writable} from 'node:stream';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
+import os from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {getNativeCodexSource} from '../public/native-codex-template.mjs';
+import {getLauncherSource} from '../public/launcher-template.mjs';
+import {spawnSync} from 'node:child_process';
+
+const ids={A:'11111111-1111-4111-8111-111111111111',B:'22222222-2222-4222-8222-222222222222'};
+const final={status:'done',summary:'구현 확인',handoff:'검증 결과',evidence:['fixture only'],question:''};
+async function fixture(t){
+  const root=await mkdtemp(path.join(os.tmpdir(),'native-codex-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const lib=path.join(root,'.workflow','lib');await mkdir(lib,{recursive:true});
+  await writeFile(path.join(lib,'native-codex.mjs'),getNativeCodexSource());
+  const native=await import(pathToFileURL(path.join(lib,'native-codex.mjs')).href);
+  const workflow={id:'reverse',name:'자유 역할',primaryAgent:'B',agents:[{id:'A',enabled:true,cli:'codex',role:'검증',editMode:'configured'},{id:'B',enabled:true,cli:'codex',role:'구현',editMode:'configured'}]};
+  const config={schemaVersion:2,project:{name:'테스트'},defaultWorkflowId:workflow.id,workflows:[workflow]};
+  const metadata={schemaVersion:1,root,workflowId:workflow.id,configHash:native.configurationHash(config),configSnapshot:config,agents:workflow.agents.map(agent=>({agent:agent.id,cli:'codex',threadId:ids[agent.id],terminalPid:process.pid}))};
+  await native.saveNativeSessions(root,metadata);
+  const attemptDir=path.join(root,'attempt');await mkdir(attemptDir);
+  return {root,native,workflow,config,metadata,attemptDir};
+}
+function mockConnection(handler){
+  const calls=[],listeners=new Set(),closers=new Set();let closed=false;
+  const connection={calls,get closed(){return closed;},async rpc(method,params){calls.push({method,params});return handler(method,params,connection);},emit(message){for(const fn of listeners)fn(message);},onMessage(fn){listeners.add(fn);return()=>listeners.delete(fn);},onClose(fn){closers.add(fn);return()=>closers.delete(fn);},close(){closed=true;},send(){}};
+  return connection;
+}
+function serverFrame(opcode,payload,fin=true){
+  const value=Buffer.from(payload);let header;
+  if(value.length<126)header=Buffer.from([(fin?128:0)|opcode,value.length]);
+  else if(value.length<=65535){header=Buffer.alloc(4);header[0]=(fin?128:0)|opcode;header[1]=126;header.writeUInt16BE(value.length,2);}
+  else{header=Buffer.alloc(10);header[0]=(fin?128:0)|opcode;header[1]=127;header.writeBigUInt64BE(BigInt(value.length),2);}
+  return Buffer.concat([header,value]);
+}
+function decodeClientFrame(frame){
+  assert.ok(frame[1]&128);let size=frame[1]&127,offset=2;
+  if(size===126){size=frame.readUInt16BE(2);offset=4;}else if(size===127){size=Number(frame.readBigUInt64BE(2));offset=10;}
+  const mask=frame.subarray(offset,offset+4),value=Buffer.from(frame.subarray(offset+4,offset+4+size));
+  for(let i=0;i<value.length;i++)value[i]^=mask[i%4];
+  return {opcode:frame[0]&15,value:value.toString()};
+}
+
+test('native websocket handles masking, fragmented Unicode frames and RPC without a real process',async t=>{
+  const {native}=await fixture(t);const readable=new PassThrough();let handshaken=false;const frames=[];
+  const writable=new Writable({write(chunk,encoding,callback){
+    if(!handshaken){handshaken=true;const key=chunk.toString().match(/Sec-WebSocket-Key: (.*)\r\n/)[1];const accept=createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+      queueMicrotask(()=>readable.write('HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n'));
+    }else{const frame=decodeClientFrame(chunk);frames.push(frame);if(frame.opcode===1){const request=JSON.parse(frame.value);const bytes=Buffer.from(JSON.stringify({id:request.id,result:{text:'한글'.repeat(100)}}));queueMicrotask(()=>{readable.write(serverFrame(1,bytes.subarray(0,47),false));readable.write(serverFrame(0,bytes.subarray(47)));});}}
+    callback();
+  }});
+  const peer=native.createWebSocketPeer({readable,writable,timeoutMs:500});await peer.ready;
+  assert.deepEqual(await peer.rpc('fixture/test',{payload:'x'.repeat(500)}),{text:'한글'.repeat(100)});
+  readable.write(serverFrame(9,'ping'));assert.equal(frames.at(-1).opcode,10);
+  for(const length of [1,1000,70000])assert.equal(decodeClientFrame(native.encodeWebSocketFrame(1,'x'.repeat(length))).value.length,length);
+  peer.close();
+});
+
+test('websocket rejects invalid upgrades and pending calls on close',async t=>{
+  const {native}=await fixture(t);const readable=new PassThrough();const writable=new PassThrough();
+  const peer=native.createWebSocketPeer({readable,writable,timeoutMs:100});readable.write('HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: invalid\r\n\r\n');
+  await assert.rejects(peer.ready,/upgrade failed/);
+  await assert.rejects(peer.rpc('never',{}),/closed/);
+});
+
+test('prepare creates distinct native threads for arbitrary roles with configuration snapshot',async t=>{
+  const {root,native,config,workflow,metadata}=await fixture(t);metadata.agents=[];await native.saveNativeSessions(root,metadata);
+  let count=0;const connection=mockConnection(method=>method==='thread/start'?{thread:{id:ids[++count===1?'A':'B']}}:{});
+  const prepared=await native.prepareNativeSessions({root,config,workflow,command:{file:'fixture-no-execution',prefix:[]},startDaemon:false,connectionFactory:async()=>connection});
+  assert.deepEqual(prepared.metadata.agents.map(item=>[item.agent,item.threadId]),[['A',ids.A],['B',ids.B]]);
+  assert.equal(prepared.metadata.configHash,native.configurationHash(config));assert.equal(connection.closed,true);
+  assert.equal(connection.calls.filter(call=>call.method==='thread/start').every(call=>call.params.cwd===root),true);
+  assert.equal((await native.readNativeSessions(root)).configSnapshot.workflows[0].primaryAgent,'B');
+});
+
+test('native stage sends work to assigned visible thread and excludes reasoning progress',async t=>{
+  const {root,native,workflow,config,attemptDir}=await fixture(t);const events=[],bindings=[];
+  const connection=mockConnection((method,params,c)=>{
+    if(method==='thread/read')return {thread:{status:{type:'idle'}}};
+    if(method==='turn/start'){
+      const turnId='turn-b';
+      c.emit({method:'item/reasoning/textDelta',params:{threadId:ids.B,turnId,delta:'private'}});
+      c.emit({method:'item/agentMessage/delta',params:{threadId:ids.B,turnId,delta:'공개 진행'}});
+      c.emit({method:'item/completed',params:{threadId:ids.B,turnId,item:{type:'agentMessage',text:JSON.stringify(final)}}});
+      c.emit({method:'turn/completed',params:{threadId:ids.B,turn:{id:turnId,status:'completed'}}});
+      return {turn:{id:turnId}};
+    }return {};
+  });
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection,onEvent:event=>events.push(event)});
+  await adapter.preflight(['codex'],{snapshot:{config,workflow}});
+  const result=await adapter({agent:workflow.agents[1],prompt:'임의 $(code) & 요청',attemptDir,signal:new AbortController().signal,outputSchema:{type:'object'},onSession:event=>bindings.push(event)});
+  assert.deepEqual(result.result,final);assert.equal(result.nativeWindowLinked,true);assert.equal(result.threadId,ids.B);
+  const start=connection.calls.find(call=>call.method==='turn/start');assert.equal(start.params.threadId,ids.B);assert.equal(start.params.input[0].text,'임의 $(code) & 요청');
+  assert.deepEqual(start.params.outputSchema,{type:'object'});assert.equal(Object.hasOwn(start.params,'approvalPolicy'),false);assert.equal(Object.hasOwn(start.params,'sandboxPolicy'),false);
+  assert.deepEqual(bindings.map(item=>item.turnId),[null,'turn-b']);assert.ok(events.some(event=>event.message===final.summary));assert.ok(!JSON.stringify(events).includes('private'));
+  assert.ok(!(await readFile(path.join(attemptDir,'native-events.jsonl'),'utf8')).includes('private'));
+});
+
+test('native preflight rejects changed configuration before dispatch',async t=>{
+  const {root,native,config,workflow}=await fixture(t);let connections=0;
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>{connections++;throw new Error('must not connect');}});
+  await assert.rejects(adapter.preflight(['codex'],{snapshot:{config:{...config,project:{name:'changed'}},workflow}}),/configuration differs/);assert.equal(connections,0);
+});
+
+test('native work waits for current user turn and respects abort without starting another turn',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);const controller=new AbortController();
+  const connection=mockConnection(method=>method==='thread/read'?{thread:{status:{type:'active'}}}:{});
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection,onEvent:event=>{if(event.type==='waiting_for_cli')queueMicrotask(()=>controller.abort(new Error('fixture cancelled')));}});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'do work',attemptDir,signal:controller.signal}),/fixture cancelled/);
+  assert.ok(!connection.calls.some(call=>call.method==='turn/start'||call.method==='turn/interrupt'));
+});
+
+test('MCP calls require exact connected server/tool and check origin before invoking',async t=>{
+  const {root,native}=await fixture(t);const connection=mockConnection(method=>method==='mcpServerStatus/list'?{data:[{name:'project',runtimeStatus:'connected',httpOrigin:'https://example.test',tools:{workflow_record_events:{name:'workflow_record_events'}}}]}:method==='mcpServer/tool/call'?{content:[{type:'text',text:'ok'}]}:{});
+  const args={root,agentId:'B',server:'project',tool:'workflow_record_events',arguments:{events:[]},expectedOrigin:'https://example.test',connectionFactory:async()=>connection};
+  const result=await native.callConfiguredMcpTool(args);assert.equal(result.content[0].text,'ok');
+  const call=connection.calls.find(item=>item.method==='mcpServer/tool/call');assert.equal(call.params.threadId,ids.B);assert.deepEqual(call.params.arguments,{events:[]});
+  connection.calls.length=0;await assert.rejects(native.callConfiguredMcpTool({...args,expectedOrigin:'https://wrong.test'}),/origin/);assert.ok(!connection.calls.some(item=>item.method==='mcpServer/tool/call'));
+  await assert.rejects(native.callConfiguredMcpTool({...args,tool:'unknown'}),/not connected/);
+});
+
+test('native public events omit model reasoning and preserve ordinary file/command progress',async t=>{
+  const {native}=await fixture(t);
+  assert.equal(native.publicProgress({method:'item/started',params:{item:{type:'reasoning',text:'hidden'}}}),null);
+  assert.equal(native.publicProgress({method:'item/reasoning/summaryTextDelta',params:{delta:'hidden'}}),null);
+  const event=native.publicProgress({method:'item/started',params:{item:{type:'commandExecution',command:'curl -H Authorization:private'}}});
+  assert.equal(event.message,'Command started');assert.ok(!JSON.stringify(event).includes('private'));
+  assert.equal(native.publicProgress({method:'item/completed',params:{item:{type:'commandExecution',command:'sensitive',exitCode:1}}}).message,'Command completed (exit 1)');
+});
+
+test('startup lock excludes concurrent starts and releases after failure',async t=>{
+  const {root,native}=await fixture(t);const release=await native.acquireStartupLock(root);
+  await assert.rejects(native.acquireStartupLock(root),/Another project startup/);await release();
+  const next=await native.acquireStartupLock(root);await next();
+});
+
+test('project-only stage permissions fail closed instead of silently persisting in the TUI',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);let connections=0;
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>{connections++;}});
+  await assert.rejects(adapter({agent:{...workflow.agents[0],editMode:'project'},prompt:'do work',attemptDir}),/cannot be restored safely/);assert.equal(connections,0);
+});
+
+test('cancellation while recording the session never starts a native turn',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);const controller=new AbortController();
+  const connection=mockConnection(method=>method==='thread/read'?{thread:{status:{type:'idle'}}}:{});
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'do work',attemptDir,signal:controller.signal,onSession:async()=>{controller.abort(new Error('cancelled during session binding'));}}),/cancelled during session binding/);
+  assert.ok(!connection.calls.some(call=>call.method==='turn/start'));
+});
+
+test('origin-only MCP discovery rejects ambiguity and missing origin metadata',async t=>{
+  const {root,native}=await fixture(t);let servers=[{name:'a',runtimeStatus:'connected',httpOrigin:'https://example.test',tools:{write:{}}},{name:'b',runtimeStatus:'connected',httpOrigin:'https://example.test',tools:{write:{}}}];
+  const connection=mockConnection(method=>method==='mcpServerStatus/list'?{data:servers}:{});
+  const options={root,agentId:'A',tool:'write',expectedOrigin:'https://example.test',connectionFactory:async()=>connection};
+  await assert.rejects(native.callConfiguredMcpTool(options),/Multiple MCP servers/);
+  servers=[{name:'a',runtimeStatus:'connected',tools:{write:{}}}];await assert.rejects(native.callConfiguredMcpTool(options),/no HTTP origin/);
+  assert.ok(!connection.calls.some(call=>call.method==='mcpServer/tool/call'));
+});
+
+test('declined permission fails the stage even if the model says done',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);
+  const connection=mockConnection((method,params,c)=>{
+    if(method==='thread/read')return {thread:{status:{type:'idle'}}};
+    if(method==='turn/start'){c.emit({method:'item/completed',params:{threadId:ids.A,turnId:'owned',item:{type:'commandExecution',command:'denied',status:'declined'}}});c.emit({method:'item/completed',params:{threadId:ids.A,turnId:'owned',item:{type:'agentMessage',text:JSON.stringify(final)}}});c.emit({method:'turn/completed',params:{threadId:ids.A,turn:{id:'owned',status:'completed'}}});return {turn:{id:'owned'}};}return {};
+  });
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir}),/declined permission/);
+});
+
+test('detached launcher parent never imports or flushes the reporter',async t=>{
+  const {root}=await fixture(t);
+  await writeFile(path.join(root,'workflow.mjs'),getLauncherSource());
+  await writeFile(path.join(root,'.workflow/lib/reporter.mjs'),"throw new Error('Parent must not import reporter');\n");
+  await writeFile(path.join(root,'.workflow/lib/handoff.mjs'),"export async function runCommand({argv,onEvent}) { if(onEvent)throw new Error('Parent attached reporter');console.log(JSON.stringify(argv)); } export function loadRunSnapshot(){throw new Error('Parent read snapshot');}\n");
+  const result=spawnSync(process.execPath,[path.join(root,'workflow.mjs'),'run','--request-file','request.md','--detach'],{cwd:root,encoding:'utf8',windowsHide:true});
+  assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(result.stdout),['run','--request-file','request.md','--detach']);
+});

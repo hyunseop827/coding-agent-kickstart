@@ -1,5 +1,7 @@
 import {getLauncherSource} from './launcher-template.mjs';
 import {getHandoffRuntimeSource} from './handoff-runtime.mjs';
+import {getNativeCodexSource} from './native-codex-template.mjs';
+import {getReporterSource} from './reporter-template.mjs';
 import {normalizeHandoff, validateHandoff, createDisabledHandoff, createHandoffPreset, getHandoffModelSource} from './handoff-model.mjs';
 
 export function createDefaults() {
@@ -19,7 +21,7 @@ export function normalizeConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('구성 객체가 필요합니다.');
   if (![1,2].includes(input.schemaVersion)) throw new Error('지원하지 않는 구성 버전입니다.');
   const text = value => typeof value === 'string' ? value : '';
-  return {schemaVersion:2,project:{name:text(input.project?.name),context:text(input.project?.context)},defaultWorkflowId:text(input.defaultWorkflowId),workflows:Array.isArray(input.workflows)?input.workflows.map(w=>({
+  return {schemaVersion:2,...(input.reporting?{reporting:{enabled:input.reporting.enabled===true,projectId:text(input.reporting.projectId),siteUrl:text(input.reporting.siteUrl),...(input.reporting.server?{server:text(input.reporting.server)}:{})}}:{}),project:{name:text(input.project?.name),context:text(input.project?.context)},defaultWorkflowId:text(input.defaultWorkflowId),workflows:Array.isArray(input.workflows)?input.workflows.map(w=>({
     id:text(w?.id),name:text(w?.name),description:text(w?.description),commonInstructions:text(w?.commonInstructions),steps:text(w?.steps),primaryAgent:text(w?.primaryAgent),handoff:input.schemaVersion===1?createDisabledHandoff():normalizeHandoff(w?.handoff),agents:Array.isArray(w?.agents)?w.agents.map(a=>({id:text(a?.id),enabled:a?.enabled === true,cli:text(a?.cli),editMode:a?.editMode===undefined?'configured':text(a.editMode),role:text(a?.role),instructions:text(a?.instructions)})):[]
   })):[]};
 }
@@ -31,6 +33,10 @@ export function validateConfig(input) {
   if (!config.project.name.trim()) errors.push('프로젝트 이름을 입력해주세요.');
   if (config.project.name.length > 100) errors.push('프로젝트 이름은 100자 이하로 입력해주세요.');
   if (config.project.context.length > 100000) errors.push('프로젝트 컨텍스트는 100,000자 이하로 입력해주세요.');
+  if (config.reporting) {
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.reporting.projectId))errors.push('웹 기록 프로젝트 ID가 올바르지 않습니다.');
+    try { const url=new URL(config.reporting.siteUrl);if(url.origin!==config.reporting.siteUrl||url.username||url.password||(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))))throw new Error(); } catch {errors.push('웹 기록 주소는 HTTPS 사이트의 기본 주소여야 합니다.');}
+  }
   if (!config.workflows.length || config.workflows.length > 20) errors.push('작업 방식은 1~20개가 필요합니다.');
   if (!config.workflows.some(w=>w.id===config.defaultWorkflowId)) errors.push('시작할 작업 방식을 선택해주세요.');
   const ids=new Set();
@@ -80,17 +86,23 @@ node workflow.mjs start
 
 ## 요청과 자동 인계
 
-사용자가 CLI에 작업을 요청하면, 자동 인계가 활성화된 방식에서는 그 CLI가 요청 파일을 작성하고 ZIP에 포함된 실행 스크립트를 도구로 호출합니다. 사용자가 에이전트 사이에서 요청과 결과를 복사할 필요가 없도록 설계되어 있습니다. 실행 스크립트는 설정된 단계의 담당 CLI를 요청별 별도 작업 세션으로 호출합니다. 처음 열린 두 대화형 CLI의 동일 대화 세션 사이에 입력을 전달하는 방식은 아닙니다.
+사용자가 CLI에 작업을 요청하면, 자동 인계가 활성화된 방식에서는 그 CLI가 요청 파일을 작성하고 ZIP에 포함된 실행 스크립트를 도구로 호출합니다. 실행 스크립트는 설정된 담당에게 단계를 전달합니다. Codex는 시작할 때 연 공식 CLI 대화에 연결되어 실제 작업 진행과 결과를 해당 창에 표시합니다. Claude의 요청별 별도 작업 세션 실행은 지원하지만, 처음 열린 Claude 창에 실제 진행을 연결하는 기능은 아직 검증되지 않았습니다.
 
 실행 중에는 구성된 완료·수정 경로에 따라 다음 담당에게 결과를 전달합니다. 사용자 질문이 생기면 멈추고, 시작한 CLI가 질문을 보여줍니다. 답변 후 같은 실행을 재개합니다. 기본 담당과 단계 담당은 별개이며 A/B의 역할·CLI는 고정되지 않습니다. 단계 제한 시간과 최대 단계 실행 횟수에 도달하거나 CLI 오류가 나면 성공으로 처리하지 않고 중지합니다. 실행 횟수에는 첫 호출과 질문·실패 뒤의 재시도도 포함됩니다. 실제 CLI 호출은 해당 계정의 사용량을 소비합니다.
 
-자동 작업의 파일 수정 권한은 에이전트별로 설정합니다. 기본값 configured는 CLI 기존 설정을 유지합니다. 사용자가 project(파일 수정 허용)를 선택한 담당만 Codex의 workspace-write 샌드박스 또는 Claude의 acceptEdits 모드로 요청별 작업을 실행합니다. 이 선택으로 그 밖의 승인·네트워크 설정을 우회하지 않으며, 초기 대화형 CLI의 권한 설정을 바꾸지도 않습니다.
+자동 작업의 파일 수정 권한은 에이전트별로 설정합니다. 기본값 configured는 CLI 기존 설정을 유지합니다. Claude의 project는 acceptEdits를 사용합니다. 현재 native Codex는 한 단계만 권한을 변경한 뒤 원래 대화 정책으로 복원할 공식 경로가 없어 project를 명시적으로 거부합니다. Codex는 configured를 선택하고 필요한 권한을 공식 CLI에서 설정하세요. 실행기는 승인·네트워크 정책을 우회하지 않습니다.
 
 자동 인계를 끈 방식의 설명은 지침으로 보존되며, 설명을 해석하여 임의의 실행 단계를 만들지 않습니다. 기존 v1 구성은 원문을 보존하고 자동 인계가 꺼진 상태로 변환됩니다. 자동 실행하려면 웹에서 단계를 명시적으로 설정하세요.
 
 ## 이번 구현의 범위
 
-ZIP 안의 작업 실행 스크립트는 요청을 처리하는 동안만 실행됩니다. 별도 설치하는 로컬 연결 앱이나 상주 서비스는 없습니다. 웹 진행 상황 보고, 원격 MCP, 실행 중인 두 대화형 CLI 세션에 직접 입력하는 기능은 포함하지 않습니다. 자동 인계의 실제 CLI·계정·OS별 연결 검증 상태는 제품의 검증 기록을 확인하세요.
+ZIP 안의 작업 실행 스크립트는 요청을 처리하는 동안만 실행됩니다. 별도 설치하는 로컬 연결 앱이나 상주 서비스는 없습니다. Codex 자체의 공식 app-server와 CLI 창을 사용하며, 각 CLI의 로그인·권한 정책을 유지합니다. 자동 인계의 실제 CLI·계정·OS별 연결 검증 상태는 제품의 검증 기록을 확인하세요.
+
+## 웹 작업 기록
+
+${config.reporting?.enabled ? `이 ZIP은 ${config.reporting.siteUrl}의 프로젝트 기록 공간에 연결됩니다. 웹에서 작업 기록을 열면 같은 실행의 A/B 진행·인계·질문·결과를 확인할 수 있습니다. 최초 사용 시 Codex의 Plugins → Personal → Created by you에서 Workflow Studio를 Install/Connect 하세요. 이 연결은 사이트의 공식 관리형 MCP를 사용합니다. 연결되지 않았거나 기록 전송이 실패하면 실행기가 원인을 알리며, 로컬 기록을 웹에 저장한 것으로 보고하지 않습니다.` : '이 구성에는 웹 기록 연결 정보가 없습니다. 배포된 웹에서 ZIP을 다시 내려받으면 해당 프로젝트의 웹 기록 공간이 설정됩니다.'}
+
+웹으로 보내는 대상은 공개 진행 메시지와 결과·검증 근거이며 비공개 내부 추론은 포함하지 않습니다. ZIP에는 웹 계정 토큰이나 서비스 비밀키를 넣지 않습니다.
 
 ## 파일과 기록
 
@@ -113,21 +125,21 @@ function handoffInstructions(workflow) {
 3. 실행 전에 기존 실행 상태와 기록을 확인하세요. 진행 중인 동일 요청이 없다면 다음 명령을 자신의 터미널 도구로 호출하세요. 사용자에게 이 명령을 복사해 실행하도록 맡기지 마세요. CLI 고유의 도구 승인·권한 확인은 따릅니다.
 
 \`\`\`sh
-node workflow.mjs run --request-file .workflow/requests/<unique>.md --workflow ${workflow.id}
+node workflow.mjs run --request-file .workflow/requests/<unique>.md --workflow ${workflow.id} --detach
 \`\`\`
 
-4. 결과와 실행 ID를 읽고, 실제 완료·검증 근거와 남은 문제를 사용자에게 보여주세요. 도구가 시간 초과되거나 출력이 불명확해도 같은 요청으로 새 run을 만들지 마세요. 먼저 \`node workflow.mjs status <RUNID>\`로 확인하고 기존 실행 기록을 읽으세요.
-5. needs_input으로 멈추면 해당 질문을 사용자에게 전달하고 답변을 기다리세요. 답변을 고유한 파일에 기록한 뒤 \`node workflow.mjs resume <RUNID> --answer-file .workflow/requests/<answer-unique>.md\`를 실행하세요. 답변 없이 임의 재개하지 마세요.
-6. 실패한 실행의 재시도는 사용자가 재시도를 명시적으로 요청한 뒤 \`node workflow.mjs resume <RUNID> --retry\`로 수행하세요. 실패·제한 도달을 완료로 보고하거나 별도 run으로 반복 제한을 우회하지 마세요.
+4. 실행 ID와 시작 확인을 받으면 사용자에게 접수 사실을 짧게 알리고 현재 대화 턴을 즉시 끝내세요. 같은 대화에서 실행 완료를 기다리거나 status를 반복 조회하면 다음 단계가 들어올 수 없습니다. 이후 실행기가 담당 대화에 실제 단계 요청을 전달합니다. 도구가 시간 초과되거나 출력이 불명확해도 같은 요청으로 새 run을 만들지 말고 \`node workflow.mjs status <RUNID>\`로 한 번 확인하세요.
+5. needs_input으로 멈추면 해당 질문을 사용자에게 전달하고 답변을 기다리세요. 답변을 고유한 파일에 기록한 뒤 \`node workflow.mjs resume <RUNID> --answer-file .workflow/requests/<answer-unique>.md --detach\`를 실행하고 현재 턴을 끝내세요. 답변 없이 임의 재개하지 마세요.
+6. 실패한 실행의 재시도는 사용자가 재시도를 명시적으로 요청한 뒤 \`node workflow.mjs resume <RUNID> --retry --detach\`로 수행하고 현재 턴을 끝내세요. 실패·제한 도달을 완료로 보고하거나 별도 run으로 반복 제한을 우회하지 마세요.
 
-처음 열린 CLI에서 직접 같은 구현을 병행하지 마세요. 작업 스크립트가 요청별 별도 CLI 세션을 순서대로 호출하며, 초기 두 대화형 CLI 세션을 원격 조작하지는 않습니다. 웹 진행 상황 보고나 원격 MCP는 연결되어 있지 않습니다.
+접수하는 대화 턴에서 직접 같은 구현을 병행하지 마세요. 실행기가 전달한 단계에서는 자기 단계만 수행하고 run/resume을 재귀 호출하지 않습니다. Codex의 실제 작업은 시작한 공식 CLI 대화에 연결됩니다. 웹 기록 연결이 설정되어 있으면 실행기가 공개 진행과 결과를 전송합니다. 기록 전송 실패와 실제 작업 실패를 구분해 사용자에게 알려주세요.
 `;
 }
 
 function workflowDocument(workflow) {
   const handoff = workflow.handoff;
   const stageLines = handoff.stages.map(stage=>`- ${stage.id} (${stage.name}): ${stage.agent} 담당 / 완료 → ${stage.done} / 수정 필요 → ${stage.revise}\n  단계 지침: ${stage.instructions}`).join('\n');
-  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\n단계별로 요청별 별도 CLI 작업 세션을 호출합니다. 처음 열린 대화형 CLI 사이에서 같은 세션을 유지하는 방식은 아닙니다.\n`;
+  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\nCodex 단계는 시작한 공식 CLI 대화에 연결합니다. 각 담당은 자기 단계와 전달받은 인계만 수행합니다. Claude의 별도 작업 세션과 초기 창 연결 상태는 검증 기록을 확인하세요.\n`;
 }
 
 export function buildPackageFiles(input) {
@@ -138,7 +150,9 @@ export function buildPackageFiles(input) {
     {path:'workflow.mjs',content:getLauncherSource()},
     {path:'.workflow/lib/model.mjs',content:getHandoffModelSource()},
     {path:'.workflow/lib/handoff.mjs',content:getHandoffRuntimeSource()},
-    {path:'.workflow/.gitignore',content:'runtime/\nruns/\nrequests/\nrun.lock\nrun.lock.recovery\n'},
+    {path:'.workflow/lib/native-codex.mjs',content:getNativeCodexSource()},
+    {path:'.workflow/lib/reporter.mjs',content:getReporterSource()},
+    {path:'.workflow/.gitignore',content:'runtime/\nruns/\nrequests/\nreporting/\nrun.lock\nrun.lock.recovery\n'},
     {path:'.workflow/project.json',content:JSON.stringify(config,null,2)+'\n'},
     {path:'.workflow/PROJECT_CONTEXT.md',content:`# 프로젝트 컨텍스트\n\n프로젝트: ${config.project.name}\n\n${config.project.context || '아직 작성되지 않았습니다. 기본 대화 담당이 사용자와 목적·범위부터 정리합니다.'}\n`}
   ];

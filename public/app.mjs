@@ -1,5 +1,6 @@
 import {createDefaults, normalizeConfig, validateConfig, buildPackageFiles, createZip} from './package.mjs';
 import {createHandoffPreset, createDisabledHandoff} from './handoff-model.mjs';
+import {initializeRecords, ensureReportingProject} from './records.mjs';
 
 const KEY = 'workflow-studio.config.v2';
 const LEGACY_KEY = 'workflow-studio.config.v1';
@@ -111,7 +112,7 @@ function renderAgents() {
     for (const [value, text] of [['configured','CLI 기존 설정 따르기'],['project','파일 수정 허용']]) { const option = node('option','',text); option.value = value; editMode.append(option); }
     editMode.value = agent.editMode || 'configured';
     const permissionField = makeField('자동 작업의 파일 수정 권한', editMode);
-    permissionField.append(node('span','field-help','파일 수정 허용: Codex는 프로젝트 쓰기, Claude는 acceptEdits를 사용해요. 명령 실행·네트워크 등은 CLI의 권한 정책을 따릅니다.'));
+    permissionField.append(node('span','field-help',agent.cli==='codex'?'Codex는 현재 CLI 기존 설정을 선택하세요. 단계별 권한 복원을 지원하지 않아 파일 수정 허용 모드는 실행 전에 중단됩니다. 필요한 권한은 공식 CLI에서 설정하세요.':'파일 수정 허용은 Claude의 acceptEdits를 사용해요. 명령 실행·네트워크 등은 CLI의 권한 정책을 따릅니다.'));
     body.append(permissionField);
     const label = node('label', 'field');
     const title = node('span', 'field-title', `${agent.id}에게 줄 지침`);
@@ -280,7 +281,7 @@ document.addEventListener('change', event => {
       agent.enabled = input.checked;
       if (!active().agents.find(a => a.id === active().primaryAgent && a.enabled)) active().primaryAgent = active().agents.find(a => a.enabled).id;
       renderAgents(); renderHandoff();
-    } else agent[input.dataset.agentField] = input.value;
+    } else {agent[input.dataset.agentField] = input.value;if(input.dataset.agentField==='cli')renderAgents();}
     update();
   } else if (input.id === 'primary-agent') { active().primaryAgent = input.value; update(); }
   else if (input.id === 'handoff-enabled') { active().handoff.enabled = input.checked; renderHandoff(); update(); }
@@ -322,13 +323,17 @@ $('#delete-workflow').addEventListener('click', () => {
   if (!confirm(`‘${active().name}’ 작업 방식을 삭제할까요?`)) return;
   config.workflows = config.workflows.filter(w => w.id !== activeId); activeId = config.workflows[0].id; config.defaultWorkflowId = activeId; save(); render();
 });
-$('#download-zip').addEventListener('click', () => {
+$('#download-zip').addEventListener('click', async () => {
   try {
     const errors = validateConfig(config); if (errors.length) { renderExport(); return; }
+    $('#download-zip').disabled = true;
+    toast('이 프로젝트의 웹 기록 공간을 준비하고 있어요.');
+    config.reporting = await ensureReportingProject(config); save();
     const zip = createZip(buildPackageFiles(config));
     download(zip, `${safeFilename(config.project.name)}-workflow.zip`, 'application/zip');
     toast('ZIP을 다운로드했어요. 압축을 풀고 시작 명령을 실행하세요.');
   } catch(error) { toast(`ZIP 생성 실패: ${error.message}`); }
+  finally { renderExport(); }
 });
 const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 $('#export-config').addEventListener('click', () => {
@@ -376,6 +381,7 @@ $('#preview-package').addEventListener('click', () => {
   show(0); $('#preview-dialog').showModal();
 });
 render();
+initializeRecords({getConfig:()=>config});
 if (migrated) { save(); toast('기존 지침을 보존했어요. 자동 인계 탭에서 실행 단계를 설정하세요.'); }
 if (loadError) toast('저장된 구성을 읽지 못했어요. 예시 구성으로 열었어요.');
 if (storageError) toast('브라우저 저장이 불가능해요. 구성 백업을 사용하세요.');

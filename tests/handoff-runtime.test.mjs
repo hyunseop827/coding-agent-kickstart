@@ -5,8 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
-import {getHandoffRuntimeSource} from '../dist/handoff-runtime.mjs';
-import {getHandoffModelSource,createHandoffPreset} from '../dist/handoff-model.mjs';
+import {getHandoffRuntimeSource} from '../public/handoff-runtime.mjs';
+import {getHandoffModelSource,createHandoffPreset} from '../public/handoff-model.mjs';
 
 async function fixture(t) {
   const root=await mkdtemp(path.join(os.tmpdir(),'handoff-runtime-'));
@@ -25,6 +25,14 @@ async function fixture(t) {
   return {root,runtime,config,workflow};
 }
 const done=(summary='완료')=>({status:'done',summary,handoff:'다음 자료',evidence:['실제 기록'],question:''});
+
+test('failed run-start reporting also records failure for eventual synchronization without calling a worker',async t=>{
+  const {root,runtime}=await fixture(t);const events=[];let workCalls=0;
+  const runner=runtime.createRuntime({root,log:()=>{},adapter:async()=>{workCalls++;return {exitCode:0,result:done()};},onEvent:async event=>{events.push(event);throw new Error('offline');}});
+  await assert.rejects(runner.run(['run','--request-file','request.md']),/not acknowledged/);
+  assert.equal(workCalls,0);assert.deepEqual(events.map(event=>event.type),['run_started','run_failed']);
+  const [id]=await readdir(path.join(root,'.workflow/runs'));const state=JSON.parse(await readFile(path.join(root,'.workflow/runs',id,'state.json'),'utf8'));assert.equal(state.status,'failed');
+});
 
 test('generated runtime imports and dry-run never spawns or writes run state',async t=>{
   const {root,runtime}=await fixture(t);let calls=0;

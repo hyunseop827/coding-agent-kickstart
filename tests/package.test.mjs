@@ -4,8 +4,8 @@ import {mkdtemp,writeFile,readFile,mkdir,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {createDefaults,normalizeConfig,validateConfig,buildPackageFiles,createZip} from '../dist/package.mjs';
-import {createDisabledHandoff,createHandoffPreset} from '../dist/handoff-model.mjs';
+import {createDefaults,normalizeConfig,validateConfig,buildPackageFiles,createZip} from '../public/package.mjs';
+import {createDisabledHandoff,createHandoffPreset} from '../public/handoff-model.mjs';
 
 test('defaults are valid and independent role/CLI assignments survive normalization',()=>{
   const config=createDefaults();
@@ -87,11 +87,14 @@ test('edit permissions default to configured, preserve explicit project selectio
 
 test('ZIP includes runtime, immutable shared model, local record exclusions, and startup handoff contract',()=>{
   const config=createDefaults();const files=buildPackageFiles(config);
-  for(const expected of ['.workflow/lib/model.mjs','.workflow/lib/handoff.mjs'])assert.ok(files.some(file=>file.path===expected));
-  assert.equal(files.find(file=>file.path==='.workflow/.gitignore').content,'runtime/\nruns/\nrequests/\nrun.lock\nrun.lock.recovery\n');
+  for(const expected of ['.workflow/lib/model.mjs','.workflow/lib/handoff.mjs','.workflow/lib/native-codex.mjs','.workflow/lib/reporter.mjs'])assert.ok(files.some(file=>file.path===expected));
+  assert.equal(files.find(file=>file.path==='.workflow/.gitignore').content,'runtime/\nruns/\nrequests/\nreporting/\nrun.lock\nrun.lock.recovery\n');
   const startup=files.find(file=>file.path.endsWith('build-review/START-A.md')).content;
   assert.match(startup,/이 첫 요청은 초기 읽기와 안내만 허용/);
   assert.match(startup,/node workflow\.mjs run --request-file .workflow\/requests\/<unique>\.md --workflow build-review/);
+  assert.match(startup,/--workflow build-review --detach/);
+  assert.match(startup,/--answer-file .workflow\/requests\/<answer-unique>\.md --detach/);
+  assert.match(startup,/현재 대화 턴을 즉시 끝내/);
   assert.match(startup,/node workflow\.mjs resume <RUNID> --answer-file/);
   assert.match(startup,/node workflow\.mjs status <RUNID>/);
   assert.match(startup,/run\/resume을 재귀 호출하지 않습니다/);

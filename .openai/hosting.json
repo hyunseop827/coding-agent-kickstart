@@ -1,4 +1,6 @@
 {
   "project_id": "appgprj_6aca7324a0c081918711b67993502499",
-  "static": { "directory": "dist" }
+  "d1": "DB",
+  "r2": null,
+  "capabilities": ["mcp"]
 }

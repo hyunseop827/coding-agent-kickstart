@@ -4,7 +4,7 @@ import {mkdtemp, mkdir, readFile, readdir, rm, writeFile} from 'node:fs/promises
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {buildPackageFiles, createDefaults} from '../dist/package.mjs';
+import {buildPackageFiles, createDefaults} from '../public/package.mjs';
 
 // These acceptance tests inject an in-memory provider. They never launch a CLI,
 // stop a process, access a user session, or send a request to an external service.
