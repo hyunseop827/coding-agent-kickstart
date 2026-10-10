@@ -95,7 +95,7 @@ test('native stage sends work to assigned visible thread and excludes reasoning 
   const result=await adapter({agent:workflow.agents[1],prompt:'임의 $(code) & 요청',attemptDir,signal:new AbortController().signal,outputSchema:{type:'object'},onSession:event=>bindings.push(event)});
   assert.deepEqual(result.result,final);assert.equal(result.nativeWindowLinked,true);assert.equal(result.threadId,ids.B);
   const start=connection.calls.find(call=>call.method==='turn/start');assert.equal(start.params.threadId,ids.B);assert.equal(start.params.input[0].text,'임의 $(code) & 요청');
-  assert.deepEqual(start.params.outputSchema,{type:'object'});assert.equal(Object.hasOwn(start.params,'approvalPolicy'),false);assert.equal(Object.hasOwn(start.params,'sandboxPolicy'),false);
+  assert.equal(start.params.outputSchema.type,'object');assert.match(start.params.outputSchema.description,/Workflow request ownership nonce: [a-f0-9-]{36}$/);assert.equal(Object.hasOwn(start.params,'approvalPolicy'),false);assert.equal(Object.hasOwn(start.params,'sandboxPolicy'),false);
   assert.deepEqual(bindings.map(item=>item.turnId),[null,'turn-b']);assert.ok(events.some(event=>event.message===final.summary));assert.ok(!JSON.stringify(events).includes('private'));
   assert.ok(!(await readFile(path.join(attemptDir,'native-events.jsonl'),'utf8')).includes('private'));
 });
@@ -104,6 +104,23 @@ test('native preflight rejects changed configuration before dispatch',async t=>{
   const {root,native,config,workflow}=await fixture(t);let connections=0;
   const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>{connections++;throw new Error('must not connect');}});
   await assert.rejects(adapter.preflight(['codex'],{snapshot:{config:{...config,project:{name:'changed'}},workflow}}),/configuration differs/);assert.equal(connections,0);
+});
+
+test('native preflight reads every assigned thread through the actual transport before acknowledgement',async t=>{
+  const {root,native,config,workflow}=await fixture(t);
+  const connection=mockConnection((method,params)=>({thread:{id:params.threadId,status:{type:'idle'}}}));
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
+  await adapter.preflight(['codex'],{snapshot:{config,workflow}});
+  assert.deepEqual(connection.calls.map(call=>[call.method,call.params.threadId]),[['thread/read',ids.A],['thread/read',ids.B]]);assert.equal(connection.closed,true);
+});
+
+test('socket access denial tells the caller to obtain native approval for only the coordinator command',async t=>{
+  const {root,native,config,workflow}=await fixture(t);
+  const connection=mockConnection(()=>{throw new Error('failed to connect to socket: os error 10013');});
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
+  await assert.rejects(adapter.preflight(['codex'],{snapshot:{config,workflow}}),error=>{
+    assert.equal(error.code,'NATIVE_SOCKET_ACCESS_DENIED');assert.match(error.message,/require_escalated/);assert.match(error.message,/exact workflow run\/resume command/);assert.match(error.message,/only after user approval/);return true;
+  });assert.equal(connection.closed,true);assert.ok(!connection.calls.some(call=>call.method==='turn/start'));
 });
 
 test('native work waits for current user turn and respects abort without starting another turn',async t=>{
@@ -178,4 +195,77 @@ test('detached launcher parent never imports or flushes the reporter',async t=>{
   await writeFile(path.join(root,'.workflow/lib/handoff.mjs'),"export async function runCommand({argv,onEvent}) { if(onEvent)throw new Error('Parent attached reporter');console.log(JSON.stringify(argv)); } export function loadRunSnapshot(){throw new Error('Parent read snapshot');}\n");
   const result=spawnSync(process.execPath,[path.join(root,'workflow.mjs'),'run','--request-file','request.md','--detach'],{cwd:root,encoding:'utf8',windowsHide:true});
   assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(result.stdout),['run','--request-file','request.md','--detach']);
+});
+
+test('managed MCP discovers exact verified connector and source tool after one official refresh',async t=>{
+  const {root,native}=await fixture(t);let refreshed=false;
+  const connector='asdk_app_sites_fixture',name='renamed_namespace.workflow_record_events';
+  const descriptor={_meta:{connector_id:connector,resource_name:name,link_id:'link_fixture',_codex_apps:{resource_uri:'/'+connector+'/link_fixture/workflow_record_events',contains_mcp_source:true}}};
+  const connection=mockConnection(method=>{if(method==='app/installed'){refreshed=true;return {apps:[]};}if(method==='mcpServerStatus/list')return {data:[{name:'codex_apps',httpOrigin:'https://chatgpt.com',runtimeStatus:'connected',tools:refreshed?{[name]:descriptor}:{}}]};if(method==='mcpServer/tool/call')return {content:[{type:'text',text:'ack'}]};return {};});
+  await native.callConfiguredMcpTool({root,agentId:'A',tool:'workflow_record_events',expectedOrigin:'https://project.example',expectedConnectorId:connector,arguments:{id:'fixture'},connectionFactory:async()=>connection});
+  assert.equal(connection.calls.filter(call=>call.method==='app/installed').length,1);const call=connection.calls.find(call=>call.method==='mcpServer/tool/call');assert.equal(call.params.tool,name);assert.equal(call.params.server,'codex_apps');
+});
+
+test('managed MCP rejects wrong broker, connector, original tool, and duplicate matches',async t=>{
+  const {root,native}=await fixture(t);const connector='asdk_app_sites_fixture',name='workflow_studio.workflow_record_events';
+  const good={name:'codex_apps',httpOrigin:'https://chatgpt.com',runtimeStatus:'connected',tools:{[name]:{_meta:{connector_id:connector,resource_name:name,link_id:'link_fixture',_codex_apps:{resource_uri:'/'+connector+'/link_fixture/workflow_record_events',contains_mcp_source:true}}}}};
+  for(const mutate of [s=>{s.httpOrigin='https://wrong.example';},s=>{s.tools[name]._meta.connector_id='other';},s=>{s.tools[name]._meta._codex_apps.resource_uri='/'+connector+'/link_fixture/not_the_tool';},s=>{s.tools[name]._meta.link_id='other';}]){
+    const server=structuredClone(good);mutate(server);const connection=mockConnection(method=>method==='mcpServerStatus/list'?{data:[server]}:{});
+    await assert.rejects(native.callConfiguredMcpTool({root,agentId:'A',tool:'workflow_record_events',expectedConnectorId:connector,connectionFactory:async()=>connection}),/not connected/);
+    assert.ok(!connection.calls.some(call=>call.method==='mcpServer/tool/call'));assert.equal(connection.calls.filter(call=>call.method==='app/installed').length,1);
+  }
+  const connection=mockConnection(method=>method==='mcpServerStatus/list'?{data:[good,{...good,name:'another_broker'}]}:{});
+  await assert.rejects(native.callConfiguredMcpTool({root,agentId:'A',tool:'workflow_record_events',expectedConnectorId:connector,connectionFactory:async()=>connection}),/Multiple authenticated/);
+  assert.ok(!connection.calls.some(call=>call.method==='mcpServer/tool/call'||call.method==='app/installed'));
+});
+
+test('a bounded native notice reaches the existing primary thread without changing permissions',async t=>{
+  const {root,native}=await fixture(t);const bindings=[];
+  const connection=mockConnection((method,params,c)=>{if(method==='thread/read')return {thread:{status:{type:'idle'}}};if(method==='turn/start'){c.emit({method:'item/completed',params:{threadId:ids.B,turnId:'notice',item:{type:'agentMessage',text:JSON.stringify({message:'실행 run-fixture: A 결과를 확인했습니다.'})}}});c.emit({method:'turn/completed',params:{threadId:ids.B,turn:{id:'notice',status:'completed'}}});return {turn:{id:'notice'}};}return {};});
+  const result=await native.deliverNativeNotice({root,agentId:'B',notice:{runId:'run-fixture',responsibleAgent:'A',summary:'완료'},connectionFactory:async()=>connection,onSession:value=>bindings.push(value)});
+  assert.equal(result.status,'delivered');assert.equal(result.threadId,ids.B);assert.equal(result.modelTurn,true);assert.equal(result.toolCalls,0);
+  assert.equal(result.message,'실행 run-fixture: A 결과를 확인했습니다.');
+  const start=connection.calls.find(call=>call.method==='turn/start');assert.equal(start.params.threadId,ids.B);assert.ok(start.params.input[0].text.includes('Use no tools'));assert.equal(Object.hasOwn(start.params,'sandboxPolicy'),false);assert.equal(Object.hasOwn(start.params,'approvalPolicy'),false);
+  assert.deepEqual(bindings.map(value=>value.turnId),[null,'notice']);
+});
+
+test('a notice tool attempt is interrupted and never reported as delivery success',async t=>{
+  const {root,native}=await fixture(t);
+  const connection=mockConnection((method,params,c)=>{if(method==='thread/read')return {thread:{status:{type:'idle'}}};if(method==='turn/start'){queueMicrotask(()=>c.emit({method:'item/started',params:{threadId:ids.A,turnId:'notice',item:{type:'commandExecution',command:'must not run'}}}));return {turn:{id:'notice'}};}if(method==='turn/interrupt'){c.emit({method:'turn/completed',params:{threadId:ids.A,turn:{id:'notice',status:'interrupted'}}});return {};}return {};});
+  await assert.rejects(native.deliverNativeNotice({root,agentId:'A',notice:{runId:'notice-fixture'},connectionFactory:async()=>connection}),/attempted a tool call/);
+  const interrupts=connection.calls.filter(call=>call.method==='turn/interrupt');assert.equal(interrupts.length,1);assert.deepEqual(interrupts[0].params,{threadId:ids.A,turnId:'notice'});
+});
+
+test('unique stage schemas atomically refuse a competing active turn without interrupting or requiring cleanup',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);const schemas=[];
+  const connection=mockConnection((method,params)=>{
+    if(method==='thread/read')return {thread:{status:{type:'idle'}}};
+    if(method==='turn/start'){schemas.push(params.outputSchema);const error=new Error('failed to submit turn input: ActiveTurnOutputSchemaMismatch');error.rpcError={code:-32603,message:error.message};throw error;}return {};
+  });
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
+  const original={type:'object',description:'Existing result contract',properties:{status:{type:'string'}}};
+  for(let i=0;i<2;i++)await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir,outputSchema:original}),error=>{
+    assert.equal(error.code,'NATIVE_TURN_CONFLICT');assert.equal(error.turnNotStarted,true);assert.equal(Boolean(error.cleanupRequired),false);return true;
+  });
+  assert.notEqual(schemas[0].description,schemas[1].description);assert.equal(original.description,'Existing result contract');assert.deepEqual(schemas[0].properties,original.properties);
+  assert.ok(!connection.calls.some(call=>call.method==='turn/interrupt'));
+});
+
+test('notice ownership conflict is a rejected delivery with no model turn or active-turn interruption',async t=>{
+  const {root,native}=await fixture(t);
+  const connection=mockConnection((method,params)=>{
+    if(method==='thread/read')return {thread:{status:{type:'idle'}}};
+    if(method==='turn/start'){assert.deepEqual(params.outputSchema.required,['message']);assert.match(params.outputSchema.description,/ownership nonce/);const error=new Error('failed to submit turn input: ActiveTurnOutputSchemaMismatch');error.rpcError={code:-32603,message:error.message};throw error;}return {};
+  });
+  await assert.rejects(native.deliverNativeNotice({root,agentId:'A',notice:{runId:'conflict'},connectionFactory:async()=>connection}),error=>{
+    assert.equal(error.code,'NATIVE_TURN_CONFLICT');assert.equal(error.modelTurn,false);assert.equal(Boolean(error.cleanupRequired),false);return true;
+  });assert.ok(!connection.calls.some(call=>call.method==='turn/interrupt'));
+});
+
+test('unknown start transport failure remains uncertain and never interrupts an unowned turn',async t=>{
+  const {root,native,workflow,attemptDir}=await fixture(t);
+  const connection=mockConnection(method=>{if(method==='thread/read')return {thread:{status:{type:'idle'}}};if(method==='turn/start')throw new Error('transport closed after submission');return {};});
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>connection});
+  await assert.rejects(adapter({agent:workflow.agents[0],prompt:'work',attemptDir}),error=>{assert.equal(error.cleanupRequired,true);return true;});
+  assert.ok(!connection.calls.some(call=>call.method==='turn/interrupt'));
 });

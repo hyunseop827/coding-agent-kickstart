@@ -125,7 +125,7 @@ if (taskCommand) {
     if(argv[0]==='sync'){await reporter.flush();console.log('Pending web events synchronized. No workflow stage was executed.');}
     else await runCommand({root,argv,onEvent:reporter?event=>reporter.report(event):undefined});
   }
-  catch (error) { console.error('Workflow task failed: ' + error.message); process.exitCode=1; }
+  catch (error) { if(process.connected)process.send({type:'workflow_failed',error:error.message});console.error('Workflow task failed: ' + error.message); process.exitCode=1; }
   finally {if(reporter)try{await reporter.flush();}catch(error){console.error('Web synchronization is incomplete. Local events are preserved: '+error.message);process.exitCode=1;}}
 } else main().catch(error => {console.error('Workflow start failed: ' + error.message);process.exitCode=1;});
 `;

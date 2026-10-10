@@ -1,6 +1,6 @@
 # Workflow Studio MVP 검증 기록
 
-최종 갱신: 2026-10-11 · **MVP 0.3 통합 중 — 완료·배포 선언 아님**
+최종 갱신: 2026-10-11 · **MVP 0.3 배포·native 파일 작업 확인, 웹 기록 통합 검증 중**
 
 현재 요구와 구현 기준은 아래 0.3 기록입니다. 뒤의 0.2 기록은 당시 배포·실험 근거로 보존하며 현재 실행 구조와 혼동하지 않습니다. 실제 시험 환경은 Windows이며, 사용한 Codex 버전은 시험별로 구분합니다.
 
@@ -11,7 +11,7 @@
 - 시작 명령은 `node workflow.mjs start`입니다. 각 담당은 문서와 기존 상태를 먼저 읽고, 기본 대화 담당만 다음 할 일을 묻습니다. 시작만으로 구현·테스트·검토를 실행하지 않습니다.
 - Codex는 프로젝트용 공식 app-server와 처음 연 A/B native 대화를 연결합니다. CLI 내부에서 `run`·`resume`을 호출할 때는 `--detach`로 실행 ID를 받은 뒤 현재 턴을 끝내야 같은 담당 대화가 작업 단계를 받을 수 있습니다. 키 입력 자동화로 다른 창을 조작하는 방식은 아닙니다.
 - Claude의 요청별 별도 작업 세션 경로는 남아 있지만 최초 대화형 창과 실제 단계 실행을 연결하는 기능은 미완료입니다. Windows + Codex 두 담당을 우선 검증합니다.
-- 웹 설정은 localStorage와 JSON 백업을 유지합니다. 로그인 후 ZIP 다운로드 시 사용자별 프로젝트 기록 공간을 만들고, 실행 기록은 서버 D1에 보존하는 API·조회 화면·관리형 MCP 경로를 구현했습니다. 현재 MCP 연결과 실제 실행 이벤트의 왕복은 미검증입니다.
+- 웹 설정은 localStorage와 JSON 백업을 유지합니다. 로그인 후 ZIP 다운로드 시 사용자별 프로젝트 기록 공간을 만들고, 실행 기록은 서버 D1에 보존하는 API·조회 화면·관리형 MCP 경로를 구현했습니다. 배포 사이트의 실제 ZIP과 D1 프로젝트 ID 생성, 공식 broker 연결 및 도구 발견, 별도 연결 시험의 실제 MCP 호출·이벤트 저장·웹 새로고침 후 보존을 확인했습니다. 실제 AI 개발 실행기의 자동 보고와 연결한 전체 흐름은 아직 미검증입니다.
 - ZIP의 실행기는 요청을 처리하는 동안 동작합니다. 별도 설치할 자체 로컬 연결 앱이나 상주 중계 서버는 없으며 공식 Codex app-server는 공식 CLI 세션을 담당합니다. 공식 프로세스의 종료·재연결 수명도 실제 수용 시험에 포함합니다.
 - native Codex는 `configured`로 기존 권한을 유지합니다. `project`는 같은 대화의 후속 턴까지 권한을 바꾸며 안전한 단계 후 복원 경로를 확인하지 못했으므로 현재 명시적으로 거부합니다. 조용히 다른 모드로 바꾸거나 승인·sandbox를 우회하지 않습니다.
 - 이번 0.3의 웹 기능은 **실행 기록 전송·조회**입니다. 웹에서 새 작업을 내리거나 유휴 CLI를 깨우고 질문에 원격 답변하는 기능은 후속 제품 요구로 남아 있습니다.
@@ -22,13 +22,33 @@
 
 | 항목 | 확인 결과와 범위 |
 |---|---|
-| 자동 테스트 | 최신 전체 **73개 통과**(앞선 61개 검증 이후 추가 회귀 포함). 기존 그래프·역할·스냅샷·재개·잠금 검증에 native 연결·소유 턴 이벤트 격리·취소·권한 거부 후 진행 차단 등의 회귀가 포함됩니다. 주입형 시험을 실제 AI·TUI 성공으로 취급하지 않습니다. |
+| 자동 테스트 | 현재 소스 전체 **91개 통과**, TypeScript 검사 통과. managed 앱 식별·중복 전송·권한 유지·native 결과 전달·시작 ACK 실패 IPC·최종 웹 보고 실패 알림 회귀가 포함됩니다. 모의 시험은 실제 AI·TUI 성공의 증거로 취급하지 않습니다. |
 | 로컬 빌드·저장소 | TypeScript 검사, Vite 빌드와 로컬 D1 마이그레이션 성공. 운영 D1 마이그레이션이나 배포 성공의 증거는 아닙니다. |
 | 로컬 브라우저 | CUA로 공식 starter의 로컬 로그인 → 실제 ZIP 다운로드 → 사용자 프로젝트 기록 공간 조회를 확인했습니다. 기록 공간에는 아직 실제 실행 이벤트가 없습니다. 로컬 시험 인증을 배포 OAuth 인증 성공으로 보고하지 않습니다. |
-| native 프로토콜 실험 | `artifacts/goal-native/fixture-1791656632219`에 A/B thread·protocol 기록이 있습니다. 공식 native 연결을 통한 코드 텍스트 생성과 B 검토의 부분 증거이며, 실제 파일 개발·테스트·두 창 화면 표시·웹 기록까지 연결된 전체 성공은 아닙니다. |
-| 배포·MCP·전체 흐름 | **0.3 배포, 관리형 MCP Install/Connect 및 도구 호출, 실제 전체 E2E는 미완료**입니다. 현재 문서가 배포 사이트의 코드 갱신을 보증하지 않습니다. |
+| native 실제 파일 작업 | `artifacts/goal-native/isolated-1791657741920`, 실행 `mv2qx7cd-4a425332`가 `completed`로 끝났습니다. 공식 Codex `0.163.0-alpha.5`의 시작 시 A/B native UUID를 각각 그대로 사용했습니다. A가 `add.mjs`와 테스트 파일을 작성하고 실제 테스트 3/3, 자동 인계받은 B가 파일을 독립 검토하고 테스트 재실행 3/3을 통과했습니다. `verification.json`뿐 아니라 각 `native-events.jsonl`의 실제 명령 완료·exit 0·출력을 대조했습니다. 웹 보고는 꺼져 있었으므로 웹 통합 증거는 아닙니다. |
+| 초기 native 프로토콜 실험 | `artifacts/goal-native/fixture-1791656632219`는 코드 텍스트 생성과 B 검토까지만 확인한 앞선 부분 증거로 보존합니다. 위 실제 파일 작업 시험과 구분합니다. |
+| 배포·배포 브라우저 | 0.3 커밋 `f4f51aa7bea2c55e22eb351cdd8a80cbfc6bb393`의 배포 성공을 root가 다시 확인했습니다. `get_site`의 최신 버전은 3, 접근은 소유자 전용이며 `get_deployment_status`는 terminal `succeeded`, `has_mcp: true`였습니다. 배포 웹 UI에서 실제 ZIP 다운로드와 D1 프로젝트 ID가 포함된 설정 생성도 확인했습니다. 이후 로컬 connector 수정분까지 배포됐다는 뜻은 아닙니다. |
+| 관리형 MCP 도구 발견 | 공식 `plugin/read`·`app/installed` 경로를 확인한 뒤 `site-tools.json`에서 `codex_apps`의 `connected` 상태와 `workflow_studio.workflow_record_events`·`workflow_studio.workflow_get_run` 두 broker 도구를 발견했습니다. 이후 실제 호출 결과는 아래 연결 시험으로 구분합니다. |
+| 실제 MCP 저장·웹 보존 | 연결 전용 실행 `mcp-connection-check-1791658543270`에서 공식 native `mcpServer/tool/call`로 `run_started`·`run_completed`를 전송해 각 1건의 ACK를 받았습니다. 실제 조회 도구가 같은 projectId·runId의 두 이벤트와 `completed`를 반환했습니다. root는 CUA로 동일 배포 웹의 두 이벤트 표시 및 새로고침 후 작업 기록 탭에 재진입해 정확한 완료 문구가 남아 있음을 확인했습니다. 이 시험은 AI 개발 작업을 실행하지 않았습니다. |
+| 남은 통합 흐름 | **실제 AI 개발 실행기의 자동 보고, 두 창 화면과 질문 재개까지 한 번에 연결한 전체 E2E는 미확인**입니다. 웹 보고를 끈 A/B 파일 작업과 개발하지 않은 MCP 연결 시험을 하나의 E2E로 합치지 않습니다. |
 
-마지막으로 성공이 확인된 공개 주소는 [Workflow Studio](https://workflow-studio-mvp.gustjq2580.chatgpt.site)이며 소유자 전용입니다. 이는 **0.2 배포** 커밋 `97f047e55cf970912cfc56007b6c0b6373caa1e9`, 배포 ID `appgdep_6aca8003fe3c8191bba5a9182f3c5f94`의 역사 기록입니다. 0.3 배포 근거는 아직 없습니다.
+마지막으로 성공이 확인된 주소는 [Workflow Studio](https://workflow-studio-mvp.gustjq2580.chatgpt.site)이며 소유자 전용입니다. **0.3 배포** 커밋은 `f4f51aa7bea2c55e22eb351cdd8a80cbfc6bb393`, 배포 ID는 `appgdep_6aca885d17f48191a0dada5a4b9651bd`입니다. root가 이 배포의 성공 상태를 재조회했습니다. 0.2 커밋 `97f047e55cf970912cfc56007b6c0b6373caa1e9`와 배포 ID `appgdep_6aca8003fe3c8191bba5a9182f3c5f94`는 이전 이력입니다.
+
+배포 UI에서 받은 파일은 `C:\Users\hyunseop\Downloads\MVP 실제 수용 시험-workflow.zip`입니다. ZIP 설정에 실제 D1 `projectId: 0ba03688-8315-4870-beba-6d906f888a93`가 포함됐고 기본 방식 `flow-1f1f7dd6`에는 A/B 모두 Codex, 서로 구분된 지침이 설정됐습니다. 이 프로젝트에 아래 MCP 연결 시험 기록을 저장했습니다. 해당 ZIP으로 실제 개발을 수행하면서 자동 보고하는 전체 흐름은 후속 확인 대상입니다.
+
+native 파일 작업과 도구 발견 근거: [실행 검증 요약](artifacts/goal-native/isolated-1791657741920/verification.json), [실행 상태](artifacts/goal-native/isolated-1791657741920/.workflow/runs/mv2qx7cd-4a425332/state.json), [A 실제 이벤트](artifacts/goal-native/isolated-1791657741920/.workflow/runs/mv2qx7cd-4a425332/attempt-001/native-events.jsonl), [B 실제 이벤트](artifacts/goal-native/isolated-1791657741920/.workflow/runs/mv2qx7cd-4a425332/attempt-002/native-events.jsonl), [도구 발견](artifacts/goal-native/isolated-1791657741920/site-tools.json). 이 시험은 기존 `configured` 권한을 사용했고 관측된 정책은 workspace 쓰기·`on-request`·sandbox 네트워크 비활성입니다. 두 native TUI의 실제 화면 픽셀은 이 시험에서 확인하지 않았습니다.
+
+MCP 왕복 근거: [관리형 MCP 실제 호출 기록](artifacts/goal-native/isolated-1791657741920/managed-mcp-verification.json). `started`·`completed`·`read` 모두 `isError: false`이며 조회 결과는 `lastCursor: 2`, `hasMore: false`입니다. 이벤트 본문에도 연결 검증 전용이며 개발·테스트·배포 완료를 뜻하지 않는다고 명시했습니다. 웹 새로고침 후 표시 확인은 root의 CUA 검증 결과이며 이 JSON만으로 화면 검증을 대신하지 않습니다.
+
+### 추가 실제 검증과 현재 승인 대기
+
+- 동일한 연결 시험 이벤트 2개를 실제 MCP로 재전송하여 `accepted: 0`, `duplicates: 2`, 행 수·cursor 모두 2로 유지됨을 확인했습니다. 같은 UUID로 내용을 바꾸면 409 CONFLICT이고 원본 기록이 보존됩니다. 근거: `artifacts/goal-native/isolated-1791657741920/managed-mcp-idempotency-verification.json`.
+- B의 완료 결과를 A의 기존 native UUID에 추가 모델 턴 한 번으로 전달했고, 도구 호출 없이 한국어 결과 메시지를 반환했습니다. 근거: 같은 폴더의 `primary-notice-verification.json`. 이 프로토콜 결과는 TUI 화면 픽셀 검증을 대신하지 않습니다.
+- 실제 A 자연어 요청에서 A가 요청 파일을 쓰고 `run --detach`를 호출한 사실은 확인했습니다. 그러나 격리된 자식 실행기가 공식 private socket에 연결할 때 Windows 오류 10013으로 실패했습니다. 자식은 살아서 실패 상태를 기록했으며, 아직 질문·답변 재개 성공은 아닙니다. 근거: `artifacts/goal-native/question-resume-control/verification.json`.
+- 같은 실패 실행 `mv2rjk5k-2b3400f5`를 정상 `on-request` 승인 절차로 재시도하는 단일 명령이 공식 Codex 승인 대기 중입니다. 사용자 승인 전 응답하지 않았고 ACL·sandbox·승인 정책을 바꾸지 않았습니다. 관련 증거: `retry-approval-verification.json`. 생성 지침에는 실행기 명령의 공식 승인 요청과 거부 시 중단을 명시했습니다.
+- 실행 시작 확인 전 실제 native 읽기 연결 검사를 추가했습니다. stage/notice마다 다른 output schema 식별값을 사용하여 활성 사용자 턴에 잘못 섞이지 않도록 합니다. alpha.5 실제 API에서 schema 불일치 요청 거부, 기존 턴 하나만 완료, interrupt 0회를 확인했습니다. 근거: `artifacts/goal-native/schema-collision-1791659343717/verification.json`.
+
+최신 다운로드 ZIP의 전체 실제 수용 시험은 아직 통과하지 않았습니다. 위 개별 검증·모의 회귀·승인 대기를 통합 완료로 취급하지 않습니다.
 
 ### Windows sandbox 오류의 별도 해결 실험
 
@@ -40,13 +60,13 @@
 
 ## 0.3의 남은 수용 시험
 
-1. 배포할 동일 소스로 0.3 Sites 배포와 운영 D1 적용을 확인합니다. 기존 소유자 전용 접근 범위를 유지하고 배포 ID·커밋을 기록합니다.
-2. 관리형 MCP를 공식 경로로 Install/Connect한 뒤, 올바른 사용자·프로젝트에만 실제 이벤트가 저장되고 웹 재조회·새로고침에도 남는지 확인합니다. 연결 실패를 성공으로 표시하지 않습니다.
-3. 실제 다운로드 ZIP으로 두 native Codex 창을 열고 초기 읽기·대기 → 자연어 요청 → A/B 실제 파일 작업·독립 검증 → 질문·답변·같은 실행 재개 → 최종 결과·웹 기록까지 연결합니다. 프로토콜 응답과 PID 생존만으로 화면 표시를 검증했다고 주장하지 않습니다.
+1. 현재 connector 수정분과 검증에 쓰는 ZIP이 같은 소스인지 확인하고 필요한 새 배포·운영 D1 적용을 검증합니다. 직전 0.3 배포 성공 이력과 이후 수정분의 배포 여부를 구분하고 소유자 전용 접근 범위를 유지합니다.
+2. 연결 시험에서 확인한 MCP 저장·웹 보존 경로를 실제 개발 실행기의 자동 보고와 연결합니다. 전송 실패·재시도·중복 이벤트·다른 사용자 접근·잘못된 프로젝트 지정도 확인합니다. 하나의 정상 연결 시험으로 모든 실패·소유권 조건까지 검증했다고 보고하지 않습니다.
+3. 실제 다운로드 ZIP으로 두 native Codex 창을 열고 초기 읽기·대기 → 자연어 요청 → A/B 실제 파일 작업·독립 검증 → 질문·답변·같은 실행 재개 → 최종 결과·웹 기록까지 연결합니다. 이미 확인한 같은 native UUID의 A/B 파일 작업에 화면·사용자 입력·웹 보고를 더해 검증하며, 프로토콜 응답과 PID 생존만으로 화면 표시를 검증했다고 주장하지 않습니다.
 4. 권한 거부·취소·시간 초과·CLI 종료·중복 시작/실행·재접속·전송 실패를 실제 조건에서 시험합니다. 종료가 불확실한 작업을 새 실행으로 우회하거나 타 세션을 종료하지 않습니다.
 5. B 단독·반대 역할 배정과 Claude 혼합 구성, macOS의 미검증 범위를 별도로 확인합니다. Windows + Codex 결과를 다른 제공자·OS에 일반화하지 않습니다.
 
-구조화 결과의 `evidence`는 CLI가 제시한 근거이며 사실성 인증이 아닙니다. 설정 해시는 변경 감지용이고 악의적 로컬 변조를 막는 격리는 아닙니다. 실행 기록·요청에는 사용자 자료가 포함될 수 있으며, 웹 전송은 의도한 공개 진행·인계·질문·답변·결과로 제한하고 비공개 내부 추론을 포함하지 않습니다. 실제 전송 성공 여부는 위 시험이 끝나기 전까지 미확인입니다.
+구조화 결과의 `evidence`는 CLI가 제시한 근거이며 사실성 인증이 아닙니다. 설정 해시는 변경 감지용이고 악의적 로컬 변조를 막는 격리는 아닙니다. 실행 기록·요청에는 사용자 자료가 포함될 수 있으며, 웹 전송은 의도한 공개 진행·인계·질문·답변·결과로 제한하고 비공개 내부 추론을 포함하지 않습니다. 연결 시험의 실제 전송 성공과 실제 개발 실행기의 자동 전송·실패 복구 검증은 구분합니다.
 
 ## 0.2 역사 기록 — 현재 구조로 해석하지 않음
 

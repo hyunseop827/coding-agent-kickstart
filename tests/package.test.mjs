@@ -25,6 +25,17 @@ test('B can be the only enabled agent and the primary agent',()=>{
   assert.match(files.find(f=>f.path.endsWith('build-review/START-A.md')).content,/기본 대화 담당이 아닙니다/);
 });
 
+test('managed reporting identity survives ZIP generation and rejects malformed connector IDs',()=>{
+  const config=createDefaults();
+  config.reporting={enabled:true,projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d',siteUrl:'https://workflow-studio-mvp.gustjq2580.chatgpt.site',connectorId:'asdk_app_sites_64daa61f2ae88191bd8a23a475201928'};
+  assert.deepEqual(validateConfig(config),[]);
+  const files=buildPackageFiles(config);
+  assert.deepEqual(JSON.parse(files.find(f=>f.path==='.workflow/project.json').content).reporting,config.reporting);
+  config.reporting.connectorId='workflow_record_events';
+  assert.ok(validateConfig(config).some(error=>error.includes('연결 ID')));
+  assert.throws(()=>buildPackageFiles(config));
+});
+
 test('v1 migration preserves all instructions and never infers executable handoff stages',()=>{
   const legacy=createDefaults();legacy.schemaVersion=1;
   for(const workflow of legacy.workflows) delete workflow.handoff;

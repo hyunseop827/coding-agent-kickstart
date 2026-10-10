@@ -21,7 +21,7 @@ export function normalizeConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('구성 객체가 필요합니다.');
   if (![1,2].includes(input.schemaVersion)) throw new Error('지원하지 않는 구성 버전입니다.');
   const text = value => typeof value === 'string' ? value : '';
-  return {schemaVersion:2,...(input.reporting?{reporting:{enabled:input.reporting.enabled===true,projectId:text(input.reporting.projectId),siteUrl:text(input.reporting.siteUrl),...(input.reporting.server?{server:text(input.reporting.server)}:{})}}:{}),project:{name:text(input.project?.name),context:text(input.project?.context)},defaultWorkflowId:text(input.defaultWorkflowId),workflows:Array.isArray(input.workflows)?input.workflows.map(w=>({
+  return {schemaVersion:2,...(input.reporting?{reporting:{enabled:input.reporting.enabled===true,projectId:text(input.reporting.projectId),siteUrl:text(input.reporting.siteUrl),...(input.reporting.server?{server:text(input.reporting.server)}:{}),...(input.reporting.connectorId===undefined?{}:{connectorId:text(input.reporting.connectorId)})}}:{}),project:{name:text(input.project?.name),context:text(input.project?.context)},defaultWorkflowId:text(input.defaultWorkflowId),workflows:Array.isArray(input.workflows)?input.workflows.map(w=>({
     id:text(w?.id),name:text(w?.name),description:text(w?.description),commonInstructions:text(w?.commonInstructions),steps:text(w?.steps),primaryAgent:text(w?.primaryAgent),handoff:input.schemaVersion===1?createDisabledHandoff():normalizeHandoff(w?.handoff),agents:Array.isArray(w?.agents)?w.agents.map(a=>({id:text(a?.id),enabled:a?.enabled === true,cli:text(a?.cli),editMode:a?.editMode===undefined?'configured':text(a.editMode),role:text(a?.role),instructions:text(a?.instructions)})):[]
   })):[]};
 }
@@ -34,6 +34,7 @@ export function validateConfig(input) {
   if (config.project.name.length > 100) errors.push('프로젝트 이름은 100자 이하로 입력해주세요.');
   if (config.project.context.length > 100000) errors.push('프로젝트 컨텍스트는 100,000자 이하로 입력해주세요.');
   if (config.reporting) {
+    if(config.reporting.connectorId!==undefined&&!/^asdk_app_sites_[a-f0-9]{32}$/.test(config.reporting.connectorId))errors.push('웹 기록 앱의 연결 ID가 올바르지 않습니다.');
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.reporting.projectId))errors.push('웹 기록 프로젝트 ID가 올바르지 않습니다.');
     try { const url=new URL(config.reporting.siteUrl);if(url.origin!==config.reporting.siteUrl||url.username||url.password||(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname))))throw new Error(); } catch {errors.push('웹 기록 주소는 HTTPS 사이트의 기본 주소여야 합니다.');}
   }
@@ -68,7 +69,7 @@ function packageReadme(config) {
 
 ## 준비
 
-Node.js 20 이상과 선택한 공식 CLI가 설치되어 있고 로그인되어 있어야 합니다. 시작 창은 Windows/macOS용입니다. 신뢰할 수 있는 프로젝트에서 사용하고, 기존 .workflow 폴더나 workflow.mjs가 있다면 먼저 백업하고 내용을 비교하세요. 기존 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md는 이 ZIP에 포함하지 않습니다.
+Node.js 20 이상과 선택한 공식 CLI가 설치되어 있고 로그인되어 있어야 합니다. Windows에서는 Windows Terminal(wt.exe)이 필요합니다. Windows 실제 파일 작업·독립 검증 시험에는 공식 Codex 0.163.0-alpha.5를 사용했습니다. 0.162.1은 이 PC의 sandbox 오류로 실패했으며, 전역 설치나 권한을 자동 변경하지 않습니다. 시작 창은 Windows/macOS용이지만 macOS는 실제 실행 미검증입니다. 신뢰할 수 있는 프로젝트에서 사용하고, 기존 .workflow 폴더나 workflow.mjs가 있다면 먼저 백업하고 내용을 비교하세요. 기존 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md는 이 ZIP에 포함하지 않습니다.
 
 ## 시작
 
@@ -83,6 +84,8 @@ node workflow.mjs start
 시작 방식: ${config.workflows.find(w=>w.id===config.defaultWorkflowId).name}
 
 각 CLI가 프로젝트 문서와 자신의 공통·개별 지침을 읽습니다. 기본 담당은 다음 할 일을 묻고 다른 담당은 대기합니다. CLI 자체의 신뢰·로그인·도구 사용 확인이 나타나면 해당 CLI에서 진행하세요. 시작만으로 구현·테스트·리뷰·브랜치 생성·이전 작업 재개를 하지 않습니다.
+
+Windows에서 자동 인계를 시작할 때 ZIP 실행기 명령의 공식 CLI 승인 요청이 나타날 수 있습니다. 승인한 경우에만 기존 A/B 공식 CLI에 작업을 전달합니다. 기존 권한이나 보안 설정을 자동 변경하지 않으며, 승인이 거부되거나 현재 정책상 불가능하면 멈춥니다. 실제 파일 작업은 각 담당의 기존 권한으로 수행합니다.
 
 ## 요청과 자동 인계
 
@@ -127,6 +130,8 @@ function handoffInstructions(workflow) {
 \`\`\`sh
 node workflow.mjs run --request-file .workflow/requests/<unique>.md --workflow ${workflow.id} --detach
 \`\`\`
+
+Codex에서 run/resume/sync 실행기는 기존 공식 CLI의 로컬 제어 소켓에 연결해야 합니다. Windows 격리 실행에서는 이 소켓 접근이 거부될 수 있으므로, 이 실행기 명령 하나에 대해 CLI가 제공하는 공식 승인 요청을 사용하세요. exec_command가 sandbox_permissions를 지원하고 현재 정책이 승인 요청을 허용한다면 require_escalated와 구체적인 사유를 지정하세요. 사유는 “설정한 A/B 공식 CLI에 작업을 인계하기 위해 ZIP 실행기가 프로젝트의 공식 Codex 소켓에 연결합니다”입니다. 사용자의 승인 또는 기존 허용 규칙이 확인된 경우에만 실행하세요. 정책이 승인을 허용하지 않거나 사용자가 거부하면 멈춰 설명하세요. sandbox·승인 정책, 소켓 ACL, 보안 설정을 변경하거나 다른 도구로 권한 거부를 우회하지 마세요. 파일 작성·테스트 등 실제 단계 작업은 각 CLI의 기존 configured 권한을 그대로 사용합니다.
 
 4. 실행 ID와 시작 확인을 받으면 사용자에게 접수 사실을 짧게 알리고 현재 대화 턴을 즉시 끝내세요. 같은 대화에서 실행 완료를 기다리거나 status를 반복 조회하면 다음 단계가 들어올 수 없습니다. 이후 실행기가 담당 대화에 실제 단계 요청을 전달합니다. 도구가 시간 초과되거나 출력이 불명확해도 같은 요청으로 새 run을 만들지 말고 \`node workflow.mjs status <RUNID>\`로 한 번 확인하세요.
 5. needs_input으로 멈추면 해당 질문을 사용자에게 전달하고 답변을 기다리세요. 답변을 고유한 파일에 기록한 뒤 \`node workflow.mjs resume <RUNID> --answer-file .workflow/requests/<answer-unique>.md --detach\`를 실행하고 현재 턴을 끝내세요. 답변 없이 임의 재개하지 마세요.

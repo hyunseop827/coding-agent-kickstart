@@ -5,6 +5,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const CONNECTOR_ID=/^asdk_app_sites_[a-f0-9]{32}$/;
 const RUN_ID=/^[a-z0-9][a-z0-9-]{0,95}$/;
 const STAGE_ID=/^[a-z][a-z0-9-]{0,63}$/;
 const TYPES=['run_started','stage_started','progress','handoff','question','answer','stage_completed','run_completed','run_failed','run_paused'];
@@ -25,7 +26,8 @@ function settings(config) {
   let url;try{url=new URL(value.siteUrl);}catch{fail('Reporting requires an HTTPS Site origin.');}
   if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/')fail('Reporting requires an HTTPS Site origin without credentials, a path, query, or fragment.');
   if(value.server!==undefined&&(typeof value.server!=='string'||!value.server||value.server.length>200||/[\s\u0000-\u001f\u007f]/u.test(value.server)))fail('Reporting MCP server must be a nonempty name of at most 200 characters.');
-  return {projectId:value.projectId.toLowerCase(),siteUrl:url.origin,...(value.server===undefined?{}:{server:value.server})};
+  if(value.connectorId!==undefined&&(typeof value.connectorId!=='string'||!CONNECTOR_ID.test(value.connectorId)))fail('Reporting connectorId must be the exact managed Sites app ID.');
+  return {projectId:value.projectId.toLowerCase(),siteUrl:url.origin,...(value.server===undefined?{}:{server:value.server}),...(value.connectorId===undefined?{}:{connectorId:value.connectorId})};
 }
 
 function carrier(config,workflowId) {
@@ -162,7 +164,7 @@ export function createRunReporter({root,config,callTool}={}) {
     while(state.pending.length) {
       const batch=nextBatch(state), agentId=state.runs[batch.runId].agentId;
       let result;
-      try{result=await invoke({root,agentId,server:destination.server,tool:'workflow_record_events',arguments:clone(batch),expectedOrigin:destination.siteUrl});}
+      try{result=await invoke({root,agentId,server:destination.server,tool:'workflow_record_events',arguments:clone(batch),expectedOrigin:destination.siteUrl,...(destination.connectorId===undefined?{}:{expectedConnectorId:destination.connectorId})});}
       catch(cause){const error=new Error('The authenticated Site MCP call failed. Check the native CLI connection, Site access, and project ownership.');error.code='REPORTING_TRANSPORT_FAILED';error.cause=cause;throw error;}
       const cursor=acknowledge(result,batch);
       if(cursor<state.runs[batch.runId].lastCursor)fail('The Site acknowledgement cursor moved backwards.','REPORTING_BAD_ACK');

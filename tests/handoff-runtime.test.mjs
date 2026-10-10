@@ -7,10 +7,11 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {getHandoffRuntimeSource} from '../public/handoff-runtime.mjs';
 import {getHandoffModelSource,createHandoffPreset} from '../public/handoff-model.mjs';
+import {getLauncherSource} from '../public/launcher-template.mjs';
 
 async function fixture(t) {
   const root=await mkdtemp(path.join(os.tmpdir(),'handoff-runtime-'));
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:25}));
   const dir=path.join(root,'.workflow','lib');await mkdir(dir,{recursive:true});
   await writeFile(path.join(dir,'model.mjs'),getHandoffModelSource());
   await writeFile(path.join(dir,'handoff.mjs'),getHandoffRuntimeSource());
@@ -27,11 +28,59 @@ async function fixture(t) {
 const done=(summary='완료')=>({status:'done',summary,handoff:'다음 자료',evidence:['실제 기록'],question:''});
 
 test('failed run-start reporting also records failure for eventual synchronization without calling a worker',async t=>{
-  const {root,runtime}=await fixture(t);const events=[];let workCalls=0;
-  const runner=runtime.createRuntime({root,log:()=>{},adapter:async()=>{workCalls++;return {exitCode:0,result:done()};},onEvent:async event=>{events.push(event);throw new Error('offline');}});
+  const {root,runtime}=await fixture(t);const events=[];let workCalls=0,started=false;
+  const runner=runtime.createRuntime({root,log:()=>{},adapter:async()=>{workCalls++;return {exitCode:0,result:done()};},onStarted:async()=>{started=true;},onEvent:async event=>{events.push(event);throw new Error('offline');}});
   await assert.rejects(runner.run(['run','--request-file','request.md']),/not acknowledged/);
-  assert.equal(workCalls,0);assert.deepEqual(events.map(event=>event.type),['run_started','run_failed']);
+  assert.equal(workCalls,0);assert.equal(started,false);assert.deepEqual(events.map(event=>event.type),['run_started','run_failed']);
   const [id]=await readdir(path.join(root,'.workflow/runs'));const state=JSON.parse(await readFile(path.join(root,'.workflow/runs',id,'state.json'),'utf8'));assert.equal(state.status,'failed');
+});
+
+test('primary notice follows final web reporting and includes its failure without changing completed work',async t=>{
+  const {root,runtime}=await fixture(t);const order=[];let received;
+  const adapter=async()=>({exitCode:0,result:done('Implementation and review complete')});
+  adapter.notice=async({notice})=>{order.push('notice');received=notice;return {status:'delivered',modelTurn:true,toolCalls:0};};
+  const state=await runtime.createRuntime({root,adapter,log:()=>{},onEvent:async event=>{order.push(event.type);if(event.type==='run_completed')throw new Error('final web ACK unavailable');}}).run(['run','--request-file','request.md']);
+  assert.equal(state.status,'completed');assert.equal(received.status,'completed');assert.equal(received.error,null);assert.match(received.reportingError,/final web ACK unavailable/);
+  assert.deepEqual(order.slice(-3),['run_completed','notice','progress']);assert.match(state.reportingError,/final web ACK unavailable/);
+});
+
+test('primary notice includes stage error even when an earlier result exists',async t=>{
+  const {root,runtime}=await fixture(t);let received,calls=0;
+  const adapter=async()=>++calls===1?{exitCode:0,result:done()}:{exitCode:1,stderr:'review command denied'};
+  adapter.notice=async({notice})=>{received=notice;return {status:'delivered',modelTurn:true,toolCalls:0};};
+  const state=await runtime.createRuntime({root,adapter,log:()=>{}}).run(['run','--request-file','request.md']);
+  assert.equal(state.status,'failed');assert.match(received.error,/review command denied/);assert.equal(received.reportingError,null);
+});
+
+test('failed notice progress reporting preserves completed work and the delivery record',async t=>{
+  const {root,runtime}=await fixture(t);
+  const adapter=async()=>({exitCode:0,result:done()});adapter.notice=async()=>({status:'delivered',modelTurn:true,toolCalls:0});
+  const state=await runtime.createRuntime({root,adapter,log:()=>{},onEvent:async event=>{if(event.type==='progress')throw new Error('notice progress offline');}}).run(['run','--request-file','request.md']);
+  assert.equal(state.status,'completed');assert.equal(state.notices[0].status,'delivered');assert.match(state.reportingError,/notice progress offline/);
+});
+
+test('detached startup failure returns the explicit child error through IPC without a success acknowledgement',async t=>{
+  const {root,runtime}=await fixture(t);
+  await writeFile(path.join(root,'workflow.mjs'),getLauncherSource());
+  await writeFile(path.join(root,'.workflow/lib/native-codex.mjs'),'export const resolveCodexCommand=()=>{}; export const acquireStartupLock=()=>{}; export const prepareNativeSessions=()=>{}; export const saveNativeSessions=()=>{}; export const childEnvironment=()=>({});');
+  await writeFile(path.join(root,'.workflow/lib/reporter.mjs'),'export function createRunReporter(){return {preflight:async()=>{},flush:async()=>{}};}');
+  await writeFile(path.join(root,'.workflow/lib/handoff.mjs'),'export const loadRunSnapshot=()=>{}; export async function runCommand(){throw new Error("Web reporting was not acknowledged: explicit mock offline");}');
+  await assert.rejects(runtime.runCommand({root,argv:['run','--request-file','request.md','--detach']}),/could not start: Web reporting was not acknowledged: explicit mock offline/);
+});
+
+test('a later successful event cannot hide an earlier reporting failure or start the next stage',async t=>{
+  const {root,runtime}=await fixture(t);let workCalls=0;const events=[];
+  const runner=runtime.createRuntime({root,log:()=>{},adapter:async()=>{workCalls++;return {exitCode:0,result:done()};},onEvent:async event=>{events.push(event.type);if(event.type==='stage_completed')throw new Error('event was not durably saved');}});
+  const state=await runner.run(['run','--request-file','request.md']);
+  assert.equal(workCalls,1);assert.equal(state.status,'failed');assert.equal(state.currentStageId,'review');assert.equal(state.attempts[0].status,'completed');
+  assert.match(state.reportingError,/not durably saved/);assert.ok(events.includes('run_failed'));
+});
+
+test('primary notice delivery failure remains separate from completed implementation stages',async t=>{
+  const {root,runtime}=await fixture(t);let calls=0,notices=0;
+  const adapter=async()=>{calls++;return {exitCode:0,result:done()};};adapter.notice=async({agentId,notice})=>{notices++;assert.equal(agentId,'B');assert.equal(notice.status,'completed');throw new Error('primary window closed');};
+  const state=await runtime.createRuntime({root,adapter,log:()=>{}}).run(['run','--request-file','request.md']);
+  assert.equal(calls,2);assert.equal(notices,1);assert.equal(state.status,'completed');assert.equal(state.notices[0].status,'failed');assert.match(state.notices[0].error,/window closed/);assert.equal(state.attempts.every(attempt=>attempt.status==='completed'),true);
 });
 
 test('generated runtime imports and dry-run never spawns or writes run state',async t=>{

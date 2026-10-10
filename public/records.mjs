@@ -1,5 +1,7 @@
 const labels = {run_started:'작업 시작',stage_started:'단계 시작',progress:'진행',handoff:'다음 담당에게 인계',question:'사용자 답변 필요',answer:'답변 접수',stage_completed:'단계 완료',run_completed:'작업 완료',run_failed:'실행 실패',run_paused:'일시 중지'};
 const statuses = {running:'진행 중',completed:'완료',failed:'실패',paused:'답변·확인 대기',interrupted:'중단'};
+// Exact app ID returned by the official managed Site plugin metadata.
+const managedRecordApps = {'https://workflow-studio-mvp.gustjq2580.chatgpt.site':'asdk_app_sites_64daa61f2ae88191bd8a23a475201928'};
 const el=(tag,className,text)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
 async function api(path,options={}) {
   const response=await fetch(path,{...options,headers:{'Content-Type':'application/json',...options.headers}});
@@ -18,7 +20,8 @@ export async function ensureReportingProject(config) {
   const siteUrl=location.origin;
   const id=config.reporting?.siteUrl===siteUrl?config.reporting.projectId:undefined;
   const {project}=await api('/api/projects',{method:'POST',body:JSON.stringify({id:id||crypto.randomUUID(),name:config.project.name})});
-  return {enabled:true,projectId:project.id,siteUrl};
+  const connectorId=managedRecordApps[siteUrl];
+  return {enabled:true,projectId:project.id,siteUrl,...(connectorId?{connectorId}:{})};
 }
 
 export function initializeRecords({getConfig}) {

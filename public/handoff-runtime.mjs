@@ -132,6 +132,7 @@ export function createTaskAdapter({root,onEvent}={}) {
     return legacy(args);
   };
   adapter.preflight=async(clis,context)=>{if(clis.includes('codex'))await(await loadNative()).preflight(clis,context);if(clis.includes('claude'))await legacy.preflight(['claude']);};
+  adapter.notice=async args=>(await import('./native-codex.mjs')).deliverNativeNotice({root,...args});
   return adapter;
 }
 
@@ -227,15 +228,15 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
   const emit=event=>{
     const value={...eventContext,...event};if(value.agent&&!value.agentId)value.agentId=value.agent;
     if(!lifecycle.has(value.type)){value.detailType=value.type;value.type='progress';}
-    const next=eventQueue.then(async()=>{await onEvent?.(value);reportFailure=null;});
-    eventQueue=next.catch(error=>{reportFailure=error;});return next;
+    const next=eventQueue.then(async()=>{await onEvent?.(value);});
+    eventQueue=next.catch(error=>{reportFailure=reportFailure||error;});return next;
   };
   adapter=adapter||createTaskAdapter({root,onEvent:emit});
   const runsDir=path.join(root,'.workflow','runs');
   const statePath=id=>path.join(runsDir,id,'state.json');
   const save=async state=>{state.updatedAt=now();await atomicJSON(statePath(state.id),state);};
   const childLock=async(state,metadata)=>{const file=path.join(root,'.workflow','run.lock');const owner=JSON.parse(await readFile(file,'utf8'));if(owner.runId!==state.id||owner.pid!==process.pid)fail('Project lock ownership changed.');await atomicJSON(file,{...owner,...metadata});};
-  const summary=state=>({id:state.id,status:state.status,workflowId:state.workflowId,currentStageId:state.currentStageId,attempts:state.attempts.length,pauseReason:state.pauseReason||null,question:state.question||null,error:state.error||null,reportingError:state.reportingError||null,cleanupRequired:Boolean(state.cleanupRequired),lastResult:state.attempts.at(-1)?.result||null,statePath:statePath(state.id),configHash:state.configHash});
+  const summary=state=>({id:state.id,status:state.status,workflowId:state.workflowId,currentStageId:state.currentStageId,attempts:state.attempts.length,pauseReason:state.pauseReason||null,question:state.question||null,error:state.error||null,reportingError:state.reportingError||null,cleanupRequired:Boolean(state.cleanupRequired),lastResult:state.attempts.at(-1)?.result||null,primaryNotice:state.notices?.at(-1)||null,statePath:statePath(state.id),configHash:state.configHash});
 
   async function load(id) { const state=JSON.parse(await readFile(statePath(id),'utf8')); if(state.id!==id||state.schemaVersion!==1||!state.snapshot) fail('Invalid run state.'); if(state.configHash!==createHash('sha256').update(JSON.stringify(state.snapshot)).digest('hex'))fail('Saved configuration snapshot hash does not match.'); return state; }
 
@@ -268,6 +269,7 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
       const attempt={number,stageId:stage.id,agent:agent.id,cli:agent.cli,status:'running',startedAt:now()};
       eventContext={runId:state.id,workflowId:workflow.id,stageId:stage.id,agentId:agent.id,attempt:number};
       await emit({type:'stage_started',message:stage.name});
+      if(reportFailure)throw reportFailure;
       state.attempts.push(attempt);state.status='running';state.pauseReason=null;state.question=null;state.error=null;state.ownerPid=process.pid;
       await save(state);
       const plan=buildCliPlan(agent.cli,attemptDir,agent.editMode||'configured');
@@ -351,7 +353,20 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
       try{result=await drive(state);}catch(error){state.status='failed';state.error='Stopped before the next stage: '+error.message;state.reportingError=error.message;await save(state);result=state;}
       eventContext={runId:state.id,workflowId:workflow.id};
       try{await emit({type:result.status==='completed'?'run_completed':result.status==='paused'?'run_paused':'run_failed',message:result.question||result.error||result.attempts.at(-1)?.result?.summary||result.status,status:result.status,evidence:result.attempts.at(-1)?.result?.evidence||[]});await eventQueue;if(reportFailure)throw reportFailure;state.reportingError=null;await save(state);}
-      catch(error){state.reportingError=error.message;await save(state);log('Web synchronization is incomplete: '+error.message);if(onEvent)process.exitCode=1;}
+      catch(error){state.reportingError=error.message;await save(state);log('Web synchronization is incomplete: '+error.message);}
+      if(adapter.notice&&state.attempts.length&&!state.cleanupRequired&&!signal?.aborted){
+        const primary=workflow.agents.find(agent=>agent.id===workflow.primaryAgent),last=state.attempts.at(-1);
+        const delivery={agentId:primary.id,fromAgent:last.agent,status:'sending',createdAt:now(),modelTurn:false};(state.notices||=[]).push(delivery);await save(state);
+        if(primary.cli!=='codex'){delivery.status='unsupported';delivery.error='This version cannot deliver a workflow notice into a visible Claude startup window.';await save(state);log(delivery.error);}
+        else {
+          log('Delivering the recorded workflow result to primary '+primary.id+' using one additional bounded native model turn.');
+          try{const notice=await adapter.notice({agentId:primary.id,signal,notice:{runId:state.id,status:state.status,responsibleAgent:last.agent,summary:last.result?.summary||state.error,error:state.error||null,reportingError:state.reportingError||null,question:state.question||null,evidence:last.result?.evidence||[],nextAction:state.status==='paused'?'Wait for the user answer; do not resume automatically.':'Report the recorded result only; do not perform more work.'},onSession:async metadata=>{delivery.nativeThreadId=metadata.threadId;delivery.nativeTurnId=metadata.turnId;delivery.modelTurn=Boolean(metadata.turnId);await childLock(state,{nativeThreadId:metadata.threadId,nativeTurnId:metadata.turnId,nativeRunning:true});await save(state);}});Object.assign(delivery,notice,{finishedAt:now()});await childLock(state,{nativeRunning:false});}
+          catch(error){delivery.status='failed';delivery.error=error.message;delivery.nativeThreadId=error.threadId||delivery.nativeThreadId;delivery.nativeTurnId=error.turnId||delivery.nativeTurnId;delivery.modelTurn=Boolean(error.modelTurn||delivery.modelTurn);delivery.finishedAt=now();if(error.cleanupRequired)state.cleanupRequired=true;else await childLock(state,{nativeRunning:false});log('Primary CLI notice was not delivered: '+error.message);}
+          await save(state);
+          try{await emit({type:'progress',agentId:primary.id,message:delivery.status==='delivered'?'The primary native CLI received the recorded workflow result.':'Primary CLI notice delivery failed: '+delivery.error});await eventQueue;if(reportFailure)throw reportFailure;}
+          catch(error){state.reportingError=state.reportingError||error.message;await save(state);log('Primary notice web synchronization is incomplete: '+error.message);}
+        }
+      }
       log(JSON.stringify(summary(result),null,2));return result;
     } finally {
       if(state.cleanupRequired) {const file=path.join(root,'.workflow','run.lock');const lock=JSON.parse(await readFile(file,'utf8'));lock.cleanupRequired=true;lock.childPid=state.attempts.at(-1)?.childPid;await atomicJSON(file,lock);}
@@ -369,13 +384,13 @@ export async function runCommand({root,argv,onEvent}) {
     const logPath=path.join(directory,Date.now()+'-'+randomUUID().slice(0,8)+'.log');const logFile=await open(logPath,'wx',0o600);
     const env={...process.env};for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE'])delete env[key];
     const child=spawn(process.execPath,[path.join(root,'workflow.mjs'),...childArgs],{cwd:root,detached:true,stdio:['ignore',logFile.fd,logFile.fd,'ipc'],windowsHide:true,env});await logFile.close();
-    const started=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{if(child.connected)child.disconnect();child.unref();reject(new Error('Detached runner did not acknowledge within 30 seconds. Inspect '+logPath+' and project status before retrying.'));},30000);child.once('message',message=>{clearTimeout(timer);resolve(message);});child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Detached runner exited before starting ('+code+'). See '+logPath));});});
+    const started=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{if(child.connected)child.disconnect();child.unref();reject(new Error('Detached runner did not acknowledge within 30 seconds. Inspect '+logPath+' and project status before retrying.'));},30000);child.once('message',message=>{clearTimeout(timer);if(message?.type==='workflow_failed'){if(child.connected)child.disconnect();child.unref();reject(new Error('Detached runner could not start: '+message.error+'. See '+logPath));}else if(message?.type==='workflow_started')resolve(message);else{if(child.connected)child.disconnect();child.unref();reject(new Error('Unexpected detached runner acknowledgement. Inspect '+logPath));}});child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Detached runner exited before starting ('+code+'). See '+logPath));});});
     if(child.connected)child.disconnect();child.unref();console.log(JSON.stringify({...started,mode:'detached',pid:child.pid,logPath,message:'Task runner started. End this CLI turn so the assigned native agent can receive the next stage.'},null,2));return started;
   }
   const controller=new AbortController();
   const interrupt=()=>controller.abort(new Error('User interrupted the workflow.'));
   process.once('SIGINT',interrupt);process.once('SIGTERM',interrupt);
-  try {const result=await createRuntime({root,signal:controller.signal,onEvent,onStarted:async event=>{if(process.connected)process.send({type:'workflow_started',...event});}}).run(argv);if(['failed','interrupted'].includes(result?.status))process.exitCode=result.status==='interrupted'?130:1;return result;}
+  try {const result=await createRuntime({root,signal:controller.signal,onEvent,onStarted:async event=>{if(process.connected)process.send({type:'workflow_started',...event});}}).run(argv);if(['failed','interrupted'].includes(result?.status)||result?.reportingError||result?.notices?.at(-1)?.status==='failed')process.exitCode=result.status==='interrupted'?130:1;return result;}
   finally {process.removeListener('SIGINT',interrupt);process.removeListener('SIGTERM',interrupt);}
 }
 `;

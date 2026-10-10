@@ -9,6 +9,7 @@ import {validateEventBatch,MAX_BODY_BYTES} from '../lib/workflow-store.mjs';
 
 const projectId='11111111-1111-4111-8111-111111111111';
 const origin='https://workflow.example';
+const connectorId='asdk_app_sites_64daa61f2ae88191bd8a23a475201928';
 function config() {return {schemaVersion:2,defaultWorkflowId:'reverse',reporting:{enabled:true,projectId,siteUrl:origin,server:'workflow-mcp'},workflows:[{id:'reverse',primaryAgent:'B',agents:[{id:'A',enabled:true,cli:'codex'},{id:'B',enabled:true,cli:'codex'}]}]};}
 function event(type='progress',extra={}) {return {type,message:'공개 진행 요약',runId:'run-one',workflowId:'reverse',...extra};}
 function mockRemote() {
@@ -176,4 +177,30 @@ test('a live cross-process outbox lock never permits an uncoordinated overwrite'
   const reporter=module.createRunReporter({root,config:config(),callTool:async()=>assert.fail('must not call')});
   await assert.rejects(reporter.report(event('run_started')),error=>error.code==='REPORTING_LOCKED');
   assert.deepEqual(JSON.parse(await readFile(lock,'utf8')),owner);await assert.rejects(access(outbox),{code:'ENOENT'});
+});
+
+test('managed Site reporting binds exact public connector identity without supplying credentials',async t=>{
+  const {root,module,state}=await fixture(t),remote=mockRemote();
+  const managed=config();delete managed.reporting.server;managed.reporting.connectorId=connectorId;
+  const reporter=module.createRunReporter({root,config:managed,callTool:remote.call});
+  await reporter.report(event('run_started'));
+  assert.equal(remote.calls[0].expectedConnectorId,connectorId);
+  assert.equal(remote.calls[0].expectedOrigin,origin);
+  assert.equal(remote.calls[0].tool,'workflow_record_events','native transport resolves the verified managed tool name');
+  assert.deepEqual(Object.keys(remote.calls[0]).sort(),['agentId','arguments','expectedConnectorId','expectedOrigin','root','server','tool']);
+  assert.equal((await state()).destination.connectorId,connectorId);
+  const changed=structuredClone(managed);changed.reporting.connectorId='asdk_app_sites_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  await assert.rejects(module.createRunReporter({root,config:changed,callTool:remote.call}).flush(),error=>error.code==='REPORTING_DESTINATION_CHANGED');
+  assert.equal(remote.calls.length,1);
+});
+
+test('malformed managed connector IDs fail before transport and direct MCP remains optional',async t=>{
+  const {root,module}=await fixture(t),remote=mockRemote();
+  for(const value of ['',null,42,'codex_apps','asdk_app_sites_123','asdk_app_sites_'+'a'.repeat(32)+'\n','asdk_app_sites_'+'a'.repeat(33),'asdk_app_sites_'+'A'.repeat(32)]) {
+    const invalid=config();invalid.reporting.connectorId=value;
+    assert.throws(()=>module.createRunReporter({root,config:invalid,callTool:remote.call}),/exact managed Sites app ID/);
+  }
+  await module.createRunReporter({root,config:config(),callTool:remote.call}).report(event('run_started'));
+  assert.equal(Object.hasOwn(remote.calls[0],'expectedConnectorId'),false);
+  assert.equal(remote.calls[0].expectedOrigin,origin);
 });
