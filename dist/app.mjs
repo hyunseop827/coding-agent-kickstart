@@ -1,6 +1,8 @@
 import {createDefaults, normalizeConfig, validateConfig, buildPackageFiles, createZip} from './package.mjs';
+import {createHandoffPreset, createDisabledHandoff} from './handoff-model.mjs';
 
-const KEY = 'workflow-studio.config.v1';
+const KEY = 'workflow-studio.config.v2';
+const LEGACY_KEY = 'workflow-studio.config.v1';
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -8,12 +10,15 @@ const cliName = value => value === 'claude' ? 'Claude Code' : 'Codex';
 let config = createDefaults();
 let storageError = false;
 let loadError = false;
+let migrated = false;
 try {
-  const stored = localStorage.getItem(KEY);
+  const stored = localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY);
   if (stored) {
-    const candidate = normalizeConfig(JSON.parse(stored));
+    const raw = JSON.parse(stored);
+    const candidate = normalizeConfig(raw);
     if (!candidate.workflows.length || candidate.workflows.some(w => w.agents.length !== 2)) throw new Error('Invalid saved structure');
     config = candidate;
+    migrated = raw.schemaVersion === 1;
   }
 } catch { config = createDefaults(); loadError = true; }
 let activeId = config.defaultWorkflowId;
@@ -47,7 +52,7 @@ function node(tag, className, text) {
 }
 function setTab(tab) {
   currentTab = tab;
-  for (const item of ['workflow', 'agents']) {
+  for (const item of ['workflow', 'agents', 'handoff']) {
     $(`#tab-${item}`).setAttribute('aria-selected', String(item === tab));
     $(`#tab-${item}`).tabIndex = item === tab ? 0 : -1;
     $(`#${item}-pane`).hidden = item !== tab;
@@ -102,6 +107,12 @@ function renderAgents() {
     for (const value of ['claude', 'codex']) { const option = node('option', '', cliName(value)); option.value = value; cli.append(option); }
     cli.value = agent.cli;
     row.append(makeField('맡을 일', role), makeField('사용할 CLI', cli)); body.append(row);
+    const editMode = node('select'); editMode.dataset.agentId = agent.id; editMode.dataset.agentField = 'editMode'; editMode.disabled = !agent.enabled; editMode.setAttribute('aria-label', `${agent.id} 자동 작업 파일 수정 권한`);
+    for (const [value, text] of [['configured','CLI 기존 설정 따르기'],['project','파일 수정 허용']]) { const option = node('option','',text); option.value = value; editMode.append(option); }
+    editMode.value = agent.editMode || 'configured';
+    const permissionField = makeField('자동 작업의 파일 수정 권한', editMode);
+    permissionField.append(node('span','field-help','파일 수정 허용: Codex는 프로젝트 쓰기, Claude는 acceptEdits를 사용해요. 명령 실행·네트워크 등은 CLI의 권한 정책을 따릅니다.'));
+    body.append(permissionField);
     const label = node('label', 'field');
     const title = node('span', 'field-title', `${agent.id}에게 줄 지침`);
     const upload = node('button', 'inline-button', '파일에서 가져오기 ↑'); upload.type = 'button'; upload.dataset.importTarget = agent.id; upload.disabled = !agent.enabled;
@@ -123,7 +134,65 @@ function renderEditor() {
   $('#project-context').value = config.project.context;
   $('#editor-title').textContent = workflow.name || '새 작업 방식';
   for (const input of $$('[data-workflow]', $('#workflow-pane'))) input.value = workflow[input.dataset.workflow] || '';
-  renderAgents(); setTab(currentTab);
+  renderAgents(); renderHandoff(); setTab(currentTab);
+}
+function stageSelect(stage, field, choices) {
+  const select = node('select');
+  select.dataset.stageId = stage.id; select.dataset.stageField = field;
+  const label = {agent:'담당',done:'완료 후',revise:'수정 필요 시'}[field];
+  select.setAttribute('aria-label', `${stage.name || stage.id} · ${label}`);
+  for (const [value, text] of choices) { const option = node('option', '', text); option.value = value; select.append(option); }
+  if (!choices.some(([value]) => value === stage[field])) { const missing = node('option', '', `없는 대상: ${stage[field]}`); missing.value = stage[field]; select.append(missing); }
+  select.value = stage[field];
+  return select;
+}
+function refreshStageLabels() {
+  const workflow = active(), stages = workflow.handoff.stages;
+  for (const select of $$('select', $('#handoff-editor'))) {
+    const stage = stages.find(s=>s.id===select.dataset.stageId);
+    if (stage) select.setAttribute('aria-label', `${stage.name || stage.id} · ${{agent:'담당',done:'완료 후',revise:'수정 필요 시'}[select.dataset.stageField]}`);
+    for (const option of select.options) {
+      const target = stages.find(s=>s.id===option.value);
+      if (select.dataset.stageField !== 'agent' && target) option.textContent = `${target.name || target.id} · ${target.agent}`;
+      if (select.dataset.stageField === 'agent') {
+        const agent = workflow.agents.find(a=>a.id===option.value);
+        if (agent) option.textContent = `${agent.id} · ${agent.enabled ? agent.role : '사용 안 함'}`;
+      }
+    }
+  }
+  for (const button of $$('[data-remove-stage]')) {
+    const stage = stages.find(s=>s.id===button.dataset.removeStage);
+    if (stage) button.setAttribute('aria-label', `${stage.name || stage.id} 삭제`);
+  }
+}
+function renderHandoff() {
+  const workflow = active(), h = workflow.handoff;
+  $('#handoff-enabled').checked = h.enabled;
+  $('#handoff-editor').hidden = !h.enabled;
+  $('#handoff-off-note').hidden = h.enabled;
+  $('#handoff-max').value = h.maxTransitions;
+  $('#handoff-timeout').value = h.stageTimeoutSeconds;
+  const entry = $('#handoff-entry'); entry.replaceChildren(node('option', '', '첫 단계를 선택하세요'));
+  entry.firstChild.value = '';
+  for (const stage of h.stages) { const option = node('option', '', `${stage.name || stage.id} · ${stage.agent}`); option.value = stage.id; entry.append(option); }
+  entry.value = h.entryStageId;
+  const holder = $('#stage-editors'); holder.replaceChildren();
+  const destinations = h.stages.map(s => [s.id, `${s.name || s.id} · ${s.agent}`]);
+  for (const [index, stage] of h.stages.entries()) {
+    const card = node('section', 'stage-card');
+    const header = node('div', 'stage-heading');
+    header.append(node('strong', '', `${String(index + 1).padStart(2,'0')} · ${stage.id}`));
+    const remove = node('button', 'text-button', '단계 삭제'); remove.dataset.removeStage = stage.id; remove.setAttribute('aria-label', `${stage.name || stage.id} 삭제`); header.append(remove); card.append(header);
+    const row = node('div', 'agent-form-row');
+    const name = node('input'); name.value = stage.name; name.maxLength = 100; name.dataset.stageId = stage.id; name.dataset.stageField = 'name'; name.setAttribute('aria-label', `${index + 1}단계 이름`);
+    row.append(makeField('단계 이름', name), makeField('담당', stageSelect(stage, 'agent', workflow.agents.map(a=>[a.id, `${a.id} · ${a.enabled ? a.role : '사용 안 함'}`])))); card.append(row);
+    const instruction = node('textarea'); instruction.rows = 4; instruction.value = stage.instructions; instruction.dataset.stageId = stage.id; instruction.dataset.stageField = 'instructions'; instruction.setAttribute('aria-label', `${index + 1}단계 지침`); instruction.placeholder = '이 단계의 작업, 완료 조건, 다음 담당에게 남길 내용을 적으세요.';
+    card.append(makeField('이 단계의 지침과 완료 조건', instruction));
+    const routes = node('div', 'handoff-routes');
+    routes.append(makeField('완료 후',stageSelect(stage,'done',[['$finish','전체 작업 완료'],...destinations])),makeField('수정 필요 시',stageSelect(stage,'revise',[['$pause','사용자에게 물어보기'],...destinations]))); card.append(routes); holder.append(card);
+  }
+  if (!h.stages.length) holder.append(node('p', 'empty-stages', '실행할 단계를 추가하세요. 기존에 쓴 설명은 그대로 보존되며 자동으로 실행 순서를 추측하지 않아요.'));
+  $('#add-stage').disabled = h.stages.length >= 20;
 }
 function renderExport() {
   const workflow = active();
@@ -134,6 +203,8 @@ function renderExport() {
     const role = node('span', 'summary-role', agent.role || '맡을 일을 입력하세요'); role.title = agent.role;
     row.append(role, node('span', 'cli-tag', cliName(agent.cli))); holder.append(row);
   }
+  const h = workflow.handoff;
+  $('#handoff-summary').textContent = h.enabled ? `자동 인계 · ${h.stages.length}개 단계 · 최대 ${h.maxTransitions}회 실행` : '자동 인계 꺼짐 · 시작 안내만 준비';
   const tree = $('#file-tree'); tree.replaceChildren();
   for (const [name, cls] of [['📁 프로젝트 폴더', ''], ['├─ workflow.mjs', 'root-file'], ['├─ README-workflow.md', ''], ['└─ .workflow/', ''], ['├─ PROJECT_CONTEXT.md', 'indent'], ['├─ project.json', 'indent'], [`└─ workflows/ · ${config.workflows.length}개 방식`, 'indent']]) tree.append(node('div', cls, name));
   let errors;
@@ -161,9 +232,9 @@ function download(content, name, type) {
 function newId() { return `flow-${crypto.randomUUID().slice(0, 8)}`; }
 function addWorkflow(preset) {
   if (config.workflows.length >= 20) { toast('한 구성에는 작업 방식을 최대 20개 담을 수 있어요.'); return; }
-  const workflow = {id: newId(), name: '새 작업 방식', description: '', commonInstructions: '기존 프로젝트 문서와 실제 상태를 먼저 확인하세요. 모호한 요구는 사용자에게 질문하세요.', steps: '사용자 요청을 받은 뒤, 지정된 담당과 완료 조건에 따라 작업합니다.', primaryAgent: 'A', agents: [
-    {id:'A', enabled:true, cli:'claude', role:'첫 단계 담당', instructions:'사용자 요청을 구체화하고, 이 작업 방식에서 맡은 일을 수행하세요.'},
-    {id:'B', enabled:true, cli:'codex', role:'다음 단계 담당', instructions:'자신의 단계가 요청되면 최신 작업 자료를 확인하고 맡은 일을 수행하세요.'}
+  const workflow = {id: newId(), name: '새 작업 방식', description: '', commonInstructions: '기존 프로젝트 문서와 실제 상태를 먼저 확인하세요. 모호한 요구는 사용자에게 질문하세요.', steps: '사용자 요청을 받은 뒤, 지정된 담당과 완료 조건에 따라 작업합니다.', primaryAgent: 'A', handoff: preset ? createHandoffPreset(preset) : createDisabledHandoff(), agents: [
+    {id:'A', enabled:true, cli:'claude', editMode:'configured', role:'첫 단계 담당', instructions:'사용자 요청을 구체화하고, 이 작업 방식에서 맡은 일을 수행하세요.'},
+    {id:'B', enabled:true, cli:'codex', editMode:'configured', role:'다음 단계 담당', instructions:'자신의 단계가 요청되면 최신 작업 자료를 확인하고 맡은 일을 수행하세요.'}
   ]};
   if (preset === 'review') {
     workflow.name = '구현과 독립 리뷰'; workflow.description = '구현과 리뷰를 나누어 변경 사항을 확인합니다.';
@@ -193,7 +264,11 @@ document.addEventListener('input', event => {
     $('#editor-title').textContent = active().name || '새 작업 방식'; update();
   } else if (input.dataset.agentField && input.type !== 'checkbox' && input.tagName !== 'SELECT') {
     const agent = active().agents.find(a => a.id === input.dataset.agentId); agent[input.dataset.agentField] = input.value; update();
-    if (input.dataset.agentField === 'role') { const option = [...$('#primary-agent').options].find(o => o.value === agent.id); if (option) option.textContent = `${agent.id} · ${agent.role || '역할 미작성'}`; }
+    if (input.dataset.agentField === 'role') { const option = [...$('#primary-agent').options].find(o => o.value === agent.id); if (option) option.textContent = `${agent.id} · ${agent.role || '역할 미작성'}`; refreshStageLabels(); }
+  } else if (input.dataset.stageField && input.tagName !== 'SELECT') {
+    const stage = active().handoff.stages.find(s=>s.id===input.dataset.stageId); stage[input.dataset.stageField] = input.value; refreshStageLabels(); update();
+  } else if (input.dataset.handoffField && input.type === 'number') {
+    active().handoff[input.dataset.handoffField] = Number(input.value); update();
   }
 });
 document.addEventListener('change', event => {
@@ -204,10 +279,15 @@ document.addEventListener('change', event => {
       if (!input.checked && active().agents.filter(a => a.enabled).length === 1) { input.checked = true; toast('적어도 한 명의 에이전트가 필요해요.'); return; }
       agent.enabled = input.checked;
       if (!active().agents.find(a => a.id === active().primaryAgent && a.enabled)) active().primaryAgent = active().agents.find(a => a.enabled).id;
-      renderAgents();
+      renderAgents(); renderHandoff();
     } else agent[input.dataset.agentField] = input.value;
     update();
   } else if (input.id === 'primary-agent') { active().primaryAgent = input.value; update(); }
+  else if (input.id === 'handoff-enabled') { active().handoff.enabled = input.checked; renderHandoff(); update(); }
+  else if (input.id === 'handoff-entry') { active().handoff.entryStageId = input.value; update(); }
+  else if (input.dataset.stageField && input.tagName === 'SELECT') {
+    const stage = active().handoff.stages.find(s=>s.id===input.dataset.stageId); stage[input.dataset.stageField] = input.value; renderHandoff(); update();
+  }
 });
 document.addEventListener('click', event => {
   const target = event.target.closest('button'); if (!target) return;
@@ -216,12 +296,21 @@ document.addEventListener('click', event => {
   if (target.dataset.preset) addWorkflow(target.dataset.preset);
   if (target.dataset.closeDialog) $(`#${target.dataset.closeDialog}`).close();
   if (target.dataset.importTarget) { importTarget = {workflowId:activeId, target:target.dataset.importTarget}; $('#instruction-file').click(); }
+  if (target.dataset.removeStage) { active().handoff.stages = active().handoff.stages.filter(s=>s.id!==target.dataset.removeStage); renderHandoff(); update(); }
 });
 $('.tabs').addEventListener('keydown', event => {
   if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-  event.preventDefault(); setTab(currentTab === 'workflow' ? 'agents' : 'workflow'); $(`#tab-${currentTab}`).focus();
+  event.preventDefault(); const tabs = ['workflow','agents','handoff']; setTab(tabs[(tabs.indexOf(currentTab)+(event.key==='ArrowRight'?1:2))%3]); $(`#tab-${currentTab}`).focus();
 });
 $('#next-agents').addEventListener('click', () => { setTab('agents'); $('#tab-agents').focus(); });
+$('#next-handoff').addEventListener('click', () => { renderHandoff(); setTab('handoff'); $('#tab-handoff').focus(); });
+$('#add-stage').addEventListener('click', () => {
+  const h = active().handoff; if (h.stages.length >= 20) return;
+  const id = `stage-${crypto.randomUUID().slice(0,8)}`;
+  h.stages.push({id,name:`새 단계 ${h.stages.length+1}`,agent:active().primaryAgent,instructions:'',done:'$finish',revise:'$pause'});
+  if (h.stages.length === 1 && !h.entryStageId) h.entryStageId = id;
+  renderHandoff(); update();
+});
 $('#add-workflow').addEventListener('click', () => addWorkflow());
 $('#duplicate-workflow').addEventListener('click', () => {
   if (config.workflows.length >= 20) { toast('작업 방식은 최대 20개까지 저장할 수 있어요.'); return; }
@@ -241,12 +330,17 @@ $('#download-zip').addEventListener('click', () => {
     toast('ZIP을 다운로드했어요. 압축을 풀고 시작 명령을 실행하세요.');
   } catch(error) { toast(`ZIP 생성 실패: ${error.message}`); }
 });
-$('#export-config').addEventListener('click', () => download(JSON.stringify(config, null, 2), `${safeFilename(config.project.name)}-config.json`, 'application/json'));
+const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
+$('#export-config').addEventListener('click', () => {
+  const backup = JSON.stringify(config, null, 2);
+  if (new Blob([backup]).size > MAX_CONFIG_BYTES) { toast('구성 백업은 16MB까지 지원해요. 지침이나 작업 방식 수를 줄여주세요.'); return; }
+  download(backup, `${safeFilename(config.project.name)}-config.json`, 'application/json');
+});
 $('#import-config').addEventListener('click', () => $('#config-file').click());
 $('#config-file').addEventListener('change', async event => {
   const file = event.target.files[0]; if (!file) return;
   try {
-    if (file.size > 2 * 1024 * 1024) throw new Error('구성 파일은 2MB 이하로 선택해주세요.');
+    if (file.size > MAX_CONFIG_BYTES) throw new Error('구성 파일은 16MB 이하로 선택해주세요.');
     const raw = JSON.parse(await file.text());
     const errors = validateConfig(raw); if (errors.length) throw new Error(errors[0]);
     config = normalizeConfig(raw); activeId = config.defaultWorkflowId; save(); render(); toast('구성을 불러왔어요.');
@@ -282,5 +376,6 @@ $('#preview-package').addEventListener('click', () => {
   show(0); $('#preview-dialog').showModal();
 });
 render();
+if (migrated) { save(); toast('기존 지침을 보존했어요. 자동 인계 탭에서 실행 단계를 설정하세요.'); }
 if (loadError) toast('저장된 구성을 읽지 못했어요. 예시 구성으로 열었어요.');
 if (storageError) toast('브라우저 저장이 불가능해요. 구성 백업을 사용하세요.');

@@ -1,24 +1,26 @@
 import {getLauncherSource} from './launcher-template.mjs';
+import {getHandoffRuntimeSource} from './handoff-runtime.mjs';
+import {normalizeHandoff, validateHandoff, createDisabledHandoff, createHandoffPreset, getHandoffModelSource} from './handoff-model.mjs';
 
 export function createDefaults() {
-  return {schemaVersion:1,project:{name:'나의 프로젝트',context:''},defaultWorkflowId:'build-review',workflows:[
-    {id:'build-review',name:'구현과 독립 리뷰',description:'구현과 리뷰를 나누어 변경 사항을 확인합니다.',commonInstructions:'프로젝트 문서와 실제 파일·Git 상태를 먼저 확인하세요.\n요구사항이 모호하면 사용자에게 질문하세요.\n구현 완료와 검증 완료를 구분하고 확인 근거를 기록하세요.',steps:'A 구현·자체 검증 → B 독립 리뷰 → 문제가 있으면 A 수정 → B 재검토 → 완료 보고',primaryAgent:'A',agents:[
-      {id:'A',enabled:true,cli:'claude',role:'구현 담당',instructions:'사용자 요청과 프로젝트 컨텍스트로 작업 범위·완료 조건을 정리하세요.\n기존 코드의 관례를 따라 구현하고 필요한 검증을 수행하세요.\n리뷰할 변경 내용과 검증 근거를 문서로 남기세요.'},
-      {id:'B',enabled:true,cli:'codex',role:'독립 리뷰 담당',instructions:'리뷰 요청이 오면 최신 작업 기록과 실제 변경 내용을 확인하세요.\n요구사항 충족 여부와 재현 가능한 문제를 독립적으로 검토하세요.\n문제 위치·영향·재검증 근거를 구체적으로 기록하세요.'}
+  return {schemaVersion:2,project:{name:'나의 프로젝트',context:''},defaultWorkflowId:'build-review',workflows:[
+    {id:'build-review',name:'구현과 독립 리뷰',description:'구현과 리뷰를 나누어 변경 사항을 확인합니다.',commonInstructions:'프로젝트 문서와 실제 파일·Git 상태를 먼저 확인하세요.\n요구사항이 모호하면 사용자에게 질문하세요.\n구현 완료와 검증 완료를 구분하고 확인 근거를 기록하세요.',steps:'A 구현·자체 검증 → B 독립 리뷰 → 문제가 있으면 A 수정 → B 재검토 → 완료 보고',primaryAgent:'A',handoff:createHandoffPreset('review'),agents:[
+      {id:'A',enabled:true,cli:'claude',editMode:'configured',role:'구현 담당',instructions:'사용자 요청과 프로젝트 컨텍스트로 작업 범위·완료 조건을 정리하세요.\n기존 코드의 관례를 따라 구현하고 필요한 검증을 수행하세요.\n리뷰할 변경 내용과 검증 근거를 문서로 남기세요.'},
+      {id:'B',enabled:true,cli:'codex',editMode:'configured',role:'독립 리뷰 담당',instructions:'리뷰 요청이 오면 최신 작업 기록과 실제 변경 내용을 확인하세요.\n요구사항 충족 여부와 재현 가능한 문제를 독립적으로 검토하세요.\n문제 위치·영향·재검증 근거를 구체적으로 기록하세요.'}
     ]},
-    {id:'design-build',name:'설계에서 구현까지',description:'먼저 설계를 구체화하고, 다른 담당이 구현합니다.',commonInstructions:'프로젝트 컨텍스트와 공통 규칙을 확인하세요. 설계 결정의 근거와 미해결 질문을 기록하세요.',steps:'A 요구 분석·설계 → B 구현·자체 검증 → 완료 보고',primaryAgent:'A',agents:[
-      {id:'A',enabled:true,cli:'codex',role:'설계 담당',instructions:'사용자와 목적·제약을 정리하고 설계 문서와 완료 조건을 작성하세요.'},
-      {id:'B',enabled:true,cli:'claude',role:'구현 담당',instructions:'설계와 현재 코드를 확인한 뒤 구현하세요. 설계와 다른 판단이 필요하면 질문하고 검증 결과를 기록하세요.'}
+    {id:'design-build',name:'설계에서 구현까지',description:'먼저 설계를 구체화하고, 다른 담당이 구현합니다.',commonInstructions:'프로젝트 컨텍스트와 공통 규칙을 확인하세요. 설계 결정의 근거와 미해결 질문을 기록하세요.',steps:'A 요구 분석·설계 → B 구현·자체 검증 → 완료 보고',primaryAgent:'A',handoff:createHandoffPreset('design'),agents:[
+      {id:'A',enabled:true,cli:'codex',editMode:'configured',role:'설계 담당',instructions:'사용자와 목적·제약을 정리하고 설계 문서와 완료 조건을 작성하세요.'},
+      {id:'B',enabled:true,cli:'claude',editMode:'configured',role:'구현 담당',instructions:'설계와 현재 코드를 확인한 뒤 구현하세요. 설계와 다른 판단이 필요하면 질문하고 검증 결과를 기록하세요.'}
     ]}
   ]};
 }
 
 export function normalizeConfig(input) {
-  if (!input || typeof input !== 'object') throw new Error('구성 객체가 필요합니다.');
-  if (input.schemaVersion !== 1) throw new Error('지원하지 않는 구성 버전입니다.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('구성 객체가 필요합니다.');
+  if (![1,2].includes(input.schemaVersion)) throw new Error('지원하지 않는 구성 버전입니다.');
   const text = value => typeof value === 'string' ? value : '';
-  return {schemaVersion:1,project:{name:text(input.project?.name),context:text(input.project?.context)},defaultWorkflowId:text(input.defaultWorkflowId),workflows:Array.isArray(input.workflows)?input.workflows.map(w=>({
-    id:text(w.id),name:text(w.name),description:text(w.description),commonInstructions:text(w.commonInstructions),steps:text(w.steps),primaryAgent:text(w.primaryAgent),agents:Array.isArray(w.agents)?w.agents.map(a=>({id:text(a.id),enabled:a.enabled === true,cli:text(a.cli),role:text(a.role),instructions:text(a.instructions)})):[]
+  return {schemaVersion:2,project:{name:text(input.project?.name),context:text(input.project?.context)},defaultWorkflowId:text(input.defaultWorkflowId),workflows:Array.isArray(input.workflows)?input.workflows.map(w=>({
+    id:text(w?.id),name:text(w?.name),description:text(w?.description),commonInstructions:text(w?.commonInstructions),steps:text(w?.steps),primaryAgent:text(w?.primaryAgent),handoff:input.schemaVersion===1?createDisabledHandoff():normalizeHandoff(w?.handoff),agents:Array.isArray(w?.agents)?w.agents.map(a=>({id:text(a?.id),enabled:a?.enabled === true,cli:text(a?.cli),editMode:a?.editMode===undefined?'configured':text(a.editMode),role:text(a?.role),instructions:text(a?.instructions)})):[]
   })):[]};
 }
 
@@ -46,29 +48,107 @@ export function validateConfig(input) {
     if(!enabled.some(a=>a.id===workflow.primaryAgent))errors.push(`${label}: 사용할 에이전트 중 기본 대화 담당을 선택해주세요.`);
     for(const agent of workflow.agents) {
       if(!['A','B'].includes(agent.id)||!['claude','codex'].includes(agent.cli))errors.push(`${label}: 지원하지 않는 에이전트 또는 CLI입니다.`);
+      if(!['configured','project'].includes(agent.editMode))errors.push(`${label}: ${agent.id}의 파일 수정 권한 설정이 올바르지 않습니다.`);
       if(agent.role.length>120||agent.instructions.length>100000)errors.push(`${label}: 에이전트 지침 또는 역할이 너무 깁니다.`);
       if(agent.enabled && (!agent.role.trim() || !agent.instructions.trim()))errors.push(`${label}: ${agent.id}의 맡을 일과 지침을 입력해주세요.`);
     }
+    errors.push(...validateHandoff(workflow.handoff, workflow.agents).map(error=>`${label}: ${error}`));
   }
   return errors;
+}
+
+function packageReadme(config) {
+  return `# ${config.project.name} — 작업환경
+
+## 준비
+
+Node.js 20 이상과 선택한 공식 CLI가 설치되어 있고 로그인되어 있어야 합니다. 시작 창은 Windows/macOS용입니다. 신뢰할 수 있는 프로젝트에서 사용하고, 기존 .workflow 폴더나 workflow.mjs가 있다면 먼저 백업하고 내용을 비교하세요. 기존 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md는 이 ZIP에 포함하지 않습니다.
+
+## 시작
+
+프로젝트 폴더에 압축을 풀고 명령 하나를 실행하세요.
+
+\`\`\`sh
+node workflow.mjs start
+\`\`\`
+
+실행 계획만 확인: \`node workflow.mjs start --dry-run\`
+
+시작 방식: ${config.workflows.find(w=>w.id===config.defaultWorkflowId).name}
+
+각 CLI가 프로젝트 문서와 자신의 공통·개별 지침을 읽습니다. 기본 담당은 다음 할 일을 묻고 다른 담당은 대기합니다. CLI 자체의 신뢰·로그인·도구 사용 확인이 나타나면 해당 CLI에서 진행하세요. 시작만으로 구현·테스트·리뷰·브랜치 생성·이전 작업 재개를 하지 않습니다.
+
+## 요청과 자동 인계
+
+사용자가 CLI에 작업을 요청하면, 자동 인계가 활성화된 방식에서는 그 CLI가 요청 파일을 작성하고 ZIP에 포함된 실행 스크립트를 도구로 호출합니다. 사용자가 에이전트 사이에서 요청과 결과를 복사할 필요가 없도록 설계되어 있습니다. 실행 스크립트는 설정된 단계의 담당 CLI를 요청별 별도 작업 세션으로 호출합니다. 처음 열린 두 대화형 CLI의 동일 대화 세션 사이에 입력을 전달하는 방식은 아닙니다.
+
+실행 중에는 구성된 완료·수정 경로에 따라 다음 담당에게 결과를 전달합니다. 사용자 질문이 생기면 멈추고, 시작한 CLI가 질문을 보여줍니다. 답변 후 같은 실행을 재개합니다. 기본 담당과 단계 담당은 별개이며 A/B의 역할·CLI는 고정되지 않습니다. 단계 제한 시간과 최대 단계 실행 횟수에 도달하거나 CLI 오류가 나면 성공으로 처리하지 않고 중지합니다. 실행 횟수에는 첫 호출과 질문·실패 뒤의 재시도도 포함됩니다. 실제 CLI 호출은 해당 계정의 사용량을 소비합니다.
+
+자동 작업의 파일 수정 권한은 에이전트별로 설정합니다. 기본값 configured는 CLI 기존 설정을 유지합니다. 사용자가 project(파일 수정 허용)를 선택한 담당만 Codex의 workspace-write 샌드박스 또는 Claude의 acceptEdits 모드로 요청별 작업을 실행합니다. 이 선택으로 그 밖의 승인·네트워크 설정을 우회하지 않으며, 초기 대화형 CLI의 권한 설정을 바꾸지도 않습니다.
+
+자동 인계를 끈 방식의 설명은 지침으로 보존되며, 설명을 해석하여 임의의 실행 단계를 만들지 않습니다. 기존 v1 구성은 원문을 보존하고 자동 인계가 꺼진 상태로 변환됩니다. 자동 실행하려면 웹에서 단계를 명시적으로 설정하세요.
+
+## 이번 구현의 범위
+
+ZIP 안의 작업 실행 스크립트는 요청을 처리하는 동안만 실행됩니다. 별도 설치하는 로컬 연결 앱이나 상주 서비스는 없습니다. 웹 진행 상황 보고, 원격 MCP, 실행 중인 두 대화형 CLI 세션에 직접 입력하는 기능은 포함하지 않습니다. 자동 인계의 실제 CLI·계정·OS별 연결 검증 상태는 제품의 검증 기록을 확인하세요.
+
+## 파일과 기록
+
+- .workflow/project.json: 작업 방식, 공통·개별 지침, CLI 배정과 실행 단계
+- .workflow/PROJECT_CONTEXT.md: 웹에서 작성한 프로젝트 컨텍스트
+- .workflow/workflows/: 방식별 지침과 시작 안내
+- .workflow/lib/: 요청별 실행 코드와 공유 설정 검증 코드
+- .workflow/runtime/, .workflow/runs/, .workflow/requests/, .workflow/run.lock, .workflow/run.lock.recovery: 로컬 실행·요청 기록과 잠금 파일. 생성된 .gitignore에서 제외합니다.
+
+다른 방식으로 새로 시작하려면 웹에서 해당 방식을 선택해 ZIP을 만들거나 project.json의 defaultWorkflowId를 저장된 방식 ID로 바꾸세요. 실행 중인 작업이 있을 때 설정이나 실행 파일을 덮어쓰지 말고 먼저 상태를 확인하세요. 인계 중에는 다른 CLI에서 같은 파일을 동시에 수정하지 마세요. ZIP 생성·압축 해제 자체가 Git 저장소를 만들거나 병합·push·배포를 수행하지는 않습니다.
+`;
+}
+
+function handoffInstructions(workflow) {
+  if (!workflow.handoff.enabled) return '이 작업 방식은 자동 인계가 꺼져 있습니다. 사용자가 요청하면 개별 지침에 따라 작업하되, 자유 설명에서 실행 그래프를 추론하거나 run 명령을 호출하지 마세요. 웹에서 실행 단계를 설정한 뒤 새 구성으로 시작할 수 있습니다.\n';
+  return `이 안내는 처음 열린 대화형 CLI를 위한 것입니다. 요청별 작업 세션은 자신의 단계만 처리하며 run/resume을 재귀 호출하지 않습니다.
+
+1. 사용자가 구체적인 작업을 요청한 뒤에만 진행합니다. 범위가 불명확하면 먼저 질문하세요. 요청 접수만으로 사용자 대신 병합·push·배포 권한을 추가하지 마세요.
+2. 수락한 요청과 필요한 문맥을 .workflow/requests/<unique>.md에 UTF-8로 기록하세요. 기존 파일을 덮어쓰지 않도록 고유한 이름을 만들고, 요청 내용을 셸 명령 인자로 직접 넣지 마세요.
+3. 실행 전에 기존 실행 상태와 기록을 확인하세요. 진행 중인 동일 요청이 없다면 다음 명령을 자신의 터미널 도구로 호출하세요. 사용자에게 이 명령을 복사해 실행하도록 맡기지 마세요. CLI 고유의 도구 승인·권한 확인은 따릅니다.
+
+\`\`\`sh
+node workflow.mjs run --request-file .workflow/requests/<unique>.md --workflow ${workflow.id}
+\`\`\`
+
+4. 결과와 실행 ID를 읽고, 실제 완료·검증 근거와 남은 문제를 사용자에게 보여주세요. 도구가 시간 초과되거나 출력이 불명확해도 같은 요청으로 새 run을 만들지 마세요. 먼저 \`node workflow.mjs status <RUNID>\`로 확인하고 기존 실행 기록을 읽으세요.
+5. needs_input으로 멈추면 해당 질문을 사용자에게 전달하고 답변을 기다리세요. 답변을 고유한 파일에 기록한 뒤 \`node workflow.mjs resume <RUNID> --answer-file .workflow/requests/<answer-unique>.md\`를 실행하세요. 답변 없이 임의 재개하지 마세요.
+6. 실패한 실행의 재시도는 사용자가 재시도를 명시적으로 요청한 뒤 \`node workflow.mjs resume <RUNID> --retry\`로 수행하세요. 실패·제한 도달을 완료로 보고하거나 별도 run으로 반복 제한을 우회하지 마세요.
+
+처음 열린 CLI에서 직접 같은 구현을 병행하지 마세요. 작업 스크립트가 요청별 별도 CLI 세션을 순서대로 호출하며, 초기 두 대화형 CLI 세션을 원격 조작하지는 않습니다. 웹 진행 상황 보고나 원격 MCP는 연결되어 있지 않습니다.
+`;
+}
+
+function workflowDocument(workflow) {
+  const handoff = workflow.handoff;
+  const stageLines = handoff.stages.map(stage=>`- ${stage.id} (${stage.name}): ${stage.agent} 담당 / 완료 → ${stage.done} / 수정 필요 → ${stage.revise}\n  단계 지침: ${stage.instructions}`).join('\n');
+  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\n단계별로 요청별 별도 CLI 작업 세션을 호출합니다. 처음 열린 대화형 CLI 사이에서 같은 세션을 유지하는 방식은 아닙니다.\n`;
 }
 
 export function buildPackageFiles(input) {
   const errors=validateConfig(input);if(errors.length)throw new Error(errors.join('\n'));
   const config=normalizeConfig(input);
-  const files=[{path:'README-workflow.md',content:`# ${config.project.name} — 작업환경\n\n## 준비\n\nNode.js 20 이상과 선택한 공식 CLI가 설치되어 있고 로그인되어 있어야 합니다. Windows/macOS에서 사용합니다. 기존 프로젝트에 .workflow 폴더나 workflow.mjs가 있다면 먼저 백업하고 내용을 비교하세요. 기존 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md는 이 ZIP에 포함하지 않습니다.\n\n## 시작\n\n프로젝트 폴더에 압축을 풀고 터미널에서 명령 하나를 실행하세요.\n\n\`\`\`sh\nnode workflow.mjs start\n\`\`\`\n\n실행 계획만 확인: \`node workflow.mjs start --dry-run\`\n\n시작 방식: ${config.workflows.find(w=>w.id===config.defaultWorkflowId).name}\n\n각 CLI가 프로젝트 문서와 자신의 공통·개별 지침을 읽습니다. 기본 담당은 다음 할 일을 묻고 다른 담당은 대기합니다. CLI 자체의 신뢰·로그인 확인이 나타나면 각 창에서 진행하세요. 단순 시작으로 구현·테스트·리뷰·브랜치 생성·이전 작업 재개를 하지 않습니다.\n\n## 이번 MVP의 범위\n\n자동 인계, 웹 진행 상황 보고, 원격 MCP, 실행 중 작업 방식 전환은 아직 구현하지 않았습니다. 작업 방식의 인계 조건은 지침으로 보존합니다. 별도 로컬 연결 프로그램이나 상주 서비스는 없습니다. 기존 CLI만 실행합니다.\n\n## 파일\n\n- .workflow/project.json: 모든 작업 방식과 에이전트별 역할·지침·CLI 설정\n- .workflow/PROJECT_CONTEXT.md: 웹에서 작성한 컨텍스트\n- .workflow/workflows/: 방식별 공통·개별 지침과 시작 안내\n- .workflow/runtime/: 시작 시 생성되는 실행 기록. 공유·Git 커밋 대상이 아닙니다.\n\n이 ZIP은 프로젝트의 Git 저장소를 만들거나 변경하지 않습니다. 다른 작업 방식으로 새로 시작하려면 웹에서 해당 방식을 선택해 ZIP을 다시 만들거나 project.json의 defaultWorkflowId를 저장된 방식 ID로 바꾸세요. 기존 CLI가 열려 있다면 먼저 종료하여 중복 작업을 피하세요.\n`},
+  const files=[
+    {path:'README-workflow.md',content:packageReadme(config)},
     {path:'workflow.mjs',content:getLauncherSource()},
-    {path:'.workflow/.gitignore',content:'runtime/\n'},
+    {path:'.workflow/lib/model.mjs',content:getHandoffModelSource()},
+    {path:'.workflow/lib/handoff.mjs',content:getHandoffRuntimeSource()},
+    {path:'.workflow/.gitignore',content:'runtime/\nruns/\nrequests/\nrun.lock\nrun.lock.recovery\n'},
     {path:'.workflow/project.json',content:JSON.stringify(config,null,2)+'\n'},
     {path:'.workflow/PROJECT_CONTEXT.md',content:`# 프로젝트 컨텍스트\n\n프로젝트: ${config.project.name}\n\n${config.project.context || '아직 작성되지 않았습니다. 기본 대화 담당이 사용자와 목적·범위부터 정리합니다.'}\n`}
   ];
   for(const w of config.workflows){
     const base=`.workflow/workflows/${w.id}/`;
-    files.push({path:base+'WORKFLOW.md',content:`# ${w.name}\n\n${w.description}\n\n## 단계와 인계 조건\n\n${w.steps}\n\n## 배정\n\n${w.agents.map(a=>`- ${a.id}: ${a.enabled?'사용':'비활성'} / ${a.cli} / ${a.role}`).join('\n')}\n\n기본 대화 담당: ${w.primaryAgent}\n\nA/B는 식별자이며 역할은 위 배정과 개별 지침을 따릅니다. 자동 인계 실행은 이번 MVP에 포함되지 않습니다.\n`});
+    files.push({path:base+'WORKFLOW.md',content:workflowDocument(w)});
     files.push({path:base+'COMMON.md',content:`# ${w.name} — 공통 지침\n\n${w.commonInstructions}\n`});
     for(const a of w.agents){
-      files.push({path:base+a.id+'.md',content:`# 에이전트 ${a.id}\n\n사용: ${a.enabled?'예':'아니오'}\n맡을 일: ${a.role}\n사용 CLI: ${a.cli}\n\n## 개별 지침\n\n${a.instructions}\n`});
-      files.push({path:base+'START-'+a.id+'.md',content:`# 시작 안내 — ${a.id}\n\n당신은 프로젝트 ${config.project.name}의 에이전트 ${a.id}입니다. 현재 역할: ${a.role}. 사용할 CLI: ${a.cli}.\n\n## 지금은 준비 단계입니다\n\n1. 실제 프로젝트의 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md, CONVENTIONS.md가 있으면 읽고 적용되는 지침을 확인하세요. 관련된 하위 지침과 기존 작업 기록도 확인하세요.\n2. .workflow/PROJECT_CONTEXT.md, ${base}WORKFLOW.md, ${base}COMMON.md, ${base}${a.id}.md를 읽으세요. 다른 담당의 개별 지침을 자기 수행 규칙으로 적용하지 마세요.\n3. 파일과 Git 상태를 읽기만 하여 기록과 현재 상태를 비교하세요. 기록이 없으면 처음 시작한 프로젝트로 안내하고, 확인하지 못한 구현·검증·브랜치 상태를 추정하지 마세요.\n4. ${a.id===w.primaryAgent?'당신은 기본 대화 담당입니다. 실제로 읽은 문서, 컨텍스트 작성 상태, 에이전트 배정, 확인한 진행 상황을 간단히 안내하고 사용자에게 다음 할 일을 물으세요.':'당신은 이번 시작의 기본 대화 담당이 아닙니다. 문서 확인과 자신의 역할을 간단히 안내한 뒤 자신의 작업 요청을 기다리세요. 다음 할 일을 중복 질문하지 마세요.'}\n\n이 첫 요청은 초기 읽기와 안내만 허용합니다. 역할 지침에 구현·검토·검증 절차가 있어도 지금 실행하지 마세요. 구현, 파일 수정, 테스트, 독립 리뷰, 브랜치 생성, 새 작업 번호 발급, 이전 업무 자동 재개는 하지 마세요. 이후 사용자 요청을 받으면 정해진 업무를 수행합니다.\n\n이번 MVP에는 자동 인계와 웹 원격 통신이 연결되어 있지 않습니다. 이를 연결된 기능처럼 설명하거나 다른 CLI를 임의 실행하지 마세요.\n`});
+      files.push({path:base+a.id+'.md',content:`# 에이전트 ${a.id}\n\n사용: ${a.enabled?'예':'아니오'}\n맡을 일: ${a.role}\n사용 CLI: ${a.cli}\n자동 작업의 파일 수정 권한: ${a.editMode==='project'?'파일 수정 허용 (project)':'CLI 기존 설정 (configured)'}\n\n## 개별 지침\n\n${a.instructions}\n`});
+      files.push({path:base+'START-'+a.id+'.md',content:`# 시작 안내 — ${a.id}\n\n당신은 프로젝트 ${config.project.name}의 에이전트 ${a.id}입니다. 현재 역할: ${a.role}. 사용할 CLI: ${a.cli}.\n\n## 지금은 준비 단계입니다\n\n1. 실제 프로젝트의 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md, CONVENTIONS.md가 있으면 읽고 적용되는 지침을 확인하세요. 관련된 하위 지침과 기존 작업 기록도 확인하세요.\n2. .workflow/PROJECT_CONTEXT.md, ${base}WORKFLOW.md, ${base}COMMON.md, ${base}${a.id}.md를 읽으세요. 다른 담당의 개별 지침을 자기 수행 규칙으로 적용하지 마세요.\n3. 파일과 Git 상태를 읽기만 하여 기록과 현재 상태를 비교하세요. .workflow/runs/에 기록이 있으면 확인하되 실행 중인 작업을 자동 재개하지 마세요. 기록이 없으면 처음 시작한 프로젝트로 안내하고, 확인하지 못한 구현·검증·브랜치 상태를 추정하지 마세요.\n4. ${a.id===w.primaryAgent?'당신은 기본 대화 담당입니다. 실제로 읽은 문서, 컨텍스트 작성 상태, 에이전트 배정, 확인한 진행 상황을 간단히 안내하고 사용자에게 다음 할 일을 물으세요.':'당신은 이번 시작의 기본 대화 담당이 아닙니다. 문서 확인과 자신의 역할을 간단히 안내한 뒤 자신의 작업 요청을 기다리세요. 다음 할 일을 중복 질문하지 마세요.'}\n\n이 첫 요청은 초기 읽기와 안내만 허용합니다. 역할 지침에 구현·검토·검증 절차가 있어도 지금 실행하지 마세요. 구현, 파일 수정, 테스트, 독립 리뷰, 브랜치 생성, 새 작업 번호 발급, 이전 업무 자동 재개, run/resume 호출은 하지 마세요.\n\n## 이후 사용자가 작업을 요청하면\n\n${handoffInstructions(w)}`});
     }
   }
   return files;

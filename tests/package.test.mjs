@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createDefaults,normalizeConfig,validateConfig,buildPackageFiles,createZip} from '../dist/package.mjs';
+import {createDisabledHandoff,createHandoffPreset} from '../dist/handoff-model.mjs';
 
 test('defaults are valid and independent role/CLI assignments survive normalization',()=>{
   const config=createDefaults();
@@ -17,11 +18,85 @@ test('defaults are valid and independent role/CLI assignments survive normalizat
   assert.deepEqual(normalizeConfig(config),config);
 });
 test('B can be the only enabled agent and the primary agent',()=>{
-  const config=createDefaults();const w=config.workflows[0];w.agents[0].enabled=false;w.primaryAgent='B';
+  const config=createDefaults();const w=config.workflows[0];w.agents[0].enabled=false;w.primaryAgent='B';w.handoff=createHandoffPreset('solo');
   assert.deepEqual(validateConfig(config),[]);
   const files=buildPackageFiles(config);
   assert.match(files.find(f=>f.path.endsWith('build-review/START-B.md')).content,/당신은 기본 대화 담당/);
   assert.match(files.find(f=>f.path.endsWith('build-review/START-A.md')).content,/기본 대화 담당이 아닙니다/);
+});
+
+test('v1 migration preserves all instructions and never infers executable handoff stages',()=>{
+  const legacy=createDefaults();legacy.schemaVersion=1;
+  for(const workflow of legacy.workflows) delete workflow.handoff;
+  legacy.workflows[0].steps='B 먼저 → 때로 A 또는 B가 알아서 → 완료 조건은 사용자에게 질문';
+  legacy.workflows[0].agents[0].role='자동 순서처럼 보이는 자유 역할 이름';
+  const snapshot=structuredClone(legacy);
+  const migrated=normalizeConfig(legacy);
+  assert.equal(migrated.schemaVersion,2);
+  assert.deepEqual(legacy,snapshot,'migration must not mutate imported data');
+  assert.deepEqual(validateConfig(migrated),[]);
+  for(let index=0;index<legacy.workflows.length;index++){
+    const {handoff,...workflow}=migrated.workflows[index];
+    assert.deepEqual(workflow,legacy.workflows[index]);
+    assert.deepEqual(handoff,createDisabledHandoff());
+  }
+  const files=buildPackageFiles(legacy);
+  assert.equal(JSON.parse(files.find(file=>file.path==='.workflow/project.json').content).schemaVersion,2);
+  const startup=files.find(file=>file.path.endsWith('build-review/START-A.md')).content;
+  assert.match(startup,/자동 인계가 꺼져 있습니다/);
+  assert.doesNotMatch(startup,/run --request-file/);
+});
+
+test('v2 requires explicit handoff settings, and errors are surfaced before ZIP generation',()=>{
+  const config=createDefaults();delete config.workflows[0].handoff;
+  assert.throws(()=>normalizeConfig(config),/자동 인계 설정/);
+  assert.ok(validateConfig(config).some(error=>error.includes('자동 인계 설정')));
+  assert.throws(()=>buildPackageFiles(config));
+});
+
+test('an unfinished handoff draft can be turned off, saved in the ZIP, and completed later',()=>{
+  const config=createDefaults();const h=config.workflows[0].handoff;
+  h.stages.push({id:'draft',name:'',agent:'B',instructions:'',done:'deleted-stage',revise:''});
+  h.entryStageId='deleted-entry';
+  assert.ok(validateConfig(config).length);
+  h.enabled=false;
+  assert.deepEqual(validateConfig(config),[]);
+  const files=buildPackageFiles(config);
+  const saved=JSON.parse(files.find(file=>file.path==='.workflow/project.json').content);
+  assert.deepEqual(saved.workflows[0].handoff,h);
+  assert.doesNotMatch(files.find(file=>file.path.endsWith('build-review/START-A.md')).content,/run --request-file/);
+  saved.workflows[0].handoff.enabled=true;
+  assert.throws(()=>buildPackageFiles(saved));
+});
+
+test('edit permissions default to configured, preserve explicit project selection, and reject arbitrary modes',()=>{
+  const config=createDefaults();
+  for(const workflow of config.workflows)for(const agent of workflow.agents)assert.equal(agent.editMode,'configured');
+  delete config.workflows[0].agents[0].editMode;
+  config.workflows[0].agents[1].editMode='project';
+  const normalized=normalizeConfig(config);
+  assert.equal(normalized.workflows[0].agents[0].editMode,'configured');
+  assert.equal(normalized.workflows[0].agents[1].editMode,'project');
+  assert.deepEqual(validateConfig(normalized),[]);
+  const files=buildPackageFiles(config);
+  assert.match(files.find(file=>file.path.endsWith('build-review/B.md')).content,/파일 수정 허용 \(project\)/);
+  config.workflows[0].agents[1].editMode='bypassPermissions';
+  assert.ok(validateConfig(config).length);
+  assert.throws(()=>buildPackageFiles(config));
+});
+
+test('ZIP includes runtime, immutable shared model, local record exclusions, and startup handoff contract',()=>{
+  const config=createDefaults();const files=buildPackageFiles(config);
+  for(const expected of ['.workflow/lib/model.mjs','.workflow/lib/handoff.mjs'])assert.ok(files.some(file=>file.path===expected));
+  assert.equal(files.find(file=>file.path==='.workflow/.gitignore').content,'runtime/\nruns/\nrequests/\nrun.lock\nrun.lock.recovery\n');
+  const startup=files.find(file=>file.path.endsWith('build-review/START-A.md')).content;
+  assert.match(startup,/이 첫 요청은 초기 읽기와 안내만 허용/);
+  assert.match(startup,/node workflow\.mjs run --request-file .workflow\/requests\/<unique>\.md --workflow build-review/);
+  assert.match(startup,/node workflow\.mjs resume <RUNID> --answer-file/);
+  assert.match(startup,/node workflow\.mjs status <RUNID>/);
+  assert.match(startup,/run\/resume을 재귀 호출하지 않습니다/);
+  assert.match(startup,/실패한 실행의 재시도는 사용자가 재시도를 명시적으로 요청한 뒤/);
+  assert.match(files.find(file=>file.path==='README-workflow.md').content,/요청별 별도 작업 세션/);
 });
 test('user instructions including shell-like text stay inert, intact, and separately assigned',()=>{
   const config=createDefaults();const w=config.workflows[0];
@@ -57,7 +132,7 @@ test('generated launcher parses and dry-run matches arbitrary roles, same CLI, B
     const plan=JSON.parse(result.stdout);assert.equal(plan.primaryAgent,'B');assert.equal(plan.plans.length,2);
     assert.deepEqual(plan.plans.map(p=>p.cli),['codex','codex']);assert.ok(plan.plans.every(p=>p.cwd===temp));
     assert.ok(plan.plans[0].args[0].includes('START-A.md'));assert.ok(plan.plans[1].args[0].includes('START-B.md'));
-    w.agents[0].enabled=false;await writeFile(path.join(temp,'.workflow/project.json'),JSON.stringify(config));
+    w.agents[0].enabled=false;w.handoff=createHandoffPreset('solo');await writeFile(path.join(temp,'.workflow/project.json'),JSON.stringify(config));
     const solo=spawnSync(process.execPath,[path.join(temp,'workflow.mjs'),'start','--dry-run'],{encoding:'utf8'});assert.equal(solo.status,0,solo.stderr);assert.deepEqual(JSON.parse(solo.stdout).plans.map(p=>p.agent),['B']);
   }finally{await rm(temp,{recursive:true,force:true});}
 });

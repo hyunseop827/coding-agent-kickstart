@@ -15,15 +15,16 @@ const quoteSH = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const encodePS = source => Buffer.from(source, 'utf16le').toString('base64');
 
 if (help) {
-  console.log('Workflow Studio\n\n  node workflow.mjs start\n  node workflow.mjs start --dry-run\n\nNode.js 20+ and installed, signed-in official CLIs are required.');
+  console.log('Workflow Studio\n\n  node workflow.mjs start\n  node workflow.mjs start --dry-run\n  node workflow.mjs run --request-file FILE [--workflow ID] [--dry-run]\n  node workflow.mjs resume RUN_ID --answer-file FILE\n  node workflow.mjs resume RUN_ID --retry\n  node workflow.mjs status [RUN_ID]\n\nNode.js 20+ and installed, signed-in official CLIs are required.');
   process.exit(0);
 }
 if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Node.js 20 or newer is required.');
-if (argv[0] !== 'start' || argv.some(arg => !['start', '--dry-run'].includes(arg))) throw new Error('Use: node workflow.mjs start [--dry-run]');
+const taskCommand = ['run','resume','status'].includes(argv[0]);
+if (!taskCommand && (argv[0] !== 'start' || argv.some(arg => !['start', '--dry-run'].includes(arg)))) throw new Error('Use: node workflow.mjs --help');
 
 async function main() {
   const config = JSON.parse(await readFile(path.join(root, '.workflow', 'project.json'), 'utf8'));
-  if (config.schemaVersion !== 1) throw new Error('Unsupported project configuration version.');
+  if (![1,2].includes(config.schemaVersion)) throw new Error('Unsupported project configuration version.');
   const workflow = config.workflows?.find(item => item.id === config.defaultWorkflowId);
   if (!workflow || !/^[a-z][a-z0-9-]{0,63}$/.test(workflow.id)) throw new Error('Invalid default workflow.');
   const agents = workflow.agents?.filter(agent => agent.enabled);
@@ -86,9 +87,12 @@ async function main() {
   }
   await writeFile(path.join(runDir, 'launch.json'), JSON.stringify({runId,workflowId:workflow.id,plans},null,2));
   console.log('Startup instructions delivered. Complete any native CLI trust or login prompts in each window.');
-  console.log('Automatic handoff and remote web control are not included in this MVP.');
+  console.log(workflow.handoff?.enabled ? 'After your request, task-scoped CLI sessions follow the configured handoff stages. No background connector is installed.' : 'Automatic handoff is off for this workflow. Configure its stages in the web builder to enable it.');
 }
 
-main().catch(error => {console.error('Workflow start failed: ' + error.message);process.exitCode=1;});
+if (taskCommand) {
+  try { const {runCommand} = await import('./.workflow/lib/handoff.mjs'); await runCommand({root,argv}); }
+  catch (error) { console.error('Workflow task failed: ' + error.message); process.exitCode=1; }
+} else main().catch(error => {console.error('Workflow start failed: ' + error.message);process.exitCode=1;});
 `;
 }
