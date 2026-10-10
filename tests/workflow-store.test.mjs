@@ -157,5 +157,53 @@ test('MCP discovery has no private data, while every data tool needs Sites user 
   const written=await response.json();assert.equal(response.status,200);assert.equal(written.result.structuredContent.accepted,1);
   response=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:project.id,runId:'run-001'}},'alice'),db);
   assert.equal((await response.json()).result.structuredContent.events.length,1);
-  response=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:project.id,runId:'run-001'}},'bob'),db);assert.equal(response.status,404);
+  response=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:project.id,runId:'run-001'}},'bob'),db);assert.equal(response.status,200);assert.equal((await response.json()).result.isError,true);
+});
+
+test('MCP missing and other-owner projects return identical tool errors without exposing records', async t => {
+  const {db,store}=fixture(t);const {project}=await store.upsertProject('alice',{name:'Confidential project name'});
+  await store.recordEvents('alice',batch(project.id,[event('run_started',{message:'Confidential progress evidence'})]));
+  for(const name of ['workflow_get_run','workflow_record_events']) {
+    const replies=[];
+    for(const [owner,id] of [['alice',randomUUID()],['bob',project.id]]) {
+      const args=name==='workflow_get_run'?{projectId:id,runId:'run-001'}:batch(id,[event('run_started')]);
+      const response=await handleWorkflowMcp(rpc('tools/call',{name,arguments:args},owner),db);
+      assert.equal(response.status,200);const body=await response.json();replies.push(body);
+      assert.equal(body.result.isError,true);assert.equal(body.error,undefined);
+      assert.deepEqual(body.result.structuredContent,{error:{code:'NOT_FOUND',message:'Project was not found.',status:404}});
+      assert.deepEqual(JSON.parse(body.result.content[0].text),body.result.structuredContent);
+      assert.ok(!JSON.stringify(body).includes('Confidential'));assert.ok(!JSON.stringify(body).includes(project.id));
+    }
+    assert.deepEqual(replies[0],replies[1]);
+  }
+  const missingRun=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:project.id,runId:'missing-run'}},'alice'),db);
+  assert.equal(missingRun.status,200);assert.deepEqual((await missingRun.json()).result.structuredContent,{error:{code:'NOT_FOUND',message:'Run was not found.',status:404}});
+  const normal=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:project.id,runId:'run-001'}},'alice'),db);
+  assert.equal(normal.status,200);const data=(await normal.json()).result;assert.equal(data.isError,false);assert.equal(data.structuredContent.events.length,1);assert.equal(data.structuredContent.events[0].message,'Confidential progress evidence');
+});
+
+test('MCP conflicting content is a tool error and preserves the original run for subsequent reads', async t => {
+  const {db,store}=fixture(t);const {project}=await store.upsertProject('alice',{name:'Project'});const original=event('run_started',{message:'Original content'});
+  await store.recordEvents('alice',batch(project.id,[original]));
+  const response=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_record_events',arguments:batch(project.id,[event('progress',{message:'Must not be partially written'}),{...original,message:'Replacement content'}])},'alice'),db);
+  assert.equal(response.status,200);const body=await response.json();assert.equal(body.result.isError,true);assert.equal(body.result.structuredContent.error.code,'EVENT_CONFLICT');assert.equal(body.result.structuredContent.error.status,409);
+  const read=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:project.id,runId:'run-001'}},'alice'),db);
+  assert.equal(read.status,200);const data=(await read.json()).result;assert.equal(data.isError,false);assert.equal(data.structuredContent.events.length,1);assert.equal(data.structuredContent.events[0].message,'Original content');
+});
+
+test('MCP input validation uses tool results while unknown tools remain JSON-RPC errors', async t => {
+  const {db}=fixture(t);
+  const invalid=await handleWorkflowMcp(rpc('tools/call',{name:'workflow_get_run',arguments:{projectId:'invalid',runId:'run-001'}},'alice'),db);
+  assert.equal(invalid.status,200);const invalidBody=await invalid.json();assert.equal(invalidBody.result.isError,true);assert.deepEqual(invalidBody.result.structuredContent,{error:{code:'INVALID_REQUEST',message:'Invalid project ID.',status:400}});
+  const unknown=await handleWorkflowMcp(rpc('tools/call',{name:'unknown_tool',arguments:{}},'alice'),db);
+  assert.equal(unknown.status,200);assert.deepEqual(await unknown.json(),{jsonrpc:'2.0',id:1,error:{code:-32602,message:'Unknown workflow tool.'}});
+});
+
+test('MCP identity and origin denials retain HTTP 403 and internal details stay private', async t => {
+  const {db}=fixture(t);const body={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'workflow_get_run',arguments:{projectId:randomUUID(),runId:'run-001'}}};
+  for(const denied of [request('POST','/mcp',null,body),request('POST','/mcp','alice',body,{origin:'https://different.example'})]) {
+    const response=await handleWorkflowMcp(denied,db);assert.equal(response.status,403);const result=await response.json();assert.equal(result.error.code,-32001);assert.equal(result.result,undefined);
+  }
+  const brokenDb={prepare(){throw new Error('private database path and credentials');},batch(){}};
+  const response=await handleWorkflowMcp(request('POST','/mcp','alice',body),brokenDb);assert.equal(response.status,500);const result=await response.json();assert.equal(result.error.code,-32603);assert.ok(!JSON.stringify(result).includes('private database'));assert.equal(result.error.message,'The workflow service could not process this request.');
 });
