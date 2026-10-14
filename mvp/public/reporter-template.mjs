@@ -1,4 +1,4 @@
-/** Finite-run reporting through the native CLI's configured, authenticated MCP. */
+/** Finite-run reporting through managed MCP, OAuth MCP, or a portable HTTPS API. */
 export function getReporterSource() {
   return String.raw`import {mkdir, open, readFile, rename, unlink, stat} from 'node:fs/promises';
 import path from 'node:path';
@@ -23,21 +23,26 @@ function settings(config) {
   if(value===undefined||value?.enabled===false)return null;
   if(!isObject(value)||value.enabled!==true)fail('Reporting enabled must be a boolean.');
   if(typeof value.projectId!=='string'||!UUID.test(value.projectId))fail('Reporting requires the project UUID saved by the website.');
-  let url;try{url=new URL(value.siteUrl);}catch{fail('Reporting requires an HTTPS Site origin.');}
-  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/')fail('Reporting requires an HTTPS Site origin without credentials, a path, query, or fragment.');
+  if(value.transport!==undefined&&!['managed-mcp','oauth-mcp','https'].includes(value.transport))fail('Unsupported reporting transport.');
+  let url;try{url=new URL(value.siteUrl);}catch{fail('Reporting requires an HTTPS web origin.');}
+  const local=value.transport==='https'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname);
+  if((url.protocol!=='https:'&&!local)||url.username||url.password||url.search||url.hash||url.pathname!=='/'||url.origin!==value.siteUrl)fail('Reporting requires an HTTPS web origin without credentials, a path, query, or fragment.');
+  for(const key of ['apiUrl','mcpUrl'])if(value[key]!==undefined){let endpoint;try{endpoint=new URL(value[key]);}catch{fail('Invalid reporting endpoint.');}if(endpoint.origin!==url.origin||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||endpoint.pathname==='/'||/%(?:2f|5c|2e)/i.test(endpoint.pathname))fail('Reporting endpoints must be paths on the configured web origin.');}
+  if(value.transport==='https'&&(value.connectorId!==undefined||value.mcpUrl!==undefined||value.server!==undefined))fail('HTTPS reporting cannot include MCP settings.');
   if(value.server!==undefined&&(typeof value.server!=='string'||!value.server||value.server.length>200||/[\s\u0000-\u001f\u007f]/u.test(value.server)))fail('Reporting MCP server must be a nonempty name of at most 200 characters.');
   if(value.connectorId!==undefined&&(typeof value.connectorId!=='string'||!CONNECTOR_ID.test(value.connectorId)))fail('Reporting connectorId must be the exact managed Sites app ID.');
-  return {projectId:value.projectId.toLowerCase(),siteUrl:url.origin,...(value.server===undefined?{}:{server:value.server}),...(value.connectorId===undefined?{}:{connectorId:value.connectorId})};
+  return {projectId:value.projectId.toLowerCase(),siteUrl:url.origin,...Object.fromEntries(['transport','apiUrl','mcpUrl','server','connectorId'].filter(key=>value[key]!==undefined).map(key=>[key,value[key]]))};
 }
 
 function carrier(config,workflowId) {
   if(typeof workflowId!=='string'||!STAGE_ID.test(workflowId))fail('Reporting requires a valid workflow ID.');
   const workflow=config?.workflows?.find(item=>item.id===workflowId);
   if(!workflow||!Array.isArray(workflow.agents))fail('Reporting workflow was not found in the run configuration.');
-  const agents=workflow.agents.filter(item=>item?.enabled===true&&item.cli==='codex'&&['A','B'].includes(item.id));
-  const agent=agents.find(item=>item.id===workflow.primaryAgent)||agents[0];
-  if(!agent)fail('Web reporting requires an enabled Codex agent with the authenticated Site MCP connection. Claude-only reporting is not supported in this version.','REPORTING_UNSUPPORTED');
-  return agent.id;
+  const agents=workflow.agents.filter(item=>item?.enabled===true&&['codex','claude'].includes(item.cli)&&['A','B'].includes(item.id));
+  const codex=agents.filter(item=>item.cli==='codex');
+  const agent=codex.find(item=>item.id===workflow.primaryAgent)||codex[0]||agents.find(item=>item.id===workflow.primaryAgent)||agents[0];
+  if(!agent)fail('Web reporting requires an enabled workflow agent.','REPORTING_UNSUPPORTED');
+  return {agentId:agent.id,cli:agent.cli};
 }
 
 function shortened(value,maximum,label) {
@@ -111,7 +116,14 @@ export function createRunReporter({root,config,callTool}={}) {
   if(!destination){const disabled=async()=>({enabled:false,pending:0,delivered:0});return {report:disabled,flush:disabled,preflight:disabled};}
   if(typeof root!=='string'||!path.isAbsolute(root))fail('Reporting requires an absolute project directory.');
   const snapshot=clone(config), directory=path.join(root,'.workflow','reporting'), file=path.join(directory,'outbox.json'), lockFile=path.join(directory,'outbox.lock');
-  const invoke=callTool|| (async args=>(await import('./native-codex.mjs')).callConfiguredMcpTool(args));
+  const invoke=callTool|| (async(args,{cli})=>{
+    if(destination.transport==='https')return (await import('./https-reporter.mjs')).callWorkflowHttpsTool({...args,config:snapshot});
+    if(destination.transport==='oauth-mcp'||cli==='claude'){
+      if(destination.transport==='managed-mcp')fail('A managed MCP connection requires an enabled Codex agent. Use independent OAuth or HTTPS reporting.','REPORTING_AUTH_REQUIRED');
+      return (await import('./mcp-oauth.mjs')).callWorkflowMcpTool({...args,config:snapshot});
+    }
+    return (await import('./native-codex.mjs')).callConfiguredMcpTool(args);
+  });
   if(typeof invoke!=='function')fail('Reporting transport must be a function.');
 
   async function takeLock() {
@@ -137,7 +149,7 @@ export function createRunReporter({root,config,callTool}={}) {
     catch(error){if(error.code==='ENOENT')return {schemaVersion:1,destination,runs:{},pending:[],lastError:null};throw error;}
     if(!isObject(state)||state.schemaVersion!==1||!isObject(state.runs)||!Array.isArray(state.pending)||state.pending.length>MAX_PENDING)fail('Reporting outbox is invalid. Preserve it for recovery.','REPORTING_OUTBOX_INVALID');
     if(JSON.stringify(state.destination)!==JSON.stringify(destination))fail('Reporting destination changed. Preserve or finish the existing outbox before connecting this folder to another Site project.','REPORTING_DESTINATION_CHANGED');
-    for(const [id,run] of Object.entries(state.runs))if(!RUN_ID.test(id)||!isObject(run)||!STAGE_ID.test(run.workflowId)||!['A','B'].includes(run.agentId)||!Number.isSafeInteger(run.lastCursor)||run.lastCursor<0)fail('Reporting outbox run metadata is invalid.','REPORTING_OUTBOX_INVALID');
+    for(const [id,run] of Object.entries(state.runs))if(!RUN_ID.test(id)||!isObject(run)||!STAGE_ID.test(run.workflowId)||!['A','B'].includes(run.agentId)||(run.cli!==undefined&&!['codex','claude'].includes(run.cli))||!Number.isSafeInteger(run.lastCursor)||run.lastCursor<0)fail('Reporting outbox run metadata is invalid.','REPORTING_OUTBOX_INVALID');
     const ids=new Set();
     for(const item of state.pending) {
       if(!isObject(item)||!Object.hasOwn(state.runs,item.runId)||state.runs[item.runId].workflowId!==item.workflowId)fail('Reporting outbox refers to an unknown run.','REPORTING_OUTBOX_INVALID');
@@ -150,8 +162,11 @@ export function createRunReporter({root,config,callTool}={}) {
 
   function nextBatch(state) {
     const first=state.pending[0], batch={projectId:destination.projectId,runId:first.runId,workflowId:first.workflowId,events:[]};
+    // Keep headroom for authentication and bookkeeping on free hosted APIs.
+    // D1 batch SQL statements are not assumed to equal Worker subrequests.
+    const maximumEvents=destination.transport==='https'?40:100;
     for(const item of state.pending) {
-      if(item.runId!==first.runId||batch.events.length===100)break;
+      if(item.runId!==first.runId||batch.events.length===maximumEvents)break;
       batch.events.push(item.event);
       if(Buffer.byteLength(JSON.stringify(batch))>MAX_BATCH_BYTES){batch.events.pop();break;}
     }
@@ -164,8 +179,8 @@ export function createRunReporter({root,config,callTool}={}) {
     while(state.pending.length) {
       const batch=nextBatch(state), agentId=state.runs[batch.runId].agentId;
       let result;
-      try{result=await invoke({root,agentId,server:destination.server,tool:'workflow_record_events',arguments:clone(batch),expectedOrigin:destination.siteUrl,...(destination.connectorId===undefined?{}:{expectedConnectorId:destination.connectorId})});}
-      catch(cause){const error=new Error('The authenticated Site MCP call failed. Check the native CLI connection, Site access, and project ownership.');error.code='REPORTING_TRANSPORT_FAILED';error.cause=cause;throw error;}
+      try{result=await invoke({root,agentId,server:destination.server,tool:'workflow_record_events',arguments:clone(batch),expectedOrigin:destination.siteUrl,...(destination.connectorId===undefined?{}:{expectedConnectorId:destination.connectorId})},{cli:state.runs[batch.runId].cli||'codex'});}
+      catch(cause){const auth=['AUTH_NOT_CONNECTED','AUTH_CLIENT_REGISTRATION_REQUIRED','AUTH_EXPIRED','MCP_AUTH_REQUIRED','HTTPS_AUTH_REQUIRED','HTTPS_REPORTING_NOT_CONNECTED','HTTPS_REPORTING_REJECTED','REPORTING_AUTH_REQUIRED'].includes(cause.code);const error=new Error(auth?'Connect this project to its web service before retrying synchronization.':'The authenticated web call failed. Check the connection and project ownership.');error.code=auth?'REPORTING_AUTH_REQUIRED':'REPORTING_TRANSPORT_FAILED';error.cause=cause;throw error;}
       const cursor=acknowledge(result,batch);
       if(cursor<state.runs[batch.runId].lastCursor)fail('The Site acknowledgement cursor moved backwards.','REPORTING_BAD_ACK');
       // Persist the acknowledgement before changing the working state. If this
@@ -181,7 +196,7 @@ export function createRunReporter({root,config,callTool}={}) {
     try{return await transmit(state);}
     catch(cause) {
       const code=typeof cause.code==='string'&&cause.code.startsWith('REPORTING_')?cause.code:'REPORTING_STORAGE_FAILED';
-      const detail=code==='REPORTING_BAD_ACK'?'The Site did not return a complete acknowledgement.':code==='REPORTING_TRANSPORT_FAILED'?'The authenticated Site MCP call failed.':'Reporting could not be completed.';
+      const detail=code==='REPORTING_BAD_ACK'?'The web service did not return a complete acknowledgement.':code==='REPORTING_AUTH_REQUIRED'?'Connect this project first: use workflow.mjs connect --token-file FILE for HTTPS, or a registered OAuth client for OAuth MCP. See README-workflow.md.':code==='REPORTING_TRANSPORT_FAILED'?'The authenticated web call failed.':'Reporting could not be completed.';
       const message=detail+' '+state.pending.length+' event(s) remain in '+file+'. Restore the connection and retry flush; do not start a duplicate workflow run.';
       state.lastError={at:stamp(),code,message};
       // Never replace the only durable copy when saving an error also fails.
@@ -197,21 +212,21 @@ export function createRunReporter({root,config,callTool}={}) {
   return {
     report(input) {
       // Capture caller-owned data now so later mutation cannot alter a queued event.
-      let item,agentId;try{item=publicEvent(input);agentId=carrier(snapshot,item.workflowId);}catch(error){return Promise.reject(error);}
+      let item,agentId,cli;try{item=publicEvent(input);({agentId,cli}=carrier(snapshot,item.workflowId));}catch(error){return Promise.reject(error);}
       return locked(async state=>{
         const previous=Object.hasOwn(state.runs,item.runId)?state.runs[item.runId]:null;
         if(!previous&&item.event.type!=='run_started')fail('The first recorded event of a run must be run_started.');
-        if(previous&&(previous.workflowId!==item.workflowId||previous.agentId!==agentId))fail('Reporting run workflow or authenticated agent changed. Use its saved configuration.','REPORTING_RUN_CONFLICT');
+        if(previous&&(previous.workflowId!==item.workflowId||previous.agentId!==agentId||(previous.cli||'codex')!==cli))fail('Reporting run workflow or authenticated agent changed. Use its saved configuration.','REPORTING_RUN_CONFLICT');
         if(state.pending.length>=MAX_PENDING)fail('Reporting outbox reached 10,000 pending events. Flush it before recording more.','REPORTING_OUTBOX_FULL');
-        if(!previous)state.runs[item.runId]={workflowId:item.workflowId,agentId,lastCursor:0};
+        if(!previous)state.runs[item.runId]={workflowId:item.workflowId,agentId,cli,lastCursor:0};
         state.pending.push(item);await atomicJSON(file,state);
         return {...await attempt(state),eventId:item.event.id};
       });
     },
     flush() {return locked(state=>attempt(state));},
     preflight({workflowId=snapshot.defaultWorkflowId}={}) {
-      let agentId;try{agentId=carrier(snapshot,workflowId);}catch(error){return Promise.reject(error);}
-      return locked(async state=>({...await attempt(state),agentId,authenticationVerified:false,note:'The first run_started acknowledgement verifies Site authentication and project ownership before work begins.'}));
+      let agentId,cli;try{({agentId,cli}=carrier(snapshot,workflowId));}catch(error){return Promise.reject(error);}
+      return locked(async state=>({...await attempt(state),agentId,cli,authenticationVerified:false,note:'The first run_started acknowledgement verifies Site authentication and project ownership before work begins.'}));
     }
   };
 }

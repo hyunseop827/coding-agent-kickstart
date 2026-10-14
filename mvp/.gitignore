@@ -30,6 +30,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+.dev.vars*
 
 # vercel
 .vercel
@@ -47,7 +48,9 @@ next-env.d.ts
 !/build/sites-worker.ts
 
 /dist/
+/dist-static/
 /.wrangler/
+/.portable/
 # Checkout-local execution profile and tool state; never publish them.
 /.sites-runtime/
 /.agents/

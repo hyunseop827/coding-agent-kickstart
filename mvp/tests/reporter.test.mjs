@@ -29,9 +29,9 @@ async function fixture(t) {
   const root=await mkdtemp(path.join(os.tmpdir(),'workflow-reporter-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const file=path.join(root,'reporter.mjs');await writeFile(file,getReporterSource());
-  const module=await import(pathToFileURL(file).href);
+  const implementation=await import(pathToFileURL(file).href);
   const outbox=path.join(root,'.workflow','reporting','outbox.json');
-  return {root,module,outbox,async state(){return JSON.parse(await readFile(outbox,'utf8'));}};
+  return {root,module:implementation,outbox,async state(){return JSON.parse(await readFile(outbox,'utf8'));}};
 }
 
 test('reporting disabled performs no file or native operations',async t=>{
@@ -123,6 +123,37 @@ test('offline backlog flush respects 100-event batch boundaries and run order',a
   assert.deepEqual([...remote.saved.values()].slice(1,105).map(item=>item.event.message),Array.from({length:104},(_,i)=>String(i)));
 });
 
+test('HTTPS drains 100 queued events in 40/40/20 and retries only unacknowledged UUIDs after a lost ACK',async t=>{
+  for(const loseSecondAck of [false,true]){
+    const {root,module,state}=await fixture(t),remote=mockRemote(),configuration=config();
+    configuration.reporting={enabled:true,projectId,siteUrl:origin,transport:'https'};
+    let online=false,transmissions=0;const pendingBefore=[],acknowledgements=[];
+    const send=async input=>{
+      if(!online)throw new Error('offline fixture');
+      pendingBefore.push((await state()).pending.length);transmissions++;
+      const reply=await remote.call(input);
+      if(loseSecondAck&&transmissions===2)throw new Error('ack lost after remote commit');
+      acknowledgements.push(reply.structuredContent);return reply;
+    };
+    const reporter=module.createRunReporter({root,config:configuration,callTool:send});
+    await assert.rejects(reporter.report(event('run_started')));
+    for(let index=1;index<100;index++)await assert.rejects(reporter.report(event('progress',{message:String(index)})));
+    const original=(await state()).pending.map(item=>item.event.id);assert.equal(original.length,100);online=true;
+    if(loseSecondAck){
+      await assert.rejects(reporter.flush(),error=>error.code==='REPORTING_TRANSPORT_FAILED'&&error.pending===60);
+      assert.deepEqual((await state()).pending.map(item=>item.event.id),original.slice(40));assert.equal(remote.saved.size,80);
+      const restarted=module.createRunReporter({root,config:configuration,callTool:send});assert.equal((await restarted.flush()).delivered,60);
+      assert.deepEqual(remote.calls.map(call=>call.arguments.events.length),[40,40,40,20]);
+      assert.deepEqual(remote.calls[1].arguments.events,remote.calls[2].arguments.events);
+      assert.equal(acknowledgements[1].duplicates,40);assert.deepEqual(pendingBefore,[100,60,60,20]);
+    }else{
+      assert.equal((await reporter.flush()).delivered,100);assert.deepEqual(remote.calls.map(call=>call.arguments.events.length),[40,40,20]);assert.deepEqual(pendingBefore,[100,60,20]);
+    }
+    assert.deepEqual([...remote.saved.keys()],original);assert.equal(remote.saved.size,100);assert.equal((await state()).pending.length,0);assert.equal((await state()).runs['run-one'].lastCursor,100);
+    assert.deepEqual(acknowledgements.map(ack=>ack.accepted+ack.duplicates),[40,40,20]);
+  }
+});
+
 test('Unicode summaries and evidence are visibly bounded and batches fit the HTTP JSON-RPC limit',async t=>{
   const {root,module,state}=await fixture(t),remote=mockRemote();let online=false;
   const reporter=module.createRunReporter({root,config:config(),callTool:async input=>{if(!online)throw new Error('offline');return remote.call(input);}});
@@ -147,16 +178,21 @@ test('configuration, arbitrary roles, and carrier fallback do not invent credent
   const fallback=config();fallback.workflows[0].agents[1].cli='claude';
   await module.createRunReporter({root,config:fallback,callTool:remote.call}).report(event('run_started'));
   assert.equal(remote.calls[0].agentId,'A');
-  const noCarrier=config();noCarrier.workflows[0].agents.forEach(agent=>agent.cli='claude');
+  const claudeOnly=config();claudeOnly.workflows[0].agents.forEach(agent=>agent.cli='claude');
+  const claudeReporter=module.createRunReporter({root,config:claudeOnly,callTool:remote.call});
+  const readiness=await claudeReporter.preflight();assert.equal(readiness.cli,'claude');assert.equal(readiness.agentId,'B');
+  await claudeReporter.report(event('run_started',{runId:'claude-run'}));
+  assert.equal(remote.calls[1].agentId,'B');
+  const noCarrier=config();noCarrier.workflows[0].agents.forEach(agent=>agent.enabled=false);
   await assert.rejects(module.createRunReporter({root,config:noCarrier,callTool:remote.call}).preflight(),error=>error.code==='REPORTING_UNSUPPORTED');
   for(const siteUrl of ['http://workflow.example','https://user:pass@workflow.example','https://workflow.example/mcp','https://workflow.example?token=bad','https://workflow.example/#fragment']) {
-    const invalid=config();invalid.reporting.siteUrl=siteUrl;assert.throws(()=>module.createRunReporter({root,config:invalid}),/HTTPS Site origin/);
+    const invalid=config();invalid.reporting.siteUrl=siteUrl;assert.throws(()=>module.createRunReporter({root,config:invalid}),/HTTPS web origin/);
   }
   for(const server of ['',123,'two servers','x\nAuthorization: bad']) {
     const invalid=config();invalid.reporting.server=server;assert.throws(()=>module.createRunReporter({root,config:invalid}),/MCP server/);
   }
   const invalid=config();invalid.reporting.projectId='../project';assert.throws(()=>module.createRunReporter({root,config:invalid}),/UUID/);
-  assert.equal(remote.calls.length,1);
+  assert.equal(remote.calls.length,2);
 });
 
 test('destination changes and corrupted outboxes fail closed without modifying preserved events',async t=>{

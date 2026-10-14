@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {createWorkflowStore, validateEventBatch, handleWorkflowApi, handleWorkflowMcp, MAX_BODY_BYTES} from '../lib/workflow-store.mjs';
 
 function fixture(t) {
@@ -12,6 +13,7 @@ function fixture(t) {
     CREATE TABLE workflow_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES workflow_projects(id), run_id TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, received_at TEXT NOT NULL);
     CREATE UNIQUE INDEX workflow_events_project_event_idx ON workflow_events(project_id, event_id);
     CREATE INDEX workflow_events_run_sequence_idx ON workflow_events(project_id, run_id, sequence);`);
+  sqlite.exec(readFileSync(new URL('../portable-migrations/0002_dashboard.sql', import.meta.url), 'utf8'));
   function prepare(sql, values = []) {
     return {bind: (...bound) => prepare(sql, bound),
       first: async () => sqlite.prepare(sql).get(...values) ?? null,

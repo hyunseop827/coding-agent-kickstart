@@ -13,7 +13,7 @@ function schemaConflict(error){return error.rpcError?.code===-32603&&error.rpcEr
 function markSchemaConflict(error){error.code='NATIVE_TURN_CONFLICT';error.turnNotStarted=true;error.message='Another native CLI turn became active before this workflow request. The official CLI rejected its different output schema; no workflow turn was started and the active turn was not interrupted. Retry explicitly after that turn finishes.';return error;}
 function connectionError(error){if(/(?:socket|sock)/i.test(error.message)&&/(?:10013|EACCES|access.*denied)/i.test(error.message)){const wrapped=new Error('The official native app-server socket is inaccessible from this command environment. Request the native Codex exec_command approval (sandbox_permissions: require_escalated) for this exact workflow run/resume command, then retry only after user approval. Keep worker permissions configured; do not change socket ACLs or disable sandboxing. If native approval is unavailable or denied, stop. Cause: '+error.message);wrapped.code='NATIVE_SOCKET_ACCESS_DENIED';return wrapped;}return error;}
 const isAlive=pid=>{if(!Number.isInteger(pid)||pid<1)return false;try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
-export function childEnvironment(){const env={...process.env};for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE'])delete env[key];return env;}
+export function childEnvironment(){const env={...process.env};for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN'])delete env[key];return env;}
 
 function windowClosedError(agent,message){const error=new Error(message||('Required native CLI window '+agent+' closed. This workflow must stop instead of continuing in a hidden session.'));error.name='AbortError';error.code='NATIVE_WINDOW_CLOSED';error.agentId=agent;return error;}
 
@@ -73,7 +73,7 @@ export async function resolveCodexCommand(){
       }
     }
   }
-  throw new Error('Official Codex CLI 0.162.1 or newer must be installed and available on PATH.');
+  throw new Error('Official Codex CLI 0.162.1 or newer, or the explicitly tested app build 0.162.0-alpha.17.2, must be installed and available on PATH.');
 }
 export function encodeWebSocketFrame(opcode,value){
   const bytes=Buffer.from(value);let header;
@@ -124,6 +124,35 @@ async function atomic(file,value){const temporary=file+'.'+randomUUID()+'.tmp';a
 export async function readNativeSessions(root){const value=JSON.parse(await readFile(path.join(root,'.workflow','runtime','sessions.json'),'utf8'));if(value.schemaVersion!==1||!Array.isArray(value.agents)||value.root!==path.resolve(root))throw new Error('Invalid native CLI session metadata. Run the startup command again.');return value;}
 export async function saveNativeSessions(root,value){await mkdir(path.join(root,'.workflow','runtime'),{recursive:true});await atomic(path.join(root,'.workflow','runtime','sessions.json'),value);}
 
+/** Read-only completion guard. Unknown status/history never authorizes window closure. */
+export async function inspectCodexCompletion({root,expected,configHash,workflowId,signal,connectionFactory=connectNative}){
+  const metadata=await readNativeSessions(root),matches=metadata.agents.filter(agent=>agent.agent===expected.agent),assigned=matches[0];
+  if(signal?.aborted||matches.length!==1||metadata.configHash!==configHash||metadata.workflowId!==workflowId||!assigned||['threadId','terminalPid','terminalStartedTicks','model'].some(key=>(assigned[key]??null)!==(expected[key]??null))||JSON.stringify(assigned.terminalControl)!==JSON.stringify(expected.terminalControl))throw new Error('Native completion binding changed.');
+  let connection,cancelled=false,removeMessages;const controller=new AbortController();
+  const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
+  let rejectStop;const stopped=new Promise((_,reject)=>{rejectStop=reject;});stopped.catch(()=>{});
+  const stop=()=>{cancelled=true;connection?.close();rejectStop(new Error('Native completion inspection interrupted.'));};controller.signal.addEventListener('abort',stop,{once:true});
+  const timer=setTimeout(()=>controller.abort(),5000);
+  const wait=promise=>Promise.race([promise,stopped]);
+  try{
+    const pending=Promise.resolve(connectionFactory({endpoint:metadata.endpoint})).then(value=>{if(cancelled){value.close();throw new Error('Native completion inspection interrupted.');}return value;});
+    connection=await wait(pending);
+    let changed=false;removeMessages=connection.onMessage?.(message=>{if(message.params?.threadId===assigned.threadId&&(/^(turn|item)\//.test(message.method||'')||message.method==='thread/status/changed'&&message.params?.status?.type!=='idle'))changed=true;});
+    const read=()=>wait(connection.rpc('thread/read',{threadId:assigned.threadId,includeTurns:false},{deadlineMs:5000}));
+    const before=await read();if(before.thread?.id!==assigned.threadId||before.thread?.status?.type!=='idle')throw new Error('Native session is not idle.');
+    const latest=async()=>{
+      let turn;
+      try{const history=await wait(connection.rpc('thread/turns/list',{threadId:assigned.threadId,limit:1,sortDirection:'desc',itemsView:'notLoaded'},{deadlineMs:5000}));if(!Array.isArray(history.data)||history.data.length!==1)throw new Error('Latest native turn is unknown.');turn=history.data[0];}
+      catch(error){if(error.rpcError?.code!==-32601)throw error;const legacy=await wait(connection.rpc('thread/read',{threadId:assigned.threadId,includeTurns:true},{deadlineMs:5000}));if(legacy.thread?.id!==assigned.threadId||legacy.thread?.status?.type!=='idle'||!Array.isArray(legacy.thread?.turns))throw new Error('Latest native turn is unknown.');turn=legacy.thread.turns.at(-1);}
+      if(turn?.id!==expected.lastOwnedTurnId||turn.status!=='completed')throw new Error('A different or unfinished native turn owns this session.');return turn;
+    };
+    await latest();
+    const after=await read();if(signal?.aborted||after.thread?.status?.type!=='idle')throw new Error('Native session activity changed.');
+    const final=await latest();if(changed||controller.signal.aborted)throw new Error('Native session activity changed.');
+    return {idle:true,lastOwnedTurnId:final.id};
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.signal.removeEventListener('abort',stop);removeMessages?.();connection?.close();}
+}
+
 /** A project-scoped official app-server. There is no custom resident relay or authentication cache. */
 export async function startProjectAppServer({root,command,spawnProcess=spawn}){
   const directory=path.join(root,'.workflow','runtime');await mkdir(directory,{recursive:true});
@@ -162,7 +191,16 @@ export async function prepareNativeSessions(options){
   const release=options.startupLockHeld?async()=>{}:await acquireStartupLock(options.root);
   try{return await prepareSessions(options);}finally{await release();}
 }
-async function prepareSessions({root,config,workflow,command,connectionFactory=connectNative,startDaemon=true,serverFactory=startProjectAppServer}){
+// Selection is a launch preference, not a claim about a later interactive /model change.
+export function selectNativeModel(agent,modelAssignments){
+  const value=modelAssignments?.[agent.id]===undefined?agent.model:modelAssignments[agent.id];
+  if(value===undefined||value===null||value==='')return null;
+  if(typeof value!=='string'||value!==value.trim()||!(/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/).test(value))throw new Error('Invalid model selection for agent '+agent.id+'. Use a model ID of at most 160 characters.');
+  return value;
+}
+function observedModel(value){return typeof value==='string'&&value===value.trim()&&/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/.test(value)?value:null;}
+async function prepareSessions({root,config,workflow,command,modelAssignments,connectionFactory=connectNative,startDaemon=true,serverFactory=startProjectAppServer}){
+  const models=Object.fromEntries(workflow.agents.filter(agent=>agent.enabled&&agent.cli==='codex').map(agent=>[agent.id,selectNativeModel(agent,modelAssignments)]));
   root=path.resolve(root);command=command||await resolveCodexCommand();
   const old=await readNativeSessions(root).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
   if(old?.agents.some(agent=>agent.terminalPid&&isAlive(agent.terminalPid)))throw new Error('Native CLI windows for this project are already open. Continue there or close those windows before starting a new configuration.');
@@ -171,10 +209,11 @@ async function prepareSessions({root,config,workflow,command,connectionFactory=c
   const metadata={schemaVersion:1,root,workflowId:workflow.id,configHash:configurationHash(config),configSnapshot:config,endpoint,createdAt:new Date().toISOString(),agents:[]};
   try{
     for(const agent of workflow.agents.filter(agent=>agent.enabled&&agent.cli==='codex')){
-      const response=await connection.rpc('thread/start',{cwd:root});const threadId=response.thread?.id;
+      const model=models[agent.id];
+      const response=await connection.rpc('thread/start',{cwd:root,...(model?{model}:{})});const threadId=response.thread?.id;
       if(!/^[0-9a-f-]{36}$/i.test(threadId||''))throw new Error('Official Codex did not return a valid thread ID.');
       await connection.rpc('thread/name/set',{threadId,name:'Workflow '+agent.id+' · '+config.project.name+' · '+workflow.name});
-      metadata.agents.push({agent:agent.id,cli:'codex',threadId,terminalPid:null,startedAt:new Date().toISOString(),startupStatus:'thread_created'});
+      metadata.agents.push({agent:agent.id,cli:'codex',threadId,model,modelAtStart:observedModel(response.model),terminalPid:null,startedAt:new Date().toISOString(),startupStatus:'thread_created'});
     }
     if(old)await writeFile(path.join(root,'.workflow','runtime','sessions-'+Date.now()+'.json'),JSON.stringify(old,null,2),{mode:0o600});
     await saveNativeSessions(root,metadata);return {metadata,command};
@@ -250,7 +289,7 @@ export function createNativeStageAdapter({root,connectionFactory=connectNative,o
   adapter.preflight=async(clis,{snapshot}={})=>{
     metadata=await readNativeSessions(root);if(snapshot&&(metadata.workflowId!==snapshot.workflow.id||metadata.configHash!==configurationHash(snapshot.config)))throw new Error('CLI session configuration differs from this run. Start native CLI windows with the same saved configuration first.');
     const agents=snapshot?.workflow.agents.filter(item=>item.enabled&&item.cli==='codex')||[];
-    for(const agent of agents){if(agent.editMode==='project')throw new Error('Per-stage project edit mode cannot be restored safely with an attached native Codex window. Choose configured permissions explicitly.');const session=metadata.agents.find(item=>item.agent===agent.id);if(!session||(process.platform==='win32'&&!isAlive(session.terminalPid)))throw new Error('Visible Codex window missing for '+agent.id+'. Run the startup command first.');}
+    for(const agent of agents){if(agent.editMode==='project')throw new Error('Per-stage project edit mode cannot be restored safely with an attached native Codex window. Choose configured permissions explicitly.');const session=metadata.agents.find(item=>item.agent===agent.id);if(!session||(process.platform==='win32'&&!isAlive(session.terminalPid)))throw new Error('Visible Codex window missing for '+agent.id+'. Run the startup command first.');if(snapshot?.modelAssignments&&(session.model??null)!==snapshot.modelAssignments[agent.id])throw new Error('Native model assignment differs from this saved run for '+agent.id+'. Start the CLI with the saved model selection before resuming.');}
     let connection,guard,operationError;
     try{guard=await createWindowGuard({metadata,windowMonitorFactory});await guard.check();connection=await connectionFactory({endpoint:metadata.endpoint});for(const agent of agents){const session=metadata.agents.find(item=>item.agent===agent.id);await connection.rpc('thread/read',{threadId:session.threadId,includeTurns:false});}await guard.check();}
     catch(error){operationError=connectionError(error);throw operationError;}finally{connection?.close();try{await guard?.close();}catch(error){if(!operationError)throw error;operationError.monitorCleanupError=error.message;operationError.message+=' Window observer cleanup also failed: '+error.message;}}

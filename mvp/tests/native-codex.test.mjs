@@ -84,6 +84,36 @@ test('prepare creates distinct native threads for arbitrary roles with configura
   assert.equal((await native.readNativeSessions(root)).configSnapshot.workflows[0].primaryAgent,'B');
 });
 
+test('Codex launch applies per-agent selections, keeps CLI default omitted, and records only startup observation',async t=>{
+  const {root,native,config,workflow,metadata}=await fixture(t);metadata.agents=[];await native.saveNativeSessions(root,metadata);
+  workflow.agents[0].model='web-model-a';workflow.agents[1].model='web-model-b';
+  const original=structuredClone(config);let count=0;
+  const connection=mockConnection(method=>method==='thread/start'?{thread:{id:ids[++count===1?'A':'B']},model:count===1?'resolved-model-a':'configured-default'}:{});
+  const prepared=await native.prepareNativeSessions({root,config,workflow,modelAssignments:{A:'selected-model-a',B:null},command:{file:'fixture-no-execution',prefix:[]},startDaemon:false,connectionFactory:async()=>connection});
+  assert.deepEqual(connection.calls.filter(call=>call.method==='thread/start').map(call=>call.params),[{cwd:root,model:'selected-model-a'},{cwd:root}]);
+  assert.deepEqual(prepared.metadata.agents.map(({agent,model,modelAtStart})=>({agent,model,modelAtStart})),[{agent:'A',model:'selected-model-a',modelAtStart:'resolved-model-a'},{agent:'B',model:null,modelAtStart:'configured-default'}]);
+  assert.deepEqual(config,original);assert.deepEqual(prepared.metadata.configSnapshot,original);assert.equal(prepared.metadata.configHash,native.configurationHash(original));
+});
+
+test('Codex model selection falls back to web settings only when no override and rejects malformed IDs before connecting',async t=>{
+  const {root,native,config,workflow,metadata}=await fixture(t);metadata.agents=[];await native.saveNativeSessions(root,metadata);
+  workflow.agents[0].model='gpt-fixture';let count=0;
+  const connection=mockConnection(method=>method==='thread/start'?{thread:{id:ids[++count===1?'A':'B']}}:{});
+  const options={root,config,workflow,command:{file:'fixture-no-execution',prefix:[]},startDaemon:false,connectionFactory:async()=>connection};
+  const prepared=await native.prepareNativeSessions(options);
+  assert.deepEqual(connection.calls.filter(call=>call.method==='thread/start').map(call=>call.params),[{cwd:root,model:'gpt-fixture'},{cwd:root}]);
+  assert.deepEqual(prepared.metadata.agents.map(agent=>agent.modelAtStart),[null,null]);
+  for(const value of ['--model', ' bad', 'bad\nmodel', '$(bad)', 'x'.repeat(161),42])await assert.rejects(native.prepareNativeSessions({...options,modelAssignments:{A:value},connectionFactory:async()=>{assert.fail('Invalid selection must not connect');}}),/Invalid model selection/);
+  for(const value of ['opus[1m]','arn:aws:bedrock:region:profile/model-1','gpt-6.1-sol'])assert.equal(native.selectNativeModel({id:'A'}, {A:value}),value);
+});
+
+test('Codex preflight refuses a different startup model before connecting but accepts legacy default metadata',async t=>{
+  const {root,native,config,workflow}=await fixture(t);let connections=0;
+  const adapter=native.createNativeStageAdapter({root,connectionFactory:async()=>{connections++;return mockConnection(()=>({thread:{status:{type:'idle'}}}));}});
+  await assert.rejects(adapter.preflight(['codex'],{snapshot:{config,workflow,modelAssignments:{A:'selected-model',B:null}}}),/model assignment differs/);assert.equal(connections,0);
+  await adapter.preflight(['codex'],{snapshot:{config,workflow,modelAssignments:{A:null,B:null}}});assert.equal(connections,1);
+});
+
 test('native stage sends work to assigned visible thread and excludes reasoning progress',async t=>{
   const {root,native,workflow,config,attemptDir}=await fixture(t);const events=[],bindings=[];
   const connection=mockConnection((method,params,c)=>{

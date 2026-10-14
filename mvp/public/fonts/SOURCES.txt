@@ -1,0 +1,10 @@
+# Font sources
+
+JetBrains Mono NL Nerd Font Mono, regular and bold.
+Nerd Fonts v3.4.0; JetBrains Mono 2.304.
+
+https://github.com/ryanoasis/nerd-fonts/tree/v3.4.0/patched-fonts/JetBrainsMono
+
+These are the unmodified NoLigatures/Regular and NoLigatures/Bold TTF files.
+The bundled OFL.txt is the upstream SIL Open Font License.
+Korean characters use the installed system font fallback.

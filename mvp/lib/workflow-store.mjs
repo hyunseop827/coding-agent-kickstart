@@ -24,7 +24,10 @@ function projectId(value) { if (typeof value !== 'string' || !UUID.test(value)) 
 function runId(value) { if (typeof value !== 'string' || !RUN_ID.test(value)) invalid('Invalid run ID.'); return value; }
 function cursor(value = 0) { if (!Number.isSafeInteger(value) || value < 0) invalid('after must be a nonnegative integer.'); return value; }
 function projectView(row) { return {id: row.id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at}; }
-function runView(row) { return {id: row.run_id, runId: row.run_id, projectId: row.project_id, workflowId: row.workflow_id, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at, lastCursor: row.last_cursor}; }
+function runView(row) { return {id: row.run_id, runId: row.run_id, projectId: row.project_id, workflowId: row.workflow_id, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at, lastCursor: row.last_cursor,
+  progress: {stageId: row.stage_id ?? null, agentId: row.agent_id ?? null, stageStatus: row.stage_status ?? null, attemptCount: row.attempt_count ?? 0, completedAttemptCount: row.completed_attempt_count ?? 0, question: row.question ?? null, summary: row.summary ?? null, noticeStatus: row.notice_status ?? null, updatedAt: row.progress_updated_at ?? row.updated_at}}; }
+const RUN_SELECT = 'SELECT r.*, p.stage_id, p.agent_id, p.stage_status, p.attempt_count, p.completed_attempt_count, p.question, p.summary, p.notice_status, p.updated_at AS progress_updated_at FROM workflow_runs r LEFT JOIN workflow_run_progress p ON p.project_id = r.project_id AND p.run_id = r.run_id';
+function notificationView(row) { return {id: row.id, projectId: row.project_id, runId: row.run_id, workflowId: row.workflow_id, message: row.message, createdAt: row.created_at, readAt: row.read_at}; }
 function eventView(row) { return {...JSON.parse(row.payload), sequence: row.sequence, receivedAt: row.received_at}; }
 
 export function validateEventBatch(input) {
@@ -63,7 +66,7 @@ export function createWorkflowStore(db, {now = () => new Date().toISOString(), u
   }
   async function ownedRun(owner, id, run) {
     await ownedProject(owner, id); runId(run);
-    const row = await statement('SELECT * FROM workflow_runs WHERE project_id = ? AND run_id = ?', id, run).first();
+    const row = await statement(RUN_SELECT + ' WHERE r.project_id = ? AND r.run_id = ?', id, run).first();
     if (!row) invalid('Run was not found.', 404, 'NOT_FOUND');
     return row;
   }
@@ -83,8 +86,27 @@ export function createWorkflowStore(db, {now = () => new Date().toISOString(), u
   }
   async function listRuns(owner, id) {
     const project = await ownedProject(owner, id);
-    const {results} = await statement('SELECT * FROM workflow_runs WHERE project_id = ? ORDER BY updated_at DESC, run_id LIMIT 200', project.id).all();
+    const {results} = await statement(RUN_SELECT + ' WHERE r.project_id = ? ORDER BY r.updated_at DESC, r.run_id LIMIT 200', project.id).all();
     return {runs: results.map(runView)};
+  }
+  async function unreadCount(id) {
+    return (await statement('SELECT COUNT(*) AS count FROM workflow_notifications WHERE project_id = ? AND read_at IS NULL', id).first()).count;
+  }
+  async function listNotifications(owner, id, limit = 50) {
+    const project = await ownedProject(owner, id);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) invalid('limit must be an integer from 1 to 50.');
+    const {results} = await statement('SELECT * FROM workflow_notifications WHERE project_id = ? ORDER BY (read_at IS NOT NULL), created_at DESC, id LIMIT ?', project.id, limit).all();
+    return {notifications: results.map(notificationView), unreadCount: await unreadCount(project.id)};
+  }
+  async function markNotificationRead(owner, id, notificationId) {
+    const project = await ownedProject(owner, id);
+    if (typeof notificationId !== 'string' || !UUID.test(notificationId)) invalid('Invalid notification ID.');
+    notificationId = notificationId.toLowerCase();
+    const existing = await statement('SELECT * FROM workflow_notifications WHERE project_id = ? AND id = ?', project.id, notificationId).first();
+    if (!existing) invalid('Notification was not found.', 404, 'NOT_FOUND');
+    await statement('UPDATE workflow_notifications SET read_at = COALESCE(read_at, ?) WHERE project_id = ? AND id = ?', now(), project.id, notificationId).run();
+    const row = await statement('SELECT * FROM workflow_notifications WHERE project_id = ? AND id = ?', project.id, notificationId).first();
+    return {notification: notificationView(row), unreadCount: await unreadCount(project.id)};
   }
   async function getRun(owner, input) {
     requireOwner(owner); object(input, 'Run query'); keys(input, ['projectId', 'runId', 'after'], 'Run query');
@@ -125,7 +147,8 @@ export function createWorkflowStore(db, {now = () => new Date().toISOString(), u
     // entire D1 batch. Identical replays perform no update and report zero changes.
     const writes = [statement('INSERT INTO workflow_runs (project_id, run_id, workflow_id, status, created_at, updated_at, last_cursor) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(project_id, run_id) DO UPDATE SET workflow_id = NULL WHERE workflow_runs.workflow_id <> excluded.workflow_id', id, run, batch.workflowId, 'running', time, time)];
     for (const {event, payload} of entries) writes.push(statement('INSERT INTO workflow_events (project_id, run_id, event_id, type, payload, received_at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workflow_runs WHERE project_id = ? AND run_id = ? AND workflow_id = ?) ON CONFLICT(project_id, event_id) DO UPDATE SET payload = NULL WHERE workflow_events.run_id <> excluded.run_id OR workflow_events.payload <> excluded.payload', id, run, event.id, event.type, payload, time, id, run, batch.workflowId));
-    writes.push(statement("UPDATE workflow_runs SET status = COALESCE((SELECT CASE type WHEN 'run_completed' THEN 'completed' WHEN 'run_failed' THEN 'failed' WHEN 'run_paused' THEN 'paused' WHEN 'question' THEN 'paused' ELSE 'running' END FROM workflow_events WHERE project_id = ? AND run_id = ? AND type IN ('run_started','stage_started','answer','question','stage_completed','run_paused','run_failed','run_completed') ORDER BY CASE WHEN type = 'run_completed' THEN 1 ELSE 0 END DESC, sequence DESC LIMIT 1), 'running'), last_cursor = COALESCE((SELECT MAX(sequence) FROM workflow_events WHERE project_id = ? AND run_id = ?), 0), updated_at = COALESCE((SELECT received_at FROM workflow_events WHERE project_id = ? AND run_id = ? ORDER BY sequence DESC LIMIT 1), updated_at) WHERE project_id = ? AND run_id = ? AND workflow_id = ?", id, run, id, run, id, run, id, run, batch.workflowId));
+    // The migration's AFTER INSERT trigger projects each accepted event and its
+    // completion notification in this same transaction, without rereading history.
     let result;
     try { result = await db.batch(writes); }
     catch (error) {
@@ -143,7 +166,7 @@ export function createWorkflowStore(db, {now = () => new Date().toISOString(), u
     }
     return {run: runView(stored), accepted: acceptedEventIds.length, duplicates: duplicateEventIds.length, acceptedEventIds, duplicateEventIds, lastCursor: stored.last_cursor};
   }
-  return {upsertProject, listProjects, listRuns, getRun, recordEvents};
+  return {upsertProject, listProjects, listRuns, getRun, recordEvents, listNotifications, markNotificationRead};
 }
 
 export async function readJsonBody(request) {
@@ -184,6 +207,15 @@ export async function handleWorkflowApi(request, db, segments) {
       const raw = new URL(request.url).searchParams.get('after');
       if (raw !== null && !/^\d+$/.test(raw)) invalid('after must be a nonnegative integer.');
       result = await store.getRun(owner, {projectId: segments[1], runId: segments[3], after: raw === null ? 0 : Number(raw)});
+    } else if (segments.length === 3 && segments[0] === 'projects' && segments[2] === 'notifications' && request.method === 'GET') {
+      const raw = new URL(request.url).searchParams.get('limit');
+      if (raw !== null && !/^\d+$/.test(raw)) invalid('limit must be an integer from 1 to 50.');
+      result = await store.listNotifications(owner, segments[1], raw === null ? 50 : Number(raw));
+    } else if (segments.length === 5 && segments[0] === 'projects' && segments[2] === 'notifications' && segments[4] === 'read' && request.method === 'POST') {
+      const origin = request.headers.get('origin'), site = request.headers.get('sec-fetch-site');
+      if (origin !== new URL(request.url).origin || site && !['same-origin','none'].includes(site)) invalid('Use this website to mark notifications as read.', 403, 'ORIGIN_DENIED');
+      const input = await readJsonBody(request); object(input, 'Read receipt'); keys(input, [], 'Read receipt');
+      result = await store.markNotificationRead(owner, segments[1], segments[3]);
     } else invalid('Endpoint was not found.', 404, 'NOT_FOUND');
     return Response.json(result, {headers: {'Cache-Control': 'no-store'}});
   } catch (error) { return errorResponse(error); }

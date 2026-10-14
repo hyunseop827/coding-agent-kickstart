@@ -12,6 +12,16 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const stamp = () => new Date().toISOString();
 const fail = message => { throw new Error(message); };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; } };
+const validModel = value => typeof value==='string'&&value===value.trim()&&/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/.test(value);
+function selectedModels(workflow,assignments){
+  if(assignments!==undefined&&(!assignments||typeof assignments!=='object'||Array.isArray(assignments)||Object.keys(assignments).some(id=>!workflow.agents.some(agent=>agent.enabled&&agent.id===id))))fail('Invalid saved model assignments.');
+  return Object.fromEntries(workflow.agents.filter(agent=>agent.enabled).map(agent=>{
+    if(assignments!==undefined&&!Object.hasOwn(assignments,agent.id))fail('Missing saved model assignment for '+agent.id+'.');
+    const value=assignments===undefined?(agent.model||null):assignments[agent.id];
+    if(value!==null&&!validModel(value))fail('Invalid saved model selection for '+agent.id+'.');
+    return [agent.id,value];
+  }));
+}
 
 export function validateAssignments(workflow) {
   const errors=[];
@@ -24,6 +34,7 @@ export function validateAssignments(workflow) {
     ids.add(agent.id);
     if(typeof agent.enabled!=='boolean')errors.push('Agent enabled must be a boolean.');
     if(!['codex','claude'].includes(agent.cli))errors.push('Agent CLI must be codex or claude; executable paths are not allowed.');
+    if(agent.model!==undefined&&agent.model!==null&&agent.model!==''&&!validModel(agent.model))errors.push('Agent model must be a model ID of at most 160 characters.');
     if(agent.editMode!==undefined&&!['configured','project'].includes(agent.editMode))errors.push('Agent edit mode must be configured or project.');
     if(typeof agent.role!=='string'||agent.role.length>120||(agent.enabled===true&&!agent.role.trim()))errors.push('Enabled agent role must be nonempty text, at most 120 characters.');
     if(typeof agent.instructions!=='string'||agent.instructions.length>100000||(agent.enabled===true&&!agent.instructions.trim()))errors.push('Enabled agent instructions must be nonempty text, at most 100,000 characters.');
@@ -98,7 +109,7 @@ export function createCliAdapter() {
     const result = await new Promise((resolve,reject) => {
       if (signal.aborted) { reject(signal.reason || new Error('Interrupted')); return; }
       const env={...process.env};
-      for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE']) delete env[key];
+      for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN']) delete env[key];
       const child = spawn(command.file,[...command.prefix,...args],{cwd,stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true,env});
       let stdout='',stderr='',settled=false,failure;
       const limit=8*1024*1024;
@@ -123,16 +134,93 @@ export function createCliAdapter() {
   return adapter;
 }
 
-export function createTaskAdapter({root,onEvent}={}) {
-  const legacy=createCliAdapter();let native;
-  const loadNative=async()=>native||(native=(await import('./native-codex.mjs')).createNativeStageAdapter({root,onEvent}));
-  const adapter=async args=>{
-    if(args.cli==='codex')return (await loadNative())({...args,outputSchema:RESULT_SCHEMA});
-    onEvent?.({type:'visibility_unsupported',message:'Claude task sessions are not connected to its visible startup window in this version.',agent:args.agent.id});
-    return legacy(args);
+export function createTaskAdapter({root,onEvent,readSessions,windowMonitorFactory,abortWaitMs=3500}={}) {
+  const providers=new Map(),modules=new Map();let snapshot,preparedSessions;
+  if(!Number.isFinite(abortWaitMs)||abortWaitMs<1||abortWaitMs>10000)fail('Invalid native cancellation wait.');
+  const moduleFor=async cli=>{
+    if(!['codex','claude'].includes(cli))fail('Unsupported CLI: '+cli);
+    if(!modules.has(cli))modules.set(cli,await import(cli==='codex'?'./native-codex.mjs':'./native-claude.mjs'));
+    return modules.get(cli);
   };
-  adapter.preflight=async(clis,context)=>{if(clis.includes('codex'))await(await loadNative()).preflight(clis,context);if(clis.includes('claude'))await legacy.preflight(['claude']);};
-  adapter.notice=async args=>(await import('./native-codex.mjs')).deliverNativeNotice({root,...args});
+  const load=async cli=>{
+    const module=await moduleFor(cli);
+    if(!providers.has(cli))providers.set(cli,cli==='codex'?module.createNativeStageAdapter({root,onEvent}):module.createClaudeStageAdapter({root,onEvent}));
+    return providers.get(cli);
+  };
+  const requiredSessions=async()=>{
+    if(!snapshot?.workflow)fail('Native task execution requires the saved workflow snapshot. Run preflight before a stage or notice.');
+    const assignments=snapshot.workflow.agents.filter(agent=>agent.enabled),sessions=[];
+    const expectedHash=snapshot.config?createHash('sha256').update(JSON.stringify(snapshot.config)).digest('hex'):null;
+    for(const cli of new Set(assignments.map(agent=>agent.cli))){
+      const module=await moduleFor(cli);
+      const metadata=await(readSessions?readSessions({root,cli}):(cli==='codex'?module.readNativeSessions(root):module.readClaudeSessions(root)));
+      if(!metadata||metadata.schemaVersion!==1||metadata.root!==path.resolve(root)||!Array.isArray(metadata.agents)||metadata.workflowId!==snapshot.workflow.id||expectedHash&&metadata.configHash!==expectedHash)fail('Required native window metadata differs from the saved workflow. Run the startup command with that configuration.');
+      for(const agent of assignments.filter(item=>item.cli===cli)){
+        const matches=metadata.agents.filter(item=>item.agent===agent.id);
+        if(matches.length!==1||matches[0].cli!==undefined&&matches[0].cli!==cli)fail('Required native '+cli+' window is missing or ambiguous for '+agent.id+'. Run the startup command.');
+        const model=matches[0].model??null;
+        if(model!==null&&!validModel(model))fail('Invalid native model selection for '+agent.id+'.');
+        if(snapshot.modelAssignments&&snapshot.modelAssignments[agent.id]!==model)fail('Native model assignment differs from this saved run for '+agent.id+'. Start the CLI with the saved model selection before resuming.');
+        sessions.push({...matches[0],agent:agent.id,cli,model});
+      }
+    }
+    return sessions;
+  };
+  const guarded=async(args,operation)=>{
+    const controller=new AbortController();let monitor,pending,operationError,receipt;
+    const forward=()=>controller.abort(args.signal.reason||new Error('Workflow interrupted.'));
+    args.signal?.addEventListener('abort',forward,{once:true});if(args.signal?.aborted)forward();
+    const check=async()=>{if(controller.signal.aborted)throw controller.signal.reason;await monitor.check();if(controller.signal.aborted)throw controller.signal.reason;};
+    let rejectStopped;
+    const stopped=new Promise((_,reject)=>{rejectStopped=reject;});stopped.catch(()=>{});
+    const stop=()=>rejectStopped(controller.signal.reason||new Error('Required native window was lost.'));
+    controller.signal.addEventListener('abort',stop,{once:true});if(controller.signal.aborted)stop();
+    try{
+      const sessions=await requiredSessions();
+      const factory=windowMonitorFactory||(await moduleFor('codex')).createWindowsWindowMonitor;
+      monitor=await factory({sessions,onLost:error=>controller.abort(error)});
+      await check();
+      pending=Promise.resolve().then(()=>operation({...args,signal:controller.signal,onSession:async value=>{receipt=value;await args.onSession?.(value);}},sessions));
+      const result=await Promise.race([pending,stopped]);
+      await check();return result;
+    }catch(error){
+      operationError=error;
+      if(controller.signal.aborted&&pending){
+        let timer;const finished=await Promise.race([pending.then(value=>({settled:true,value}),failure=>({settled:true,error:failure})),new Promise(resolve=>{timer=setTimeout(()=>resolve({settled:false}),abortWaitMs);})]);clearTimeout(timer);
+        if(!finished.settled||finished.error?.cleanupRequired)error.cleanupRequired=true;
+        if(finished.error&&finished.error!==error){for(const key of ['threadId','turnId','modelTurn'])if(finished.error[key]!==undefined)error[key]=finished.error[key];}
+      }
+      if(receipt){error.threadId=error.threadId||receipt.threadId;error.turnId=error.turnId||receipt.turnId;error.modelTurn=Boolean(error.modelTurn||receipt.turnId);}
+      throw error;
+    }finally{
+      args.signal?.removeEventListener('abort',forward);controller.signal.removeEventListener('abort',stop);
+      try{await monitor?.close();}catch(error){if(!operationError){error.cleanupRequired=true;throw error;}operationError.cleanupRequired=true;operationError.message+=' Required-window observer cleanup could not be confirmed.';}
+    }
+  };
+  const adapter=async args=>{const provider=await load(args.cli);return guarded(args,input=>provider({...input,outputSchema:RESULT_SCHEMA}));};
+  adapter.preflight=async(clis,context)=>{
+    snapshot=context?.snapshot?clone(context.snapshot):null;
+    if(!snapshot?.workflow)fail('Native preflight requires a saved workflow snapshot.');
+    const errors=validateAssignments(snapshot.workflow);if(errors.length)fail('Invalid saved assignments: '+errors.join('; '));
+    const required=[...new Set([...clis,...snapshot.workflow.agents.filter(agent=>agent.enabled).map(agent=>agent.cli)])];
+    for(const cli of required)await(await load(cli)).preflight(required,context);
+    const sessions=await guarded({},async(input,sessions)=>sessions);
+    preparedSessions=clone(sessions);
+    const modelAssignments=Object.fromEntries(sessions.map(session=>[session.agent,session.model]));
+    const modelObservations=Object.fromEntries(sessions.map(session=>[session.agent,validModel(session.modelAtStart)?session.modelAtStart:null]));
+    snapshot.modelAssignments=modelAssignments;
+    return {modelAssignments,modelObservations};
+  };
+  adapter.notice=async args=>{
+    if(args.cli==='codex')return guarded(args,async input=>(await moduleFor('codex')).deliverNativeNotice({root,...input}));
+    if(args.cli==='claude')return guarded(args,async input=>(await moduleFor('claude')).deliverClaudeNotice({root,...input}));
+    fail('Unsupported notice CLI: '+args.cli);
+  };
+  adapter.closeCompleted=async({state,signal})=>{
+    if(!preparedSessions)fail('Terminal closure requires the original prepared sessions.');
+    const {closeCompletedTerminals}=await import('./terminal-lifecycle.mjs');
+    return closeCompletedTerminals({root,proof:{...clone(state),sessions:clone(preparedSessions)},signal});
+  };
   return adapter;
 }
 
@@ -199,10 +287,12 @@ function makePrompt(state,stage,agent) {
     'Do not modify .workflow/runs, run.lock, runtime libraries, or project configuration. Do not claim tests, review, push, merge, or deployment succeeded without evidence. Preserve configured CLI permissions; never bypass approvals.',
     'If input or permission is required, return needs_input with a question. If changes/revision are needed return revise. Otherwise return done only when this stage completion requirements actually hold.',
     'Return only the JSON object matching the required schema. Evidence entries are factual file/commit/test references; use an empty array when no evidence is available.',
-    'Project configuration snapshot: '+JSON.stringify(state.snapshot.config.project),
+    'Project configuration snapshot (original web settings; project.context is the initial value): '+JSON.stringify(state.snapshot.config.project),
+    'For the current project context, use .workflow/PROJECT_CONTEXT.md captured in the instruction documents below, together with the original user request and explicit answers in this run. Do not treat an empty or older project.context setting as missing context when the captured document already supplies it. If essential facts remain missing, ask a focused question with needs_input before implementation; never invent project requirements. Later answers clarify this saved context without rereading a newer context file into a resumed run.',
     'Workflow: '+JSON.stringify({id:state.snapshot.workflow.id,name:state.snapshot.workflow.name,description:state.snapshot.workflow.description,steps:state.snapshot.workflow.steps}),
     'Common instructions: '+state.snapshot.workflow.commonInstructions,
     'Your assignment: '+JSON.stringify(agent),
+    'Launch model selection for this run (not a live model guarantee; do not change models): '+JSON.stringify({selected:state.snapshot.modelAssignments?.[agent.id]??null,observedAtStartup:state.snapshot.modelObservations?.[agent.id]??null}),
     'Your stage: '+JSON.stringify(stage),
     'Instruction documents captured when the user started this run: '+JSON.stringify(Object.fromEntries(Object.entries(state.snapshot.documents).filter(([name])=>!/(?:^|\/)[AB]\.md$/.test(name)||name.endsWith('/'+agent.id+'.md')))),
     'Original user request:\n'+state.request,
@@ -236,7 +326,7 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
   const statePath=id=>path.join(runsDir,id,'state.json');
   const save=async state=>{state.updatedAt=now();await atomicJSON(statePath(state.id),state);};
   const childLock=async(state,metadata)=>{const file=path.join(root,'.workflow','run.lock');const owner=JSON.parse(await readFile(file,'utf8'));if(owner.runId!==state.id||owner.pid!==process.pid)fail('Project lock ownership changed.');await atomicJSON(file,{...owner,...metadata});};
-  const summary=state=>({id:state.id,status:state.status,workflowId:state.workflowId,currentStageId:state.currentStageId,attempts:state.attempts.length,pauseReason:state.pauseReason||null,question:state.question||null,error:state.error||null,reportingError:state.reportingError||null,cleanupRequired:Boolean(state.cleanupRequired),lastResult:state.attempts.at(-1)?.result||null,primaryNotice:state.notices?.at(-1)||null,statePath:statePath(state.id),configHash:state.configHash});
+  const summary=state=>({id:state.id,status:state.status,workflowId:state.workflowId,modelAssignments:state.snapshot.modelAssignments||null,modelObservations:state.snapshot.modelObservations||null,currentStageId:state.currentStageId,attempts:state.attempts.length,pauseReason:state.pauseReason||null,question:state.question||null,error:state.error||null,reportingError:state.reportingError||null,cleanupRequired:Boolean(state.cleanupRequired),lastResult:state.attempts.at(-1)?.result||null,primaryNotice:state.notices?.at(-1)||null,windowClosure:state.windowClosure||null,statePath:statePath(state.id),configHash:state.configHash});
 
   async function load(id) { const state=JSON.parse(await readFile(statePath(id),'utf8')); if(state.id!==id||state.schemaVersion!==1||!state.snapshot) fail('Invalid run state.'); if(state.configHash!==createHash('sha256').update(JSON.stringify(state.snapshot)).digest('hex'))fail('Saved configuration snapshot hash does not match.'); return state; }
 
@@ -262,11 +352,12 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
       if(signal?.aborted) {state.status='interrupted';state.error='Run interrupted before the next stage.';await save(state);return state;}
       if(state.attempts.length>=workflow.handoff.maxTransitions) {state.status='paused';state.pauseReason='transition_limit';state.error='Maximum stage executions reached. Review records and start a new explicit request if more work is needed.';await save(state);return state;}
       const stage=workflow.handoff.stages.find(item=>item.id===state.currentStageId);
-      const agent=workflow.agents.find(item=>item.id===stage.agent&&item.enabled);
+      const configuredAgent=workflow.agents.find(item=>item.id===stage.agent&&item.enabled);
+      const agent={...configuredAgent,model:state.snapshot.modelAssignments?.[configuredAgent.id]??null};
       const number=state.attempts.length+1;
       const attemptDir=path.join(runsDir,state.id,'attempt-'+String(number).padStart(3,'0'));
       await mkdir(attemptDir,{recursive:true});
-      const attempt={number,stageId:stage.id,agent:agent.id,cli:agent.cli,status:'running',startedAt:now()};
+      const attempt={number,stageId:stage.id,agent:agent.id,cli:agent.cli,model:state.snapshot.modelAssignments?.[agent.id]??null,modelAtStart:state.snapshot.modelObservations?.[agent.id]??null,status:'running',startedAt:now()};
       eventContext={runId:state.id,workflowId:workflow.id,stageId:stage.id,agentId:agent.id,attempt:number};
       await emit({type:'stage_started',message:stage.name});
       if(reportFailure)throw reportFailure;
@@ -276,7 +367,7 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
       const prompt=makePrompt(state,stage,agent);
       await writeFile(path.join(attemptDir,'prompt.txt'),prompt,{mode:0o600});
       await writeFile(path.join(attemptDir,'result-schema.json'),JSON.stringify(RESULT_SCHEMA),{mode:0o600});
-      log('['+state.id+'] '+stage.id+' / '+agent.id+' / '+agent.cli+' (attempt '+number+')');
+      log('['+state.id+'] '+stage.id+' / '+agent.id+' / '+agent.cli+' / selected model: '+(attempt.model||'CLI default')+' (attempt '+number+')');
       const controller=new AbortController();
       let timer,abort,pending;
       try {
@@ -342,7 +433,19 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
       const workflow=state.snapshot.workflow;
       const assignmentErrors=validateAssignments(workflow);if(assignmentErrors.length)fail('Saved assignments are invalid: '+assignmentErrors.join('; '));
       const errors=validateHandoff(workflow.handoff,workflow.agents);if(errors.length)fail('Saved configuration is invalid: '+errors.join('; '));
-      await adapter.preflight?.(workflow.handoff.stages.map(stage=>workflow.agents.find(agent=>agent.id===stage.agent).cli),{snapshot:state.snapshot,runId:state.id});
+      const requiredClis=workflow.handoff.stages.map(stage=>workflow.agents.find(agent=>agent.id===stage.agent).cli);
+      for(const agent of workflow.agents.filter(item=>item.enabled))if(!requiredClis.includes(agent.cli))requiredClis.push(agent.cli);
+      if(state.snapshot.modelAssignments)selectedModels(workflow,state.snapshot.modelAssignments);
+      const prepared=await adapter.preflight?.(requiredClis,{snapshot:state.snapshot,runId:state.id});
+      if(options.command==='run'){
+        state.snapshot.modelAssignments=selectedModels(workflow,prepared?.modelAssignments);
+        // Startup observations are historical; interactive CLI model changes are not tracked.
+        state.snapshot.modelObservations=Object.fromEntries(workflow.agents.filter(agent=>agent.enabled).map(agent=>[agent.id,validModel(prepared?.modelObservations?.[agent.id])?prepared.modelObservations[agent.id]:null]));
+        state.configHash=createHash('sha256').update(JSON.stringify(state.snapshot)).digest('hex');
+      }else if(state.snapshot.modelAssignments&&prepared?.modelAssignments){
+        const current=selectedModels(workflow,prepared.modelAssignments);
+        if(Object.keys(current).some(id=>current[id]!==state.snapshot.modelAssignments[id]))fail('Native model assignment differs from this saved run. Start the CLI with the saved model selection before resuming.');
+      }
       await mkdir(path.dirname(statePath(state.id)),{recursive:true});await save(state);
       eventContext={runId:state.id,workflowId:workflow.id};
       try{await emit({type:'run_started',message:options.command==='resume'?'Resuming the requested workflow.':'Starting the requested workflow.'});}
@@ -354,18 +457,34 @@ export function createRuntime({root,adapter,log=console.log,signal,now=stamp,onE
       eventContext={runId:state.id,workflowId:workflow.id};
       try{await emit({type:result.status==='completed'?'run_completed':result.status==='paused'?'run_paused':'run_failed',message:result.question||result.error||result.attempts.at(-1)?.result?.summary||result.status,status:result.status,evidence:result.attempts.at(-1)?.result?.evidence||[]});await eventQueue;if(reportFailure)throw reportFailure;state.reportingError=null;await save(state);}
       catch(error){state.reportingError=error.message;await save(state);log('Web synchronization is incomplete: '+error.message);}
+      let currentNotice;
       if(adapter.notice&&state.attempts.length&&!state.cleanupRequired&&!signal?.aborted){
         const primary=workflow.agents.find(agent=>agent.id===workflow.primaryAgent),last=state.attempts.at(-1);
-        const delivery={agentId:primary.id,fromAgent:last.agent,status:'sending',createdAt:now(),modelTurn:false};(state.notices||=[]).push(delivery);await save(state);
-        if(primary.cli!=='codex'){delivery.status='unsupported';delivery.error='This version cannot deliver a workflow notice into a visible Claude startup window.';await save(state);log(delivery.error);}
-        else {
+        const delivery={agentId:primary.id,fromAgent:last.agent,model:state.snapshot.modelAssignments?.[primary.id]??null,modelAtStart:state.snapshot.modelObservations?.[primary.id]??null,status:'sending',createdAt:now(),modelTurn:false};(state.notices||=[]).push(delivery);await save(state);
+        currentNotice=delivery;
+        {
           log('Delivering the recorded workflow result to primary '+primary.id+' using one additional bounded native model turn.');
-          try{const notice=await adapter.notice({agentId:primary.id,signal,notice:{runId:state.id,status:state.status,responsibleAgent:last.agent,summary:last.result?.summary||state.error,error:state.error||null,reportingError:state.reportingError||null,question:state.question||null,evidence:last.result?.evidence||[],nextAction:state.status==='paused'?'Wait for the user answer; do not resume automatically.':'Report the recorded result only; do not perform more work.'},onSession:async metadata=>{delivery.nativeThreadId=metadata.threadId;delivery.nativeTurnId=metadata.turnId;delivery.modelTurn=Boolean(metadata.turnId);await childLock(state,{nativeThreadId:metadata.threadId,nativeTurnId:metadata.turnId,nativeRunning:true});await save(state);}});Object.assign(delivery,notice,{finishedAt:now()});await childLock(state,{nativeRunning:false});}
+          try{const notice=await adapter.notice({cli:primary.cli,agentId:primary.id,signal,notice:{runId:state.id,status:state.status,responsibleAgent:last.agent,summary:last.result?.summary||state.error,error:state.error||null,reportingError:state.reportingError||null,question:state.question||null,evidence:last.result?.evidence||[],nextAction:state.status==='paused'?'Wait for the user answer; do not resume automatically.':state.status==='completed'&&adapter.closeCompleted&&!state.reportingError?'Report the recorded result only. Mention that the result is saved in .workflow/runs/'+state.id+'/state.json and the runner will attempt to close the owned idle A/B sessions after a five-second grace period. Do not perform more work.':'Report the recorded result only; do not perform more work.'},onSession:async metadata=>{delivery.nativeThreadId=metadata.threadId;delivery.nativeTurnId=metadata.turnId;delivery.modelTurn=Boolean(metadata.turnId);await childLock(state,{nativeThreadId:metadata.threadId,nativeTurnId:metadata.turnId,nativeRunning:true});await save(state);}});Object.assign(delivery,notice,{finishedAt:now()});await childLock(state,{nativeRunning:false});}
           catch(error){delivery.status='failed';delivery.error=error.message;delivery.nativeThreadId=error.threadId||delivery.nativeThreadId;delivery.nativeTurnId=error.turnId||delivery.nativeTurnId;delivery.modelTurn=Boolean(error.modelTurn||delivery.modelTurn);delivery.finishedAt=now();if(error.cleanupRequired)state.cleanupRequired=true;else await childLock(state,{nativeRunning:false});log('Primary CLI notice was not delivered: '+error.message);}
           await save(state);
-          try{await emit({type:'progress',agentId:primary.id,message:delivery.status==='delivered'?'The primary native CLI received the recorded workflow result.':'Primary CLI notice delivery failed: '+delivery.error});await eventQueue;if(reportFailure)throw reportFailure;}
+          try{await emit({type:'progress',agentId:primary.id,status:delivery.status==='delivered'?'notice_delivered':'notice_failed',message:delivery.status==='delivered'?'The primary native CLI received the recorded workflow result.':'Primary CLI notice delivery failed: '+delivery.error});await eventQueue;if(reportFailure)throw reportFailure;}
           catch(error){state.reportingError=state.reportingError||error.message;await save(state);log('Primary notice web synchronization is incomplete: '+error.message);}
         }
+      }
+      if(adapter.closeCompleted&&state.status==='completed'){
+        if(currentNotice?.status!=='delivered'||state.cleanupRequired||state.reportingError||signal?.aborted){
+          state.windowClosure={status:'kept_open',reason:signal?.aborted?'interrupted':state.reportingError?'web_sync_incomplete':state.cleanupRequired?'cleanup_unconfirmed':'notice_not_delivered',agents:[]};
+        }else{
+          log('Completion was reported and saved. Closing the owned idle A/B sessions after a five-second grace period.');
+          try{
+            const closure=await adapter.closeCompleted({state:clone(state),signal});
+            if(!closure||!['closed','kept_open','partial'].includes(closure.status)||!Array.isArray(closure.agents))throw new Error('Terminal closure returned an invalid receipt.');
+            state.windowClosure=closure;
+          }
+          catch(error){state.windowClosure={status:'kept_open',reason:'closure_unconfirmed',error:error.message,agents:[]};}
+        }
+        await save(state);
+        log('Terminal closure: '+state.windowClosure.status+(state.windowClosure.reason?' ('+state.windowClosure.reason+')':'')+'.');
       }
       log(JSON.stringify(summary(result),null,2));return result;
     } finally {
@@ -382,7 +501,7 @@ export async function runCommand({root,argv,onEvent}) {
     const childArgs=argv.filter(item=>item!=='--detach');parseArgs(childArgs);
     const directory=path.join(root,'.workflow','runtime','detached');await mkdir(directory,{recursive:true});
     const logPath=path.join(directory,Date.now()+'-'+randomUUID().slice(0,8)+'.log');const logFile=await open(logPath,'wx',0o600);
-    const env={...process.env};for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE'])delete env[key];
+    const env={...process.env};for(const key of ['CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CLAUDECODE','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN'])delete env[key];
     const child=spawn(process.execPath,[path.join(root,'workflow.mjs'),...childArgs],{cwd:root,detached:true,stdio:['ignore',logFile.fd,logFile.fd,'ipc'],windowsHide:true,env});await logFile.close();
     const started=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{if(child.connected)child.disconnect();child.unref();reject(new Error('Detached runner did not acknowledge within 30 seconds. Inspect '+logPath+' and project status before retrying.'));},30000);child.once('message',message=>{clearTimeout(timer);if(message?.type==='workflow_failed'){if(child.connected)child.disconnect();child.unref();reject(new Error('Detached runner could not start: '+message.error+'. See '+logPath));}else if(message?.type==='workflow_started')resolve(message);else{if(child.connected)child.disconnect();child.unref();reject(new Error('Unexpected detached runner acknowledgement. Inspect '+logPath));}});child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Detached runner exited before starting ('+code+'). See '+logPath));});});
     if(child.connected)child.disconnect();child.unref();console.log(JSON.stringify({...started,mode:'detached',pid:child.pid,logPath,message:'Task runner started. End this CLI turn so the assigned native agent can receive the next stage.'},null,2));return started;

@@ -43,7 +43,8 @@ async function fixture(t, config = configuration()) {
     const relative = path.relative(path.resolve(os.tmpdir()), path.resolve(root));
     assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative));
     assert.ok(path.basename(root).startsWith('workflow-acceptance-'));
-    await rm(root, {recursive: true, force: true});
+    // Windows may briefly retain a deleted child entry during recursive cleanup.
+    await rm(root, {recursive: true, force: true, maxRetries: 10, retryDelay: 25});
   });
   for (const file of buildPackageFiles(config)) {
     const target = path.join(root, file.path);

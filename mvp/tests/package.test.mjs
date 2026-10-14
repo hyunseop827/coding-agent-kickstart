@@ -6,6 +6,18 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createDefaults,normalizeConfig,validateConfig,buildPackageFiles,createZip} from '../public/package.mjs';
 import {createDisabledHandoff,createHandoffPreset} from '../public/handoff-model.mjs';
+import {configurationForDownload} from '../public/export-config.mjs';
+
+test('default static download strips an old reporting connection without changing user settings or documents',()=>{
+  const config=createDefaults();config.project.context='사용자가 직접 선택한 문서';
+  config.reporting={enabled:true,projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d',siteUrl:'https://records.example',transport:'https',apiUrl:'https://records.example/api'};
+  const original=structuredClone(config),local=configurationForDownload(config);
+  assert.equal(local.reporting,undefined);assert.equal(local.project.context,config.project.context);
+  assert.deepEqual(local.workflows,config.workflows);assert.deepEqual(config,original);
+  const files=buildPackageFiles(local);assert.equal(JSON.parse(files.find(f=>f.path==='.workflow/project.json').content).reporting,undefined);
+  assert.match(files.find(f=>f.path==='README-workflow.md').content,/웹 로그인·기록 서버·연결 키 없이/);
+  assert.deepEqual(configurationForDownload(config,{includeWebRecords:true}).reporting,config.reporting);
+});
 
 test('defaults are valid and independent role/CLI assignments survive normalization',()=>{
   const config=createDefaults();
@@ -17,12 +29,111 @@ test('defaults are valid and independent role/CLI assignments survive normalizat
   assert.deepEqual(validateConfig(config),[]);
   assert.deepEqual(normalizeConfig(config),config);
 });
+
+test('optional agent models trim and survive backup restoration and ZIP documents without changing unspecified settings',()=>{
+  const config=createDefaults(),original=structuredClone(config);
+  assert.equal(JSON.stringify(normalizeConfig(config)),JSON.stringify(original),'legacy no-model configuration retains canonical field order and content');
+  for(const empty of ['', '  \n\t  ',undefined]){
+    const blank=structuredClone(config);blank.workflows[0].agents[0].model=empty;
+    assert.equal(JSON.stringify(normalizeConfig(blank)),JSON.stringify(original));
+    assert.equal(Object.hasOwn(normalizeConfig(blank).workflows[0].agents[0],'model'),false);
+  }
+  config.workflows[0].agents[0].model='  provider/model-name.v2:variant[1m]  ';
+  config.workflows[0].agents[1].model='gpt-example_1';
+  const normalized=normalizeConfig(config),restored=normalizeConfig(JSON.parse(JSON.stringify(normalized)));
+  assert.equal(restored.workflows[0].agents[0].model,'provider/model-name.v2:variant[1m]');
+  assert.equal(restored.workflows[0].agents[1].model,'gpt-example_1');
+  assert.deepEqual(restored,normalized);assert.deepEqual(validateConfig(restored),[]);
+  assert.equal(Object.hasOwn(restored.workflows[1].agents[0],'model'),false);
+  const files=buildPackageFiles(restored),saved=JSON.parse(files.find(file=>file.path==='.workflow/project.json').content);
+  assert.deepEqual(saved,restored);
+  assert.match(files.find(file=>file.path.endsWith('build-review/A.md')).content,/웹에 저장한 기본 모델: provider\/model-name.v2:variant\[1m\]/);
+  assert.match(files.find(file=>file.path.endsWith('build-review/B.md')).content,/웹에 저장한 기본 모델: gpt-example_1/);
+  assert.match(files.find(file=>file.path.endsWith('design-build/A.md')).content,/미지정 — CLI 기본 모델 유지/);
+  assert.match(files.find(file=>file.path.endsWith('build-review/WORKFLOW.md')).content,/기본 모델: provider\/model-name/);
+  assert.match(files.find(file=>file.path==='README-workflow.md').content,/시작할 때 선택한 모델 → 웹에 저장한 기본 모델 → 공식 CLI 기본 모델/);
+  assert.match(files.find(file=>file.path==='README-workflow.md').content,/--model-a ID/);
+  assert.match(files.find(file=>file.path==='README-workflow.md').content,/--no-model-prompt/);
+});
+
+test('model validation bounds identifiers and rejects nonstrings or executable-looking values',()=>{
+  for(const value of ['m'.repeat(161),'-model','[model]','model name','model\nnext','m;echo','m$(x)','m`x`','m\\path','모델',null,1,false,{},[]]){
+    const config=createDefaults();config.workflows[0].agents[0].model=value;
+    assert.ok(validateConfig(config).some(error=>error.includes('모델')),JSON.stringify(value));
+    assert.throws(()=>buildPackageFiles(config),/모델/);
+  }
+  for(const value of ['m'.repeat(160),'0model','provider/model.v2:alias_1[extended]']){
+    const config=createDefaults();config.workflows[0].agents[0].model=value;assert.deepEqual(validateConfig(config),[]);
+  }
+});
 test('B can be the only enabled agent and the primary agent',()=>{
   const config=createDefaults();const w=config.workflows[0];w.agents[0].enabled=false;w.primaryAgent='B';w.handoff=createHandoffPreset('solo');
   assert.deepEqual(validateConfig(config),[]);
   const files=buildPackageFiles(config);
   assert.match(files.find(f=>f.path.endsWith('build-review/START-B.md')).content,/당신은 기본 대화 담당/);
   assert.match(files.find(f=>f.path.endsWith('build-review/START-A.md')).content,/기본 대화 담당이 아닙니다/);
+});
+
+test('context onboarding belongs to the configured primary across A/B and every CLI pairing',()=>{
+  for(const primary of ['A','B'])for(const pair of [['codex','codex'],['codex','claude'],['claude','codex'],['claude','claude']]){
+    const config=createDefaults(),workflow=config.workflows[0];workflow.primaryAgent=primary;
+    workflow.agents.forEach((agent,index)=>agent.cli=pair[index]);const original=structuredClone(config);
+    const files=buildPackageFiles(config),start=agent=>files.find(file=>file.path.endsWith('build-review/START-'+agent+'.md')).content;
+    const primaryDocument=start(primary),otherDocument=start(primary==='A'?'B':'A');
+    assert.match(primaryDocument,/프로젝트 설명 확인은 기본 대화 담당인 당신이 맡습니다/);
+    assert.match(primaryDocument,/목적\(무엇을 왜 만드는지\).*이번 작업 범위.*현재 상태/);
+    assert.match(primaryDocument,/알 수 있는 내용은 재질문하지 말고/);
+    assert.match(primaryDocument,/처음 준비하는 턴에는 질문과 안내만 합니다/);
+    assert.match(primaryDocument,/아직 답하지 않은 내용을 추정하여 문서를 저장하거나 제품 구현·테스트·run\/resume을 시작하지/);
+    assert.match(primaryDocument,/사용자가 직접 명시하거나 요약에 동의해 확정한 내용은 .workflow\/PROJECT_CONTEXT.md 한 파일/);
+    assert.match(primaryDocument,/project.json의 project.context, defaultWorkflowId, 에이전트 배정이나 실행 설정을 수정하지/);
+    assert.match(primaryDocument,/저장 후 파일을 다시 읽어 확정 내용이 기록됐는지 확인/);
+    assert.match(primaryDocument,/구체적인 작업 요청이 이미 있으면.*선택된 작업 방식을/);
+    assert.match(otherDocument,new RegExp('기본 대화 담당 '+primary+'입니다'));
+    assert.match(otherDocument,/같은 질문을 중복하거나 .workflow\/PROJECT_CONTEXT.md를 수정하지 말고 기다리세요/);
+    assert.match(otherDocument,/해당 실행에 전달된 문서 스냅샷/);
+    assert.match(otherDocument,/resume에서는 이후 수정된 문서를 기존 실행의 문맥으로 바꾸지/);
+    assert.doesNotMatch(otherDocument,/프로젝트 설명 확인은 기본 대화 담당인 당신이 맡습니다/);
+    for(const document of [primaryDocument,otherDocument])assert.match(document,/기록이 없다는 이유만으로 신규 프로젝트로 단정하지/);
+    assert.deepEqual(config,original);assert.deepEqual(JSON.parse(files.find(file=>file.path==='.workflow/project.json').content),original);
+  }
+});
+
+test('blank and whitespace context show onboarding guidance while existing context stays intact',()=>{
+  for(const context of ['', '   ', '\n\t\r\n']){
+    const config=createDefaults();config.project.context=context;const files=buildPackageFiles(config);
+    assert.match(files.find(file=>file.path==='.workflow/PROJECT_CONTEXT.md').content,/아직 작성되지 않았습니다.*목적·범위·현재 상태 중 빠진 필수 내용만/);
+    assert.equal(JSON.parse(files.find(file=>file.path==='.workflow/project.json').content).project.context,context);
+  }
+  const config=createDefaults(),context='현재 서비스의 검색 오류를 수정합니다.\n범위: 정렬 보존. 새 화면은 만들지 않습니다.\n기존 테스트는 12개입니다.';config.project.context=context;
+  const files=buildPackageFiles(config);
+  assert.equal(files.find(file=>file.path==='.workflow/PROJECT_CONTEXT.md').content,'# 프로젝트 컨텍스트\n\n프로젝트: '+config.project.name+'\n\n'+context+'\n');
+  const start=files.find(file=>file.path.endsWith('build-review/START-A.md')).content;
+  assert.match(start,/충분한 설명이 있으면 프로젝트 소개 질문을 반복하지/);
+  assert.match(start,/project.json.project.context가 비어 있어도 이 문서가 이미 보충됐다면 빈 프로젝트로 다시 취급하지/);
+  assert.match(start,/정해진 양식을 채우도록 강요하거나 확인하지 않은 상태를 만들어내지/);
+  const workflow=files.find(file=>file.path.endsWith('build-review/WORKFLOW.md')).content;
+  assert.match(workflow,/project.json.project.context는 ZIP 생성 당시의 초기 설명/);
+  assert.match(workflow,/그 문서를 현재 문맥으로 사용/);
+  assert.match(workflow,/resume은 해당 실행에 저장된 문맥을 유지/);
+});
+
+test('solo primary context onboarding remains available when automatic handoff is disabled',()=>{
+  const config=createDefaults(),workflow=config.workflows[0];workflow.primaryAgent='B';workflow.agents[0].enabled=false;workflow.handoff=createDisabledHandoff();
+  const files=buildPackageFiles(config),start=files.find(file=>file.path.endsWith('build-review/START-B.md')).content;
+  assert.match(start,/프로젝트 설명 확인은 기본 대화 담당인 당신이 맡습니다/);
+  assert.match(start,/자동 인계가 꺼진 방식에서도 같은 문맥 확인·저장 규칙/);
+  assert.match(start,/자동 인계가 꺼져 있습니다/);assert.doesNotMatch(start,/run --request-file/);
+  assert.match(start,/이 첫 요청은 초기 읽기와 안내만 허용/);
+  assert.match(start,/저장이 거부되면 완료했다고 하지 말고/);
+  const other=files.find(file=>file.path.endsWith('build-review/START-A.md')).content;
+  assert.match(other,/사용자에게 새 작업을 받을 때마다 실제 .workflow\/PROJECT_CONTEXT.md를 다시 읽어/);
+  assert.match(other,/문맥 변경을 즉시 전달하는 실행 스냅샷이 없습니다/);
+  assert.doesNotMatch(other,/해당 실행에 전달된 문서 스냅샷/);
+  const readme=files.find(file=>file.path==='README-workflow.md').content;
+  assert.match(readme,/처음 준비하는 턴에는 질문만 하고 기다립니다/);
+  assert.match(readme,/새 run은 그 시점의 .workflow\/PROJECT_CONTEXT.md를 단계별 문서 스냅샷에/);
+  assert.match(readme,/이미 시작한 run의 resume은 당시 문서를 유지/);
 });
 
 test('managed reporting identity survives ZIP generation and rejects malformed connector IDs',()=>{
@@ -110,7 +221,7 @@ test('ZIP includes runtime, immutable shared model, local record exclusions, and
   assert.match(startup,/node workflow\.mjs status <RUNID>/);
   assert.match(startup,/run\/resume을 재귀 호출하지 않습니다/);
   assert.match(startup,/실패한 실행의 재시도는 사용자가 재시도를 명시적으로 요청한 뒤/);
-  assert.match(files.find(file=>file.path==='README-workflow.md').content,/요청별 별도 작업 세션/);
+  assert.match(files.find(file=>file.path==='README-workflow.md').content,/Claude와 Codex 모두 시작할 때 연 담당별 공식 CLI 대화/);
 });
 test('user instructions including shell-like text stay inert, intact, and separately assigned',()=>{
   const config=createDefaults();const w=config.workflows[0];
