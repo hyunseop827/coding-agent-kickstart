@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile, mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 import {createDefaults, normalizeConfig, validateConfig, buildPackageFiles} from '../web/package.mjs';
 import {createDisabledHandoff} from '../web/handoff-model.mjs';
 // Namespace imports: a missing stage switch or export fails its own assertions only.
@@ -261,6 +264,28 @@ test('a saved configuration with automatic handoff on downloads a handoff-off ZI
   assert.equal(backup.workflows[0].handoff.enabled, true);
   assert.equal(backup.workflows[0].handoff.maxTransitions, 7);
   assert.equal(backup.workflows[0].handoff.stages[1].instructions, '사용자가 작성한 리뷰 단계 지침');
+  assert.deepEqual(page.requests, []);
+});
+
+test('a stage-1 ZIP from a saved configuration with automatic handoff on starts each CLI by the simple path', async t => {
+  const page = await openPage(t, {stored:{[KEY]:JSON.stringify(customised({handoff:true}))}});
+  const files = await downloadedZip(page);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'workflow-mvp1-start-'));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  for (const [name, content] of files) { const target = path.join(root, name); await mkdir(path.dirname(target), {recursive:true}); await writeFile(target, content); }
+  for (const workflowId of ['design-build', 'build-review']) {
+    const result = spawnSync(process.execPath, [path.join(root, 'workflow.mjs'), 'start', '--dry-run', '--workflow', workflowId], {cwd:os.tmpdir(), encoding:'utf8', timeout:25000});
+    assert.equal(result.status, 0, result.stderr);
+    const plan = JSON.parse(result.stdout);
+    assert.equal(plan.startMode, 'simple', workflowId);
+    assert.equal(Object.hasOwn(plan, 'bindingChecks'), false);
+    assert.equal(plan.plans.length, 2);
+    for (const item of plan.plans) {
+      assert.deepEqual(item.args, [...(item.model ? ['--model', item.model] : []), item.prompt]);
+      for (const token of ['--session-id', '--settings', '--remote', 'resume']) assert.ok(!item.args.includes(token), token);
+      assert.doesNotMatch(item.prompt, /run --request-file|--detach/);
+    }
+  }
   assert.deepEqual(page.requests, []);
 });
 

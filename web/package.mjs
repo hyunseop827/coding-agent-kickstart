@@ -1,5 +1,6 @@
 import {getLauncherSource} from './launcher-template.mjs';
 import {getDoctorSource} from './doctor-template.mjs';
+import {getSimpleStartSource} from './simple-start-template.mjs';
 import {getHandoffRuntimeSource} from './handoff-runtime.mjs';
 import {getNativeCodexSource} from './native-codex-template.mjs';
 import {getNativeClaudeSource} from './native-claude-template.mjs';
@@ -219,6 +220,8 @@ function packageFileDefinitions(config) {
     {path:'README-workflow.md',content:packageReadme(config)},
     {path:'workflow.mjs',content:getLauncherSource()},
     {path:'.workflow/lib/doctor.mjs',content:getDoctorSource({normalizeConfig,validateConfig})},
+    // Always included: any workflow with automatic handoff off starts through it.
+    {path:'.workflow/lib/simple-start.mjs',content:getSimpleStartSource()},
     {path:'.workflow/lib/model.mjs',content:getHandoffModelSource()},
     {path:'.workflow/lib/handoff.mjs',content:getHandoffRuntimeSource()},
     {path:'.workflow/lib/native-codex.mjs',content:getNativeCodexSource()},
