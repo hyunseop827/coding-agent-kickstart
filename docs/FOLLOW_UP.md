@@ -17,14 +17,14 @@
 - **분기:** 작업 방식의 자동 인계(`handoff.enabled`)가 꺼져 있으면 단순 경로, 켜져 있으면 기존 native 경로를 그대로 씁니다(native 코드와 그 시험은 바꾸지 않음). 1단계 ZIP은 `configurationForDownload`가 자동 인계를 항상 끄므로 1단계 사용자는 언제나 단순 경로입니다. 2단계 모듈(native·handoff·terminal-lifecycle·reporter)은 ZIP에 계속 들어 있지만 단순 경로에서는 쓰지 않습니다.
 - **단순 경로:** ZIP의 `.workflow/lib/simple-start.mjs`(원본 `web/simple-start-template.mjs`)가 담당마다 새 창을 엽니다. Windows는 `wt.exe -w new new-tab --title "Workflow A"` → PowerShell → Node 실행 도우미, macOS는 `.workflow/runtime/start/<실행 ID>/<A|B>.command`(0700) → Terminal `do script`입니다. 도우미가 공식 CLI를 셸 없이 `claude|codex [--model ID] <첫 프롬프트>`로 대화형 실행하고 종료 코드를 그대로 돌려줍니다. 첫 프롬프트는 이전과 같이 `node workflow.mjs context --agent X --workflow ID` 실행을 지시합니다.
 - **쓰지 않는 것:** Claude 허용 버전(2.1.296·2.1.299) 확인, hook·`--session-id`·`--settings`, Codex app-server·`--remote … resume`, 자동 종료용 터미널 host, `.workflow/start.lock`, 세션 기록. 그래서 start를 다시 실행하면 창이 더 열리고 기존 창은 확인하거나 닫지 않습니다(README·실행 안내에 명시).
-- **안전:** 창으로 넘기는 값은 base64 JSON 인자 하나이며 wt·PowerShell·AppleScript·셸 원문에 프로젝트 경로나 프롬프트를 넣지 않습니다. 모든 창의 데이터를 먼저 검증한 뒤 엽니다. 도우미는 `CLAUDECODE`·`CODEX_*` 등 부모 CLI 세션 변수를 지우고, Ctrl+C(SIGINT·SIGBREAK)는 무시해 CLI가 처리하게 합니다. CLI를 못 찾으면 창을 열기 전에 native 허용 버전 문구 없이 `doctor` 안내로 멈춥니다. Linux는 이전처럼 거부합니다(`--dry-run`은 동작).
+- **안전:** 창 데이터(담당·CLI·프로젝트 경로·실행 파일·인자·첫 프롬프트)는 base64 JSON 인자 하나로 넘기고, 모든 창의 데이터를 먼저 검증한 뒤 엽니다. 첫 프롬프트는 어느 OS에서도 셸·스크립트 원문이 되지 않습니다. Windows: wt.exe 인자와 PowerShell 스크립트에는 고정 문구와 base64만 들어갑니다. Node 실행 파일 경로도 base64로 넘깁니다(검토 B1 반영. 처음 구현은 Node 경로를 작은따옴표로 인용했는데, PowerShell은 ‘ ’ ‚ ‛도 작은따옴표로 읽어 `O’Brien` 같은 경로가 깨지고 조작된 경로로 명령이 주입될 수 있었습니다). macOS: `.command` 파일에는 프로젝트·Node 경로가 POSIX 셸 작은따옴표 인용으로(`cd -- '…'`, `exec '…'`) 들어가고 창 데이터는 base64입니다. AppleScript에는 인용·이스케이프한 `.command` 경로만 들어갑니다. 도우미는 `CLAUDECODE`·`CODEX_*` 등 부모 CLI 세션 변수를 지우고, Ctrl+C(SIGINT·SIGBREAK)는 무시해 CLI가 처리하게 합니다. CLI를 못 찾으면 창을 열기 전에 native 허용 버전 문구 없이 `doctor` 안내로 멈춥니다. Linux는 이전처럼 거부합니다(`--dry-run`은 동작).
 - **dry-run:** `startMode`(`simple`/`native`)를 표시합니다. simple은 창 방식과 담당별 최종 CLI 인자(`args`)·첫 프롬프트(모델 문장 포함)를 보여 주고 CLI 경로를 찾거나 파일을 쓰지 않습니다. native 출력은 main과 같고 `startMode`만 더했습니다.
-- **doctor:** 단순 모드에서 CLI 버전은 참고 정보(INFO, 못 읽으면 WARNING)이고 인증은 항상 확인합니다(로그인 없음 FAIL, 확인 불가 WARNING, 로그인 PASS). 저장 세션 검사·Codex 실기 범위 안내는 생략하고, 저장된 editMode `project`는 자동 인계 전용이라 INFO입니다. native 모드 검사는 그대로입니다.
+- **doctor:** 단순 모드에서 CLI 버전은 참고 정보(INFO, 못 읽으면 WARNING)이고 인증은 항상 확인합니다(로그인 없음 FAIL, 확인 불가 WARNING, 로그인 PASS). CLI는 start와 같은 방법으로 찾습니다. 저장 세션 검사·Codex 실기 범위 안내는 생략하고, 저장된 editMode `project`는 자동 인계 전용이라 INFO입니다. WARNING이 남으면 종료 코드는 0이지만 요약이 “passed with N warning(s) / 준비 확인 통과, 경고 N개”로 바뀌고, 범례와 ZIP 안내는 “0 = 실패 항목 없음(경고 가능), 1 = 실패 항목 있음”입니다(검토 R2 반영). native 모드 검사는 그대로입니다.
 - **화면:** 담당별 “파일 수정 권한”은 자동 작업 전용이라 `AUTO_HANDOFF_AVAILABLE`이 꺼져 있으면 숨깁니다(접힘 제목 “모델 설정”). 저장 구성·ZIP·구성 백업의 값은 그대로입니다. 사용법 대화상자의 start 설명을 새 창 흐름으로 고쳤습니다.
-- **ZIP 문서:** 모든 작업 방식의 자동 인계가 꺼진 ZIP은 README-workflow.md를 단순 시작 기준으로 따로 만듭니다(허용 버전·native 연결·자동 종료·run 절차 없음). 자동 인계가 꺼진 START 문서에는 “다른 담당의 작업이 필요하면 다른 CLI를 직접 실행하지 말고, 사용자에게 그 담당의 창에 요청하도록 알린다”를 넣었습니다. `workflow.mjs --help`의 `--detach` 안내는 자동 인계를 켠 경우로 한정했습니다.
+- **ZIP 문서:** 모든 작업 방식의 자동 인계가 꺼진 ZIP은 README-workflow.md를 단순 시작 기준으로 따로 만듭니다(허용 버전·native 연결·자동 종료·run 절차 없음). 자동 인계가 꺼진 WORKFLOW.md에는 `$finish`/`$pause`와 숨긴 편집기를 가리키는 “웹에서 둘을 함께 확인” 문장이 없습니다(검토 R4 반영). 자동 인계가 꺼진 START 문서에는 “다른 담당의 작업이 필요하면 다른 CLI를 직접 실행하지 말고, 사용자에게 그 담당의 창에 요청하도록 알린다”를 넣었습니다. `workflow.mjs --help`의 `--detach` 안내는 자동 인계를 켠 경우로 한정했습니다.
 - **남은 위험(판단, 실기 전):**
   1. Ctrl+C: 도우미는 무시하지만 Windows PowerShell 5.1이 실행 중인 네이티브 명령을 계속 기다리는지는 실제 창에서 확인해야 합니다(아래 7번). 대화형 CLI는 보통 Ctrl+C를 키 입력으로 받으므로 영향이 작을 것으로 봅니다.
-  2. CLI 찾기: Codex 데스크톱 앱 전용 CLI는 PATH에 없을 수 있습니다. npm으로 설치한 Claude(PATH에 `claude.cmd`만 있고 `cli.js`를 찾지 못하는 배치)는 경로 찾기에 실패할 수 있습니다. 지금 경로 찾기의 실기 근거는 공식 설치 경로뿐입니다.
+  2. CLI 찾기: 단순 시작은 PATH의 `claude(.exe)` → Windows npm 설치(`claude.cmd` 옆 `node_modules/@anthropic-ai/claude-code/bin/claude.exe`, 그다음 이전 패키지의 `cli.js`) → 공식 설치 도구(`~/.local/bin`) 순으로 찾고(검토 R1 반영, native 모듈은 그대로), Codex는 기존 방식(`codex.cmd` → 패키지 실행 파일 또는 `bin/codex.js`)을 씁니다. `.cmd`만 있고 실제 실행 파일을 못 찾으면 그 사실을 그대로 안내합니다. 이 배치들은 Linux에서 모사한 시험이며, 실기 근거는 이전 native 경로의 공식 설치 경로뿐입니다. Codex 데스크톱 앱 전용 CLI는 PATH에 없을 수 있습니다.
   3. CLI 안에서 쓰는 셸의 PATH에 node가 없으면 첫 지시의 `context`가 실패합니다(이전 경로와 같은 조건).
   4. macOS 실기 미검증, 첫 실행 때 Terminal 자동화 권한 창이 뜰 수 있습니다. CI는 wt·osascript를 실제로 실행하지 못합니다. Claude 모델 메뉴의 고정 목록(sonnet·opus·haiku)이 설치된 CLI의 별칭과 다를 수 있습니다(직접 입력 가능).
   5. 2단계에서 자동 인계를 켠 방식과 끈 방식을 한 ZIP에서 섞어 쓰면 단순 경로는 열린 native 창을 검사하지 않습니다. 2단계 설계에서 정합니다.
@@ -37,7 +37,7 @@ Windows 체크리스트(사용자 수행):
 
 1. `node -v`(20 이상), `where.exe wt claude codex`, `claude --version`, `codex --version`을 기록한다.
 2. A=Claude, B=Codex, 기본 담당 A, 프로젝트 컨텍스트를 비운 구성의 ZIP을 공백·한글이 든 경로(예: `C:\Users\<사용자>\작업 폴더\test-proj`)에 푼다.
-3. `node workflow.mjs doctor`: `claude.version`·`codex.version`이 INFO(버전 표시), 인증 PASS, terminal PASS, 종료 코드 0.
+3. `node workflow.mjs doctor`: `claude.version`·`codex.version`이 INFO(버전 표시), 인증 PASS, terminal PASS, 종료 코드 0. 요약 줄에 “경고”가 있으면 WARNING 항목을 기록한다. npm으로 설치한 CLI라면 `claude.command`가 PASS인지도 본다.
 4. `node workflow.mjs start --dry-run`: `"startMode": "simple"`, 각 `args`에 `--session-id`·`--settings`·`--remote`가 없다.
 5. `node workflow.mjs start` → 모델 메뉴에서 Enter 두 번 → “Workflow A”·“Workflow B” 새 창 → 각 CLI의 신뢰 확인 뒤 첫 프롬프트가 들어가고, `node workflow.mjs context …` 실행 승인을 묻는다. 승인하면 A는 문서를 요약하고 빠진 프로젝트 설명을 묻고, B는 요약 후 대기한다.
 6. `git status`에 ZIP 외 변화가 없고, `.workflow\runtime`·`.workflow\start.lock`이 없으며, 작업 관리자에 `codex app-server`가 없다.
