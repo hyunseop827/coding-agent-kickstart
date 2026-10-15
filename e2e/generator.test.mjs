@@ -163,9 +163,9 @@ for (const [label, options] of Object.entries(viewports)) {
     test('opening #records directly keeps the generator and removes the hash', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page, '#records');
-        assert.equal(await page.evaluate(() => location.hash), '');
+        assert.equal(await page.evaluate(() => location.hash), '', 'the #records hash is removed');
         assert.equal(page.url(), server.origin + '/');
-        assert.ok(await page.locator('#builder-workspace').isVisible());
+        assert.ok(await page.locator('#builder-workspace').isVisible(), 'the generator stays');
         await assertStageTwoHidden(page);
         await page.reload();
         await waitForRender(page);
@@ -219,6 +219,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await assertNoHorizontalOverflow(page, 'filled form');
 
         const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
+        assert.ok(stored, 'the page saved the configuration in this browser');
         const {name, files} = await downloadZip(page, tempDir);
         assert.equal(name, `${input.project}-workflow.zip`);
         const project = assertStageOneZip(files, stored);
