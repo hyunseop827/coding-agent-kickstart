@@ -20,7 +20,7 @@ $env:CLOUDFLARE_ACCOUNT_ID = $pagesBuild.accountId
 node node_modules/wrangler/bin/wrangler.js pages deploy --cwd $pagesBuild.staging --project-name workflow-studio-personal --branch main --commit-dirty=true
 ```
 
-실제 배포 확인: 공개 자산 25개 전체 바이트 일치, 기존 암호 로그인, 두 주소의 동일 기록 조회, 비로그인 프로젝트 조회 401, 실제 브라우저 ZIP 21개 파일 전체 내용 일치. [검증 근거](artifacts/ui-deployment-20261014/pages-proof.json).
+실제 배포 확인: 공개 자산 25개 전체 바이트 일치, 기존 암호 로그인, 두 주소의 동일 기록 조회, 비로그인 프로젝트 조회 401, 실제 브라우저 ZIP 21개 파일 전체 내용 일치. [검증 근거](../artifacts/ui-deployment-20261014/pages-proof.json).
 
 ## 기존 Worker 배포 이력
 
@@ -40,7 +40,7 @@ node node_modules/wrangler/bin/wrangler.js pages deploy --cwd $pagesBuild.stagin
 node scripts/export-static.mjs
 ```
 
-생성된 `dist-static/`을 GitHub Pages, Cloudflare 정적 호스팅, 일반 정적 서버에 배포합니다. 상대 경로를 사용하므로 GitHub Pages의 저장소 하위 경로도 지원합니다. `.nojekyll`도 함께 올립니다. `npm run build:static`은 같은 명령이며 빌드에 추가 의존성 설치는 필요 없습니다.
+생성된 `dist/`를 GitHub Pages, Cloudflare 정적 호스팅, 일반 정적 서버에 배포합니다. 상대 경로를 사용하므로 GitHub Pages의 저장소 하위 경로도 지원합니다. `.nojekyll`도 함께 올립니다. `npm run build`는 같은 명령이며 빌드에 추가 의존성 설치는 필요 없습니다.
 
 웹 기록은 기본 해제되어 있고 기본 생성기 화면은 API 호출·웹 프로젝트 생성·인증을 시도하지 않습니다. 명시적으로 ‘작업현황’을 누르거나 `/#records`에 접속하면 다운로드 선택과 독립적으로 기록 서버에 연결합니다. 이전 설정에 기록 연결이 남아 있어도 선택하지 않은 ZIP과 구성 백업에는 이를 담지 않습니다.
 
@@ -56,7 +56,7 @@ CLI 탐색에는 표준 PATH와 명시적으로 선택한 실행 경로를 사�
 
 **아래 내용은 웹 기록을 별도로 선택했을 때만 필요합니다.** 기본 생성기를 배포하기 위해 이 서버를 준비할 필요는 없습니다.
 
-Workflow Studio의 화면·ZIP 생성·작업 기록은 Sites에 고정하지 않습니다. 같은 `public/` 화면과 `lib/workflow-store.mjs`의 기록 모델을 세 실행 환경에서 사용합니다.
+Workflow Studio의 화면·ZIP 생성·작업 기록은 Sites에 고정하지 않습니다. 같은 `web/` 화면과 `server/workflow-store.mjs`의 기록 모델을 세 실행 환경에서 사용합니다.
 
 | 배포 환경 | 웹 인증 | 기록 저장 | CLI 기록 전송 |
 | --- | --- | --- | --- |
@@ -68,11 +68,11 @@ Workflow Studio의 화면·ZIP 생성·작업 기록은 Sites에 고정하지 �
 
 ## Node.js 서버
 
-Node.js 22.13 이상이 필요합니다. 이 배포 경로는 Node 내장 HTTP·SQLite를 사용하며 프레임워크 빌드나 Sites 계정이 필요 없습니다. 저장소를 clone하거나 소스 ZIP을 받아 `mvp/`에서 실행합니다.
+Node.js 22.13 이상이 필요합니다. 이 배포 경로는 Node 내장 HTTP·SQLite를 사용하며 프레임워크 빌드나 Sites 계정이 필요 없습니다. 저장소를 clone하거나 소스 ZIP을 받아 저장소 최상위에서 실행합니다.
 
 ```powershell
 $env:WORKFLOW_ADMIN_SECRET = '<32자 이상의 충분히 무작위인 서버 관리자 암호>'
-node scripts/serve-portable.mjs
+node server/serve-portable.mjs
 ```
 
 기본 주소는 `http://127.0.0.1:4173`, DB는 `.portable/workflow.sqlite`입니다. 암호는 운영 환경의 비밀 설정으로 관리하고 Git에 저장하지 않습니다. 환경변수:
@@ -92,25 +92,24 @@ node scripts/serve-portable.mjs
 공식 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)와 [D1 binding](https://developers.cloudflare.com/workers/wrangler/configuration/#d1-databases)을 사용합니다. `.openai/` 설정이나 Sites connector가 없어도 동작합니다.
 
 ```sh
-npm ci
 npx wrangler d1 create workflow-studio-portable
 ```
 
-반환된 실제 DB ID를 `wrangler.portable.jsonc`의 `REPLACE_WITH_YOUR_D1_DATABASE_ID`에 넣습니다. 원하는 Worker 이름도 이 파일에서 설정합니다. 이후:
+반환된 실제 DB ID를 `server/wrangler.portable.jsonc`의 `REPLACE_WITH_YOUR_D1_DATABASE_ID`에 넣습니다. 원하는 Worker 이름도 이 파일에서 설정합니다. 이후:
 
 ```sh
-npx wrangler d1 migrations apply DB --remote --config wrangler.portable.jsonc
-npx wrangler secret put WORKFLOW_ADMIN_SECRET --config wrangler.portable.jsonc
-npx wrangler deploy --config wrangler.portable.jsonc
+npx wrangler d1 migrations apply DB --remote --config server/wrangler.portable.jsonc
+npx wrangler secret put WORKFLOW_ADMIN_SECRET --config server/wrangler.portable.jsonc
+npx wrangler deploy --config server/wrangler.portable.jsonc
 ```
 
-`public/`의 화면과 Worker API를 함께 배포합니다. 상단의 개인 배포에서는 사용자가 Cloudflare 인증을 마친 뒤 실제 원격 D1에 두 마이그레이션을 적용하고 서버 암호·Worker 배포를 완료했습니다. 새로운 환경의 패키지 검증은 다음 명령으로 가능하며 이 명령 자체는 업로드하지 않습니다.
+`web/`의 화면과 Worker API를 함께 배포합니다. 상단의 개인 배포에서는 사용자가 Cloudflare 인증을 마친 뒤 실제 원격 D1에 두 마이그레이션을 적용하고 서버 암호·Worker 배포를 완료했습니다. 새로운 환경의 패키지 검증은 다음 명령으로 가능하며 이 명령 자체는 업로드하지 않습니다.
 
 ```sh
-npm run build:portable
+npx wrangler deploy --dry-run --config server/wrangler.portable.jsonc --outdir artifacts/portable-worker-dryrun
 ```
 
-로컬 Worker 시험은 `.dev.vars`에 개발 전용 `WORKFLOW_ADMIN_SECRET`을 설정한 뒤 local D1 migration과 `wrangler dev --local --config wrangler.portable.jsonc`를 사용합니다. `.dev.vars*`는 Git에서 제외합니다. 로컬 fixture로 로그인→키 발급→생성 CLI HTTPS 전송→D1 저장/조회→키 폐기를 검증했습니다.
+로컬 Worker 시험은 `server/.dev.vars`에 개발 전용 `WORKFLOW_ADMIN_SECRET`을 설정한 뒤 local D1 migration과 `wrangler dev --local --config server/wrangler.portable.jsonc`를 사용합니다. `.dev.vars*`는 Git에서 제외합니다. 로컬 fixture로 로그인→키 발급→생성 CLI HTTPS 전송→D1 저장/조회→키 폐기를 검증했습니다.
 
 ## 개인용 웹 대시보드: 구현과 배포 경계
 
