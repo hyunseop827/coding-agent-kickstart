@@ -31,9 +31,10 @@ jobs:
       - name: Check static export
         run: npm run build
 
-  # Browser E2E of the built generator (headless Chromium, 1440px and 390px).
-  # Playwright lives only in e2e/ (exact version in e2e/package-lock.json), so the root
-  # package and the Cloudflare build stay dependency-free. Not part of the Cloudflare build.
+  # Browser E2E of the built generator (headless Chromium, 1440px and 390px), served with the
+  # site's security headers (dist/_headers) and checked with axe-core. Playwright and axe-core
+  # live only in e2e/ (exact versions in e2e/package-lock.json), so the root package and the
+  # Cloudflare build stay dependency-free. Not part of the Cloudflare build.
   e2e:
     name: Browser E2E (Chromium)
     needs: test

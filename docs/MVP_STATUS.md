@@ -4,7 +4,7 @@
 
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
-1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨고, ⑤에서 1단계 ZIP의 사용자 대상 문구를 정리했습니다. ⑥에서 수동으로 하던 화면 확인을 브라우저 E2E 시험과 GitHub Actions job으로 옮겼습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
+1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨고, ⑤에서 1단계 ZIP의 사용자 대상 문구를 정리했습니다. ⑥에서 수동으로 하던 화면 확인을 브라우저 E2E 시험과 GitHub Actions job으로 옮겼습니다. ⑦에서 정적 사이트에 보안 헤더를 붙이고 접근성 검사와 작은 사용성 수정을 더했습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
 
 **① 구조 정리** (main `e4bd504`): 예전 Sites·Next 테스트 배포 경로와 미사용 의존성을 삭제하고, `mvp/` 아래 코드를 저장소 최상위 `web/`·`server/`·`scripts/`·`tests/`·`docs/`로 옮겼습니다. Workers 정적 자산 배포 설정 `wrangler.jsonc`, 의존성 0의 `package-lock.json`, `.node-version`(`22`)을 추가하고 Wrangler는 `npx wrangler@4`로 고정했습니다.
 
@@ -113,6 +113,47 @@
   ZIP 파일 목록·내용 비교는 기대값도 같은 `configurationForDownload`로 만들기 때문에 `reporting`·자동 인계 유출을 혼자서는 잡지 못합니다. 이 둘은 별도 단언(`reporting` 없음, 자동 인계 기본 꺼짐)이 잡는 것을 확인했습니다.
 - 깨끗한 복제본(이 브랜치 HEAD)을 임시 일반 사용자와 최소 환경(`env -i`, HOME·PATH만)으로 실행: 루트 `npm ci` 0, `npm test` 418개 중 413 통과·5 skip·실패 0, `npm run build` 28개로 위와 같고, 루트 `npm ci`는 `e2e/node_modules`를 만들지 않았습니다(Cloudflare 빌드와 같은 조건에서 E2E 추가의 영향 없음). 같은 사용자로 `npm ci --prefix e2e`(이 작업 환경의 프록시 CA·주소만 추가 지정) 0, `npm run test:e2e` 10/10, 실행 뒤 `git status` 깨끗함. `dist/` 없이 E2E만 실행하면 10개 모두 cancelled·종료 코드 1이고 “`npm run build`를 먼저 실행하라”는 안내가 나옵니다. 임시 사용자는 확인 뒤 삭제했습니다.
 - CI: YAML 파싱 확인(Python `yaml.safe_load`). 액션 태그와 입력은 공식 저장소에서 확인했습니다 — `actions/checkout` v7(`3d3c42e`, node24, `persist-credentials`), `actions/setup-node` v7(`949feb2`, node24, `node-version-file`), `actions/upload-artifact` v7 = v7.0.2(`cf430e0`, 2026-10-07, node24, 입력 `name`·`path`·`if-no-files-found`·`retention-days`; v8 태그 없음). `npx --prefix e2e playwright install --dry-run --only-shell chromium`은 headless shell과 ffmpeg만 받는 것으로 표시했습니다. ubuntu-latest에서의 apt 설치·다운로드 시간과 실패 시 업로드는 push 전이라 확인하지 않았습니다.
+
+**⑦ 사이트 보안 헤더·접근성 점검·작은 사용성 수정** (브랜치 `feature/site-hardening`, main `b6ebee5`에서 시작, 로컬 커밋까지): 배포 사이트에 보안 헤더가 하나도 없던 것을 정적 자산 규칙 파일로 붙이고, E2E가 그 헤더 아래에서 돌며 CSP 위반과 axe-core 접근성 위반을 잡게 했습니다. 처음 온 사용자 흐름을 브라우저로 따라가 작은 사용성 문제를 고쳤습니다. 사용자 결정에 따라 화면 구성·색·글꼴은 바꾸지 않았고(디자인 제안은 [후행 작업](FOLLOW_UP.md)), 로고·파비콘 이미지는 만들지 않았으며, 프리셋 내용은 건드리지 않았습니다.
+
+- **보안 헤더:** `npm run build`가 `scripts/site-headers.mjs`의 값으로 `dist/_headers`(`/*` 규칙 하나)를 만듭니다. CSP는 `default-src 'none'`에서 시작해 페이지가 쓰는 같은 출처 스크립트·CSS·글꼴과 빈 `data:` 아이콘만 열고, `connect-src`·`object-src`·`base-uri`·`form-action`·`frame-ancestors`는 `'none'`입니다. 그 밖에 `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, 기기 기능 12개를 끄는 `Permissions-Policy`, COOP·CORP `same-origin`. HSTS는 넣지 않았습니다(`.dev` TLD가 HSTS preload됨, 사용자 도메인은 그쪽 설정에서). 값·근거·배포 뒤 확인법은 [배포 가이드](DEPLOYMENT.md#보안-헤더)에 있습니다. `_headers`는 2단계 기록 서버가 `web/`을 그대로 제공하기 때문에 `web/`이 아닌 export에서 만들고, `web/`의 `_headers`·`_redirects`·`_routes.json`은 export가 거부합니다.
+- **E2E 반영:** 임시 서버가 `dist/_headers`를 읽어 같은 헤더를 모든 응답(404 포함)에 붙이고 `_headers` 자체는 404로 둡니다(로컬 `wrangler dev`와 같은 동작). 모든 시험이 `securitypolicyviolation` 이벤트와 헤더 관련 콘솔 경고 0을 확인합니다. 시험 추가: 문서·모듈·CSS·글꼴 응답에 `_headers` 값이 그대로 있는지, 다른 출처(포트가 다른 로컬 서버)의 iframe에 페이지가 뜨지 않는지(`chrome-error://`, 콘솔에 `frame-ancestors 'none'`).
+- **메타·파비콘:** `<link rel="icon" href="data:,">`로 브라우저의 자동 `/favicon.ico` 요청을 막았습니다(이미지 없음). `color-scheme: dark` 메타를 더하고 description을 1단계 동작(작업 방식·지침 → ZIP → `node workflow.mjs start`, 로그인·서버 없음)과 가제 표기로 고쳤습니다. `lang`(ko)·viewport·title·theme-color(`#111514`, 배경색과 같음)는 그대로입니다.
+- **접근성(axe-core 4.13.0, 데스크톱·390px × 첫 화면·모든 접힘 영역 펼침·사용법 대화상자·입력 누락 목록·파일 미리보기 대화상자):**
+  - 수정 전: 위반 1종 — 미리보기 대화상자의 스크롤되는 파일 내용에 키보드로 갈 수 없음(`scrollable-region-focusable`, serious, 두 화면). 판정 보류 — `#file-tree`의 역할 없는 `div`에 `aria-label`(`aria-prohibited-attr`, 모든 상태), 겹친 글자의 `color-contrast`.
+  - 고친 것: 미리보기 내용 영역에 `tabindex="0"`·`role="region"`·파일 경로를 이름으로(`aria-labelledby`)와 기존 강조색 포커스 선, `#file-tree`에 `role="group"`, 사용법·미리보기 `<dialog>`에 제목으로 이름, 선택한 미리보기 파일에 `aria-current`.
+  - 수정 후: 10개 상태 모두 위반 0. 판정 보류는 `color-contrast`만 남습니다(데스크톱: 접힘 영역 펼침 3·사용법 2·미리보기 2개 노드, 390px: 사용법 5·미리보기 2개 노드). axe가 밝힌 이유는 “다른 요소와 일부 겹쳐 배경색을 정할 수 없음”이며, 디자인 색 조합을 계산하면 모두 WCAG AA(4.5:1) 이상입니다: 보조 글자 `#98a79e`/배경 `#111514` 7.32, /패널·대화상자 `#171c1a` 6.86, /입력 `#131816` 7.14, placeholder `#7e8e83`/입력 5.20, 본문 `#e1e8e3`/배경 14.77, 강조 `#a9d4b5`/배경 11.19, 주 버튼 글자 `#142019`/`#a9d4b5` 10.21, 오류 `#f0ad9f`/`#2b201c` 8.43. 그래서 색 대비 예외는 두지 않았고, E2E는 `color-contrast` 판정 보류만 허용하고 진단 출력으로 남깁니다(다른 판정 보류는 실패).
+  - 키보드: 첫 Tab이 건너뛰기 링크, Enter로 설정 영역에 포커스, 사용법 대화상자는 열면 닫기 버튼, Esc로 닫으면 사용법 버튼으로 포커스가 돌아옵니다(E2E로 고정).
+- **사용성(처음 온 사용자 흐름: 작업 방식 이름 → 프로젝트 이름·컨텍스트 → 지침 → ZIP, 두 화면에서 직접 따라감):**
+  - 빈 칸이 있는 채 ZIP 다운로드를 누르면 02 프로젝트 이름으로 먼저 갔다가 다시 01로 올라가던 이동을 화면 순서(01 작업 방식 이름 → 02 프로젝트 이름 → 03 작업 순서 → A·B)로 바꿨습니다. 접힌 파일 영역은 이전처럼 열어 줍니다.
+  - 입력을 다 하기 전 “내용 보기”가 이유 없이 비활성이던 것을, 누르면 ZIP 다운로드처럼 빠진 항목을 보여 주고 첫 빈 칸으로 가게 했습니다(미리보기용 ZIP 생성은 입력이 다 차야 가능).
+  - 키보드로 ZIP 다운로드를 누르면 버튼이 잠시 비활성화되며 포커스가 페이지 처음으로 사라지던 문제를 고쳤습니다(다운로드 뒤 버튼으로 복귀).
+  - 다운로드 뒤 안내를 “ZIP을 내려받았어요. 프로젝트 폴더에 풀고, 그 폴더의 터미널에서 node workflow.mjs start를 실행하세요.”(8초)로, 실행 안내 제목을 “ZIP을 프로젝트 폴더에 풀고, 그 폴더에서 실행하세요.”로 바꿨습니다.
+  - 입력할 때마다 화면 낭독기가 같은 안내를 반복하지 않게 했습니다. 입력 누락 안내는 화면에 보이는 목록(입력에 따라 바로 갱신, 낭독 영역 아님)과 화면 낭독기용 숨은 알림 영역(`#validation-alert`, `role="alert"`)으로 나눠, 알림 영역은 ZIP 다운로드·내용 보기를 누를 때만 씁니다. 같은 누락 상태에서 다시 눌러도 다시 알립니다. 측정: 안내가 보이는 상태에서 작업 방식 이름·프로젝트 이름·컨텍스트에 각각 6글자를 입력하는 동안 알림 영역 변경 0회, 버튼을 누를 때마다 1회. 저장 상태(`role="status"`)는 글자가 바뀔 때만 다시 씁니다. (검토 R1 반영: 처음 수정은 목록 자체를 알림 영역으로 두고 글자가 바뀔 때만 다시 썼는데, 안내 문구에 작업 방식 이름이 들어 있어 이름 6글자 입력에 알림 영역이 매번 다시 쓰였고(변경 기록 12건), 같은 상태에서 버튼을 다시 누르면 알리지 않았습니다. E2E 단언 두 개가 그 코드에서 실패함을 확인했습니다.)
+  - 구성 불러오기에서 JSON이 아니면 브라우저 영문 오류(`Unexpected token …`) 대신 “JSON 형식이 아닙니다. 구성 백업으로 저장한 .json 파일을 선택해주세요.”, 프리셋 빈 상태에 “직접 작성을 선택해 작업 방식을 만드세요.”, 이름 없는 작업 방식의 삭제 확인 문구를 보완했습니다.
+  - 고치지 않고 제안으로 남긴 것(레이아웃·글꼴 크기 등)은 [후행 작업](FOLLOW_UP.md)의 ⑦ 절에 있습니다.
+
+**⑦ 시험 수치** (Linux 컨테이너, Node 22.22.0, npm 10.9.4, Playwright 1.56.1·컨테이너에 미리 설치된 Chromium headless shell 141 revision 1194(`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`, `playwright install` 실행 안 함), axe-core 4.13.0, wrangler 4.151.0). 근거 구분: 자동 시험, 로컬 headless 브라우저(자동 시험과 full Chromium 141 수동 확인), wrangler `--dry-run`과 로컬 `wrangler dev`(Miniflare), 배포 주소 읽기 요청(GET·HEAD)입니다. **배포·업로드, 실제 모델 실행, GitHub Actions 실행, Windows·macOS 브라우저, 실제 화면 낭독기 확인은 하지 않았습니다.** 헤더의 실제 배포 응답은 병합·배포 뒤 확인할 일입니다([배포 가이드](DEPLOYMENT.md#보안-헤더)).
+
+- 루트: `npm ci` 종료 코드 0(의존성 0 그대로), `npm test` **421개 중 416 통과·5 skip·실패 0**(⑥ 418개 대비 `tests/static-export.test.mjs`에 3개 추가: `web/`의 규칙 파일 거부, `_headers` 값·한도, `index.html`·CSS가 CSP 안에 있는지). 커밋마다 루트 시험 통과(메타·파비콘 418/413, 이후 421/416, skip 5). `npm run build` 공개 파일 29개(`_headers` 추가로 28 → 29). `npx wrangler@4 deploy --dry-run` 종료 코드 0, debug 기록에서 자산 디렉터리 30개 항목(파일 29·`fonts` 폴더)을 읽고 `Ignoring asset: _headers`. 헤더 값을 느슨하게 바꾸면(`font-src 'self' https:`) 루트 단위 시험 1개가 실패해 Cloudflare 빌드도 막힙니다.
+- E2E: `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --prefix e2e` 종료 코드 0(axe-core·playwright·playwright-core 3개), `npm run test:e2e` **18개 중 18 통과**, 약 12초(⑥ 10개에 두 화면 × 접근성·입력 누락 안내·빈 프리셋과 깨진 백업 3개, 헤더 2개 추가). 3번 반복해도 18/18(11.4~12.0초). 커밋마다 E2E 통과(10 → 12 → 14 → 18).
+- 새 시험이 수정 전 화면에서 실패하는지: `web/`만 `b6ebee5`로 되돌리고 같은 시험을 돌리면 18개 중 10개가 실패했습니다(두 화면 × 메타·아이콘, 대화상자 이름·키보드, axe, 입력 누락 안내, 빈 프리셋·깨진 백업). 헤더 시험 2개와 기존 시험 6개는 통과했습니다(페이지가 원래 CSP를 어기지 않음).
+- 회귀 주입(잠시 고쳐 `npm run test:e2e` → 되돌림, 되돌린 뒤 `git diff` 해시가 주입 전과 같음):
+
+  | 주입한 회귀 | 실패한 시험(18개 중) | 첫 실패 메시지 |
+  | --- | --- | --- |
+  | `index.html`에 인라인 `<script>` 추가 | 17(iframe 차단 시험 외 전부) | `Content-Security-Policy violations` — `script-src-elem`, `blocked: 'inline'` |
+  | CSP를 `font-src 'none'`으로 좁힘(`site-headers.mjs`) | 17 | `failed requests or error responses`(글꼴 요청 CSP 차단), 헤더 시험은 `…Regular.ttf was loaded` |
+  | `Permissions-Policy`에 `bluetooth` 추가 | 17 | `console messages about the response headers` — `Unrecognized feature: 'bluetooth'` |
+  | 처음 대화할 담당 `select`의 label 제거 | 2(두 화면의 axe 시험) | `every section open: axe-core 4.13.0 violations` — `select-name`(critical) |
+  | 미리보기 내용 영역의 `tabindex`·`role` 제거 | 2 | `file preview dialog: axe-core 4.13.0 violations` — `scrollable-region-focusable`(serious) |
+  | `#file-tree`의 `role="group"` 제거 | 2 | `first view: axe-core 4.13.0 checks left undecided` — `aria-prohibited-attr` |
+  | 프로젝트 이름 입력의 label 제거 | **0(잡지 못함)** | axe-core의 `label` 규칙은 placeholder(“예: my-project”)도 이름으로 인정합니다. 위 `select` 주입으로 label 회귀 검출을 확인했습니다. |
+
+- 파비콘: E2E의 headless shell은 스스로 `/favicon.ico`를 요청하지 않아, 같은 Chromium 141의 full 브라우저(new headless, `channel: 'chromium'`)로 따로 확인했습니다. 아이콘 링크가 없는 페이지는 데스크톱 첫 로드에 `/favicon.ico` 404와 콘솔 오류가 나고, `data:,` 아이콘이 있으면 요청이 없습니다. 이 CSP에서 `img-src data:`가 없으면 빈 아이콘도 CSP 위반으로 막힙니다(Chromium 콘솔 오류 확인). 빌드한 `dist/`를 full 브라우저로 열면 두 화면에서 `/favicon.ico` 요청 0, CSP 위반 0, 실패 요청 0이었습니다(숨겨진 2단계 로그인 양식에 대한 Chromium verbose 안내 1건만 있음, 오류 아님).
+- 배포 주소(읽기만): 2026-10-15 22:46 UTC에 `/`·`/app.mjs`·`/style.css`·`/fonts/OFL.txt`·`/index.html`·`/_headers`·`/favicon.ico`·없는 경로의 응답 헤더를 기록했습니다. 보안 헤더는 없었고, 배포된 `/` 본문은 그때의 `web/index.html`과 같았습니다(기록은 [배포 가이드](DEPLOYMENT.md#보안-헤더)).
+- 깨끗한 복제본(코드 마지막 커밋 `ff86b99`)을 임시 일반 사용자와 최소 환경(`env -i`, HOME·PATH만)으로 실행: 루트 `npm ci` 0(의존성 0, `e2e/node_modules` 만들지 않음), `npm test` 421개 중 416 통과·5 skip·실패 0, `npm run build` 29개. 같은 사용자로 `npm ci --prefix e2e`(이 작업 환경의 프록시 CA만 추가 지정) 0, `npm run test:e2e` 18/18(11.5초), 실행 뒤 `git status` 깨끗함. 임시 사용자는 확인 뒤 삭제했습니다.
+- 문서 상대 링크(추적되는 `.md` 전체) 265개: 제목 앵커는 모두 있고, 깨진 링크는 Git 제외 폴더 `artifacts/`의 근거 177개(main과 같음)와 archive의 기존 1개(`../../../agent-workflow-template/README.md`)뿐입니다.
 
 ## 2026-10-15 — (이력) 작업 현황 시험용 기록 점검·테스트 전용 CI — 구조 정리 전
 

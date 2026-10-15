@@ -30,6 +30,7 @@ let showValidation = false;
 let toastTimer;
 let importTarget;
 let packageFiles = [];
+let shownErrors = '';
 let webRecordsSelected=false,records;
 // Stage 1 ignores an opt-in stored by an earlier version of this page (features.mjs).
 if(WEB_RECORDS_AVAILABLE)try{webRecordsSelected=localStorage.getItem('workflow-studio.web-records-optin')==='true';}catch{}
@@ -39,20 +40,23 @@ const downloadConfig=()=>configurationForDownload(config,{includeWebRecords:webR
 const backupConfig=()=>configurationForBackup(config,{includeWebRecords:webRecordsSelected});
 
 function active() { return config.workflows.find(item => item.id === activeId) || config.workflows[0]; }
-function toast(message) {
+function toast(message, duration = 3800) {
   $('#toast').textContent = message;
   $('#toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3800);
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, duration);
 }
+// #save-state is a live region: rewriting the same text on every keystroke would make screen
+// readers announce it again each time.
+function setStatus(element, text) { if (element.textContent !== text) element.textContent = text; }
 function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(config));
     storageError = false;
-    $('#save-state').textContent = '이 브라우저에 저장됨';
+    setStatus($('#save-state'), '이 브라우저에 저장됨');
   } catch {
     storageError = true;
-    $('#save-state').textContent = '저장 공간 부족 · 구성 백업 필요';
+    setStatus($('#save-state'), '저장 공간 부족 · 구성 백업 필요');
   }
 }
 function node(tag, className, text) {
@@ -204,20 +208,36 @@ function renderExport() {
   try { const current = downloadConfig(); errors = validateConfig(current); const paths = listPackagePaths(current); renderFileTree(paths); $('#file-count').textContent = paths.length + '개 파일'; }
   catch (error) { errors = [error.message]; }
   const custom = sourceMode === 'custom'; $('#draft-state').textContent = !custom ? '프리셋 미선택' : errors.length ? '작성 중' : '다운로드 준비 완료';
-  const box = $('#validation-errors'); box.replaceChildren(); box.hidden = !showValidation || !errors.length || !custom;
-  if (!box.hidden) { const list = node('ul'); for (const error of errors.slice(0,6)) list.append(node('li', '', String(error))); box.append(list); }
-  $('#download-zip').disabled = !custom; $('#preview-package').disabled = !custom || errors.length > 0;
+  // The visible list follows every keystroke (its messages carry the workflow name). It is not a live
+  // region: #validation-alert announces the list only when a button asks for it (showMissing).
+  const box = $('#validation-errors'), shown = showValidation && custom ? errors.slice(0,6).map(String) : [];
+  box.hidden = !shown.length;
+  if (shown.join('\n') !== shownErrors) { shownErrors = shown.join('\n'); box.replaceChildren(); if (shown.length) { const list = node('ul'); for (const error of shown) list.append(node('li', '', error)); box.append(list); } }
+  if (!shown.length && $('#validation-alert').firstChild) $('#validation-alert').replaceChildren();
+  // Both stay enabled while the form is incomplete: a click lists what is missing (showMissing).
+  $('#download-zip').disabled = !custom; $('#preview-package').disabled = !custom;
 }
 function focusIncomplete() {
   let field;
-  if (!config.project.name.trim()) field = $('#project-name');
-  else if (!active().name.trim()) field = $('#workflow-name');
+  // Screen order: 01 작업 방식 이름, 02 프로젝트 이름, 03 작업 순서, then each agent.
+  if (!active().name.trim()) field = $('#workflow-name');
+  else if (!config.project.name.trim()) field = $('#project-name');
   else if (!active().steps.trim()) field = $('#workflow-steps');
   else for (const agent of active().agents.filter(item=>item.enabled)) { const missing = !agent.role.trim() ? 'role' : !agent.instructions.trim() ? 'instructions' : null; if (missing) { field = document.querySelector('[data-agent-id="' + agent.id + '"][data-agent-field="' + missing + '"]'); break; } }
   if (field) { for (let parent = field.parentElement; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true; field.focus(); field.scrollIntoView({block:'center',behavior:'smooth'}); }
   else { $('#execution-settings').open = true; $('#validation-errors').scrollIntoView({block:'center'}); }
 }
 
+/** Shows the missing-input list and moves to the first incomplete field. Returns true when something is missing. */
+function showMissing() {
+  let errors;
+  try { errors = validateConfig(downloadConfig()); } catch (error) { errors = [error.message]; }
+  if (!errors.length) return false;
+  showValidation = true; renderExport();
+  // A new node each time, so a second press in the same state is announced again.
+  $('#validation-alert').replaceChildren(node('span', '', `입력이 필요한 항목 ${errors.length}개: ${errors.slice(0,6).join(' ')}`));
+  focusIncomplete(); return true;
+}
 function render() { renderLibrary(); renderEditor(); renderExport(); }
 function update() { save(); renderLibrary(); renderExport(); }
 function safeFilename(name) { return (name || 'workflow-project').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/g, '').slice(0, 80) || 'workflow-project'; }
@@ -293,20 +313,22 @@ $('#duplicate-workflow').addEventListener('click', () => {
 });
 $('#delete-workflow').addEventListener('click', () => {
   if (config.workflows.length < 2) return;
-  if (!confirm(`‘${active().name}’ 작업 방식을 삭제할까요?`)) return;
+  if (!confirm(`‘${active().name || '이름 없는 작업 방식'}’ 작업 방식을 삭제할까요?`)) return;
   config.workflows = config.workflows.filter(w => w.id !== activeId); activeId = config.workflows[0].id; config.defaultWorkflowId = activeId; save(); render();
 });
 $('#download-zip').addEventListener('click', async () => {
+  const button = $('#download-zip');
+  if (sourceMode !== 'custom' || showMissing()) return;
+  // Disabling the focused button drops keyboard focus to the page; give it back afterwards.
+  const hadFocus = document.activeElement === button;
   try {
-    if (sourceMode !== 'custom') return;
-    const errors = validateConfig(downloadConfig()); if (errors.length) { showValidation = true; renderExport(); focusIncomplete(); return; }
-    $('#download-zip').disabled = true;
+    button.disabled = true;
     if(webRecordsSelected){toast('선택한 웹 기록 공간을 준비하고 있어요.');config.reporting=await ensureReportingProject(config);save();}
     const zip = createZip(buildPackageFiles(downloadConfig()));
     download(zip, `${safeFilename(config.project.name)}-workflow.zip`, 'application/zip');
-    toast(webRecordsSelected&&config.reporting?.transport==='https'?'ZIP을 다운로드했어요. 선택한 웹 기록은 작업 기록의 CLI 연결에서 준비하세요.':'설정과 문서 ZIP을 다운로드했어요. 프로젝트 폴더에 풀고 시작 명령을 실행하세요.');
+    toast(webRecordsSelected&&config.reporting?.transport==='https'?'ZIP을 다운로드했어요. 선택한 웹 기록은 작업 기록의 CLI 연결에서 준비하세요.':'ZIP을 내려받았어요. 프로젝트 폴더에 풀고, 그 폴더의 터미널에서 node workflow.mjs start를 실행하세요.', 8000);
   } catch(error) { toast(`ZIP 생성 실패: ${error.message}`); }
-  finally { renderExport(); }
+  finally { renderExport(); if (hadFocus && !button.disabled) button.focus(); }
 });
 const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 $('#export-config').addEventListener('click', () => {
@@ -319,7 +341,9 @@ $('#config-file').addEventListener('change', async event => {
   const file = event.target.files[0]; if (!file) return;
   try {
     if (file.size > MAX_CONFIG_BYTES) throw new Error('구성 파일은 16MB 이하로 선택해주세요.');
-    const raw = JSON.parse(await file.text());
+    let raw;
+    try { raw = JSON.parse(await file.text()); }
+    catch { throw new Error('JSON 형식이 아닙니다. 구성 백업으로 저장한 .json 파일을 선택해주세요.'); }
     config = restoreBuilderConfig(raw); activeId = config.defaultWorkflowId; showValidation = false; save(); render(); toast('구성을 불러왔어요.');
   } catch(error) { toast(`불러올 수 없어요: ${error.message}`); }
   event.target.value = '';
@@ -343,12 +367,13 @@ $('#copy-command').addEventListener('click', async () => {
 });
 $('#guide-button').addEventListener('click', () => $('#guide-dialog').showModal());
 $('#preview-package').addEventListener('click', () => {
+  if (sourceMode !== 'custom' || showMissing()) return;
   try { packageFiles = buildPackageFiles(downloadConfig()); }
   catch(error) { toast(error.message); return; }
   const list = $('#preview-files'); list.replaceChildren();
   function show(index) {
     const file = packageFiles[index]; $('#preview-filename').textContent = file.path; $('#preview-text').textContent = file.content;
-    $$('.preview-file', list).forEach((button, i) => button.classList.toggle('active', i === index));
+    $$('.preview-file', list).forEach((button, i) => { button.classList.toggle('active', i === index); if (i === index) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current'); });
   }
   packageFiles.forEach((file, index) => { const button = node('button', 'preview-file', file.path); button.addEventListener('click', () => show(index)); list.append(button); });
   show(0); $('#preview-dialog').showModal();

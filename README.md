@@ -34,9 +34,9 @@
 
 ```
 web/             웹 생성기 화면과 ZIP 템플릿(정적 자산 원본), features.mjs에 단계 스위치
-scripts/         빌드 스크립트 — export-static.mjs: web/ → dist/
+scripts/         빌드 스크립트 — export-static.mjs: web/ → dist/, site-headers.mjs: dist/_headers 보안 헤더
 tests/           node:test 테스트(npm test, Cloudflare 빌드에서도 실행)
-e2e/             브라우저 E2E 시험 — 별도 패키지(Playwright 1.56.1 고정), 루트 의존성 0 유지
+e2e/             브라우저 E2E 시험 — 별도 패키지(Playwright 1.56.1·axe-core 4.13.0 고정), 루트 의존성 0 유지
 server/          2단계 보관용 웹 기록 서버(Node+SQLite, Workers+D1)
 docs/            상태·후속 작업·배포·시나리오 문서, archive/에 이전 인계 문서
 wrangler.jsonc   Cloudflare Workers 정적 자산 배포 설정(dist/)
@@ -62,9 +62,11 @@ npm run build
 
 ### 브라우저 E2E
 
-`npm run test:e2e`는 `npm run build` 뒤 `dist/`를 임시 로컬 정적 서버(무작위 포트)로 띄우고 headless Chromium의 데스크톱 1440px·모바일 390px에서 생성기의 핵심 흐름을 확인합니다(시험 10개, 약 6초). 확인 내용: 콘솔 오류·실패 요청·`/api` 요청 0, 2단계 영역 숨김, `#records` 직접 진입, 사용법 대화상자, 입력·CLI 변경·처음 대화할 담당 변경 뒤 ZIP 다운로드와 그 내용(자동 인계 OFF·웹 기록 없음), 받은 ZIP의 `node workflow.mjs start --dry-run`(단순 시작), 자동 인계·웹 기록이 켜진 저장 구성에서도 1단계 ZIP, 가로 넘침 없음, 새로고침 뒤 입력 유지. 실제 AI 모델이나 CLI 창은 실행하지 않습니다.
+`npm run test:e2e`는 `npm run build` 뒤 `dist/`를 임시 로컬 정적 서버(무작위 포트)로 띄우고 headless Chromium의 데스크톱 1440px·모바일 390px에서 생성기의 핵심 흐름을 확인합니다(시험 18개, 약 12초). 확인 내용: 콘솔 오류·실패 요청·`/api` 요청 0, 2단계 영역 숨김, `#records` 직접 진입, 사용법 대화상자(키보드 포커스 포함), 입력·CLI 변경·처음 대화할 담당 변경 뒤 ZIP 다운로드와 그 내용(자동 인계 OFF·웹 기록 없음), 받은 ZIP의 `node workflow.mjs start --dry-run`(단순 시작), 자동 인계·웹 기록이 켜진 저장 구성에서도 1단계 ZIP, 입력 누락 안내 순서와 다운로드 뒤 안내, 가로 넘침 없음, 새로고침 뒤 입력 유지. 실제 AI 모델이나 CLI 창은 실행하지 않습니다.
 
-Playwright는 루트가 아닌 `e2e/`에만 정확한 버전(1.56.1, Chromium 141)으로 고정되어 있어 루트 `npm ci`와 Cloudflare 빌드에는 영향이 없습니다. 처음 한 번 `e2e/` 의존성과 그 버전에 맞는 Chromium을 설치합니다.
+임시 서버는 배포와 같은 보안 헤더(`dist/_headers`)를 붙이므로 CSP 위반이나 헤더 관련 콘솔 경고가 있으면 시험이 실패하고, 다른 출처의 iframe에 페이지가 뜨지 않는지도 확인합니다. 접근성은 axe-core로 첫 화면·모든 접힘 영역 펼침·사용법과 파일 미리보기 대화상자·입력 누락 목록에서 위반 0을 확인합니다.
+
+Playwright와 axe-core는 루트가 아닌 `e2e/`에만 정확한 버전(Playwright 1.56.1·Chromium 141, axe-core 4.13.0)으로 고정되어 있어 루트 `npm ci`와 Cloudflare 빌드에는 영향이 없습니다. 처음 한 번 `e2e/` 의존성과 그 버전에 맞는 Chromium을 설치합니다.
 
 ```sh
 npm ci --prefix e2e                                         # e2e/ 의존성만 설치(브라우저는 받지 않음)
@@ -108,6 +110,8 @@ $env:WORKFLOW_ADMIN_SECRET = '<32자 이상 임의 값>'; npm run serve:records
 ## 배포
 
 Cloudflare Workers Builds(GitHub 연동)가 **main에 push하면 자동으로** 빌드해 `dist/`를 Worker `ai-workflow-studio`의 정적 자산으로 배포합니다. 서버 코드·DB·비밀값은 없습니다. 빌드 명령에 `npm test`가 들어 있어 **테스트가 실패하면 빌드가 실패하고 배포되지 않습니다.**
+
+모든 응답에는 `npm run build`가 `scripts/site-headers.mjs`로 만드는 `dist/_headers`의 보안 헤더(페이지에 필요한 것만 허용하는 CSP, `nosniff`, `X-Frame-Options` 등)가 붙습니다. 값과 근거, 배포 뒤 `curl -sI`로 확인하는 방법은 [배포 가이드의 보안 헤더 절](docs/DEPLOYMENT.md#보안-헤더)에 있습니다.
 
 Cloudflare 대시보드에서 Worker `ai-workflow-studio`의 빌드 설정값:
 
