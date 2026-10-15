@@ -4,7 +4,7 @@
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
-| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start`가 담당별 새 창에서 공식 CLI를 열고 첫 지시로 프로젝트 문서를 읽힘 | 배포 중. ④ 단순 시작의 실제 PC 검증 등 아래 남은 일 |
+| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start`가 담당별 새 창에서 공식 CLI를 열고 첫 지시로 프로젝트 문서를 읽힘 | ①~⑦ main 반영·배포 완료(2026-10-15). 남은 일: 실제 PC 검증, 배포 차단 방식 결정, 디자인 제안 검토 |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 프리셋 보류. 자동 인계·작업 현황·웹 기록은 코드 보관, 1단계 화면에서 숨김 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
@@ -65,7 +65,9 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
 - **그대로 둔 것(판단):** 에이전트에게 주는 금지 문구(“run/resume 호출은 하지 마세요”, “run 명령을 호출하지 마세요”)는 가드라서 유지했습니다. 영어로만 나오지만 1단계 동작에 맞는 안내(Linux에서 start 거부, CLI·Windows Terminal을 못 찾음, 창 도우미 오류, 모델 선택 취소, context 오류, doctor 개별 검사)는 바꾸지 않았습니다. 그중 `simple-start.mjs`의 문구는 2단계 ZIP과 같은 파일이라 바꾸면 2단계 ZIP도 달라집니다. 첫 프롬프트의 “Do not switch models during startup or workflow stages”, START 기본 담당 5번의 “구성 해시는 그대로 유지합니다”도 그대로입니다. 1단계 `workflow.mjs` 소스에는 실행되지 않는 2단계 분기(옛 sync 문구, native 경로의 “Configure its stages in the web builder”)가 남아 있습니다.
 - **2단계에서 함께 고칠 것:** 스위치를 켠 뒤에도 모든 방식이 꺼지고 웹 기록이 없는 구성은 `isStageOnePackage`에 따라 “2단계 예정 기능” 문구를 받습니다. `AUTO_HANDOFF_AVAILABLE`·`WEB_RECORDS_AVAILABLE`을 켤 때 이 판별과 문구, `tests/mvp1-zip-text.test.mjs`를 같이 고칩니다. 2단계 ZIP 고정값(같은 시험의 `STAGE_TWO_DIGESTS`)은 의도한 2단계 변경 때만 갱신합니다.
 
-### 브라우저 E2E·GitHub CI 연동 — 완료(⑥, 2026-10-15), GitHub Actions 실제 실행과 배포 차단 방식 결정 남음
+### 브라우저 E2E·GitHub CI 연동 — 완료(⑥, 2026-10-15), 배포 차단 방식 결정 남음
+
+2026-10-15 main 병합(`b6ebee5`) 뒤 GitHub Actions에서 `test`·`e2e` job이 처음 실제로 실행되어 모두 통과했습니다(브라우저 설치 약 18초, E2E 10개 약 8초). 남은 것은 아래 배포 차단 방식 결정입니다.
 
 브랜치 `feature/ci-e2e`(main `9263861`에서 시작), 로컬 커밋까지입니다. 시험 목록·수치·회귀 주입 결과는 [MVP_STATUS.md](MVP_STATUS.md)의 ⑥에, 배포 차단 범위와 근거는 [배포 가이드](DEPLOYMENT.md#배포를-막는-시험의-범위)에 있습니다.
 
@@ -79,7 +81,9 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
   5. E2E가 다루지 않는 화면 동작: 구성 백업·정상 구성 불러오기, 지침 파일 불러오기, 작업 방식 추가·복제·삭제, 시작 명령 복사. 이 중 백업·불러오기는 `tests/mvp1-scope.test.mjs`가 가짜 DOM으로 확인합니다. 필요하면 E2E에 더합니다. (“내용 보기” 미리보기, 검증 오류 표시, JSON이 아닌 구성 불러오기는 ⑦에서 E2E에 들어갔습니다.)
   6. Playwright를 올릴 때는 `e2e/package.json`·`e2e/package-lock.json`을 함께 바꾸고, 이 작업 환경처럼 미리 설치된 브라우저를 쓰는 곳은 그 revision(현재 1194)과 맞는지 확인합니다.
 
-### 사이트 보안 헤더·접근성·작은 사용성 — 완료(⑦, 2026-10-15), 배포 후 헤더 확인과 디자인 제안 남음
+### 사이트 보안 헤더·접근성·작은 사용성 — 완료(⑦, 2026-10-15), 디자인 제안 남음
+
+2026-10-15 main 병합(`db6c66c`)과 자동 배포 뒤 배포 주소에서 응답 헤더 7종 적용과 `/_headers` 404를 확인했고, 실제 Chromium으로 열어 데스크톱·390px에서 콘솔 오류·CSP 위반 0, ZIP 다운로드 성공을 확인했습니다([MVP_STATUS.md](MVP_STATUS.md)의 반영·배포 현황). 남은 것은 아래 디자인 제안입니다.
 
 브랜치 `feature/site-hardening`(main `b6ebee5`에서 시작), 로컬 커밋까지입니다. 내용·수치·회귀 주입은 [MVP_STATUS.md](MVP_STATUS.md)의 ⑦에, 헤더 값·근거와 배포 전 응답 기록은 [배포 가이드](DEPLOYMENT.md#보안-헤더)에 있습니다.
 
