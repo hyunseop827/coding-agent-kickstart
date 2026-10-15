@@ -1,16 +1,37 @@
 # Workflow Studio (가제)
 
-웹 생성기에서 작업 방식·A/B 에이전트(Claude/Codex CLI)·지침·프로젝트 컨텍스트를 설정해 ZIP을 받고, 프로젝트 폴더에 푼 뒤 `node workflow.mjs start`로 각 CLI에 문서를 넣어 작업을 시작하는 도구입니다.
+바이브 코딩용 **Spring Initializr 같은 설정 사이트**입니다. 웹에서 작업 방식, A/B 에이전트(Claude Code·Codex CLI)의 역할과 지침, 프로젝트 컨텍스트를 정하면 내 프로젝트에 풀어 바로 쓸 시작 파일을 ZIP으로 만들어 줍니다. ZIP 안의 `node workflow.mjs start`가 각 CLI에 문서를 읽혀 작업을 시작합니다.
 
-## 1차 MVP 범위
+**사이트:** <https://ai-workflow-studio.hs827.workers.dev/>
 
-- **포함:** 웹 생성기(정적 페이지) → 설정·문서 ZIP 다운로드 → ZIP 안의 실행 명령(`node workflow.mjs start`). 로그인·서버·DB가 필요 없습니다.
-- **2단계로 미룸:** 작업 현황(대시보드)과 웹 기록 서버. 코드는 `server/`에 보관하며 1차 배포에는 포함하지 않습니다.
+## 1차 MVP 범위와 사용 흐름
+
+1. 사이트에서 작업 방식·프로젝트 설정·지침을 작성합니다. 내용은 이 브라우저에 자동 저장되고 JSON으로 백업·복원할 수 있습니다.
+2. **ZIP 다운로드**를 누릅니다. 로그인·서버·DB가 필요 없습니다.
+3. 내 프로젝트 폴더에 ZIP을 풉니다. 기존 `.workflow/`나 `workflow.mjs`가 있으면 먼저 백업하고 비교하세요.
+4. 프로젝트 폴더에서 실행합니다.
+
+   ```sh
+   node workflow.mjs doctor   # 선택: 읽기 전용 준비 진단
+   node workflow.mjs start
+   ```
+
+   Node.js 20 이상과 선택한 공식 CLI의 설치·로그인이 필요합니다. Windows는 Windows Terminal도 필요합니다. 자세한 사용법은 ZIP의 `README-workflow.md`에 있습니다.
+
+## 단계 계획
+
+| 단계 | 내용 | 상태 |
+| --- | --- | --- |
+| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start` | 현재 배포 범위 |
+| 2단계 | 작업 현황(대시보드)·웹 기록 | 코드 보관, 1차 화면에서는 숨김 |
+| 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
+
+2단계 코드(`web/records.mjs`·`dashboard-state.mjs`·`web-connection.mjs`, ZIP의 기록 전송 템플릿, `server/`)는 지우지 않고 보관합니다. 화면의 작업 현황 메뉴·웹 기록 옵션과 ZIP의 기록 설정은 `web/features.mjs`의 `WEB_RECORDS_AVAILABLE` 한 곳에서 꺼져 있으며, 2단계에서 `true`로 바꾸면 돌아옵니다. 남은 일은 [후행 작업](docs/FOLLOW_UP.md)에 단계별로 정리했습니다.
 
 ## 구조
 
 ```
-web/             웹 생성기 화면과 ZIP 템플릿(정적 자산 원본)
+web/             웹 생성기 화면과 ZIP 템플릿(정적 자산 원본), features.mjs에 단계 스위치
 scripts/         빌드 스크립트 — export-static.mjs: web/ → dist/
 tests/           node:test 테스트
 server/          2단계 보관용 웹 기록 서버(Node+SQLite, Workers+D1)
@@ -21,14 +42,22 @@ dist/            빌드 결과(Git 제외)
 
 ## 개발 명령
 
-Node.js 22.13 이상이 필요합니다. 테스트와 빌드는 Node 내장 모듈만 사용하므로 의존성 설치가 필요 없습니다.
+Node.js 22.13 이상이 필요합니다(`.node-version`은 `22`). 테스트와 빌드는 Node 내장 모듈만 사용하므로 설치할 의존성이 없습니다.
 
 ```sh
-npm test         # 전체 테스트
-npm run build    # web/ → dist/ 정적 export
+npm test                          # 전체 테스트
+npm run build                     # web/ → dist/ 정적 export
+npx wrangler@4 deploy --dry-run   # 배포 묶음만 확인(업로드하지 않음)
 ```
 
-2단계 기록 서버를 로컬에서 띄울 때(기본 `http://127.0.0.1:4173`):
+Windows PowerShell에서도 같은 명령을 씁니다.
+
+```powershell
+npm test
+npm run build
+```
+
+2단계 기록 서버를 로컬에서 띄울 때(기본 `http://127.0.0.1:4173`). 이 서버도 같은 `web/` 화면을 제공하므로 스위치가 꺼져 있으면 화면에는 생성기만 보이고, 기록 API는 그대로 동작합니다.
 
 ```sh
 WORKFLOW_ADMIN_SECRET='<32자 이상 임의 값>' npm run serve:records
@@ -44,7 +73,9 @@ $env:WORKFLOW_ADMIN_SECRET = '<32자 이상 임의 값>'; npm run serve:records
 
 ## 배포
 
-Cloudflare Workers Builds(GitHub 연동)가 main push 시 `dist/`를 Worker `ai-workflow-studio`의 정적 자산으로 배포합니다.
+Cloudflare Workers Builds(GitHub 연동)가 **main에 push하면 자동으로** 빌드해 `dist/`를 Worker `ai-workflow-studio`의 정적 자산으로 배포합니다. 서버 코드·DB·비밀값은 없습니다. 빌드 명령에 `npm test`가 들어 있어 **테스트가 실패하면 빌드가 실패하고 배포되지 않습니다.**
+
+Cloudflare 대시보드에서 Worker `ai-workflow-studio`의 빌드 설정값:
 
 | 항목 | 값 |
 | --- | --- |
@@ -54,14 +85,14 @@ Cloudflare Workers Builds(GitHub 연동)가 main push 시 `dist/`를 Worker `ai-
 | Root directory | `/` (저장소 최상위) |
 | Node.js 버전 | 최상위 `.node-version`(`22`) |
 
-Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트와 빌드만 확인하며 배포하지 않습니다.
+Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트와 빌드만 확인하며 배포하지 않습니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
 
 ## 문서
 
 - [MVP 상태·검증 기록](docs/MVP_STATUS.md)
-- [후행 작업](docs/FOLLOW_UP.md)
+- [후행 작업(1·2·3단계)](docs/FOLLOW_UP.md)
 - [배포 가이드](docs/DEPLOYMENT.md)
-- [사용 시나리오](docs/SCENARIOS.md)
+- [사용 시나리오](docs/SCENARIOS.md) (2026-10-14 기준)
 - 보관: [프로젝트 인계 문서](docs/archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md), [이전 개발·실행 가이드](docs/archive/MVP_README.md), [이전 저장소 README](docs/archive/ROOT_README.md)
 
 로컬 검증 근거 폴더 `artifacts/`는 Git에 포함되지 않으므로 문서의 근거 링크 일부는 clone만으로 열리지 않습니다.
