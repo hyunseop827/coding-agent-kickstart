@@ -25,7 +25,7 @@ npm run build
 npx wrangler@4 deploy --dry-run
 ```
 
-1단계 화면에는 작업 현황 메뉴와 웹 기록 옵션이 없고(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE = false`), 생성기는 API를 호출하지 않으며 ZIP에 기록 설정을 넣지 않습니다. 자동 인계 편집기도 숨겨져 있고 ZIP은 자동 인계가 꺼진 상태로 만들어집니다(`AUTO_HANDOFF_AVAILABLE = false`).
+1단계 화면에는 작업 현황 메뉴와 웹 기록 옵션이 없고(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE = false`), 생성기는 API를 호출하지 않으며 ZIP에 기록 설정을 넣지 않습니다. 자동 인계 편집기와 자동 작업 전용 파일 수정 권한 설정도 숨겨져 있고 ZIP은 자동 인계가 꺼진 상태로 만들어집니다(`AUTO_HANDOFF_AVAILABLE = false`). 그래서 ZIP의 `start`는 담당별 새 창에서 공식 CLI를 여는 단순 시작을 씁니다.
 
 ### 다른 정적 호스팅
 
@@ -33,7 +33,7 @@ npx wrangler@4 deploy --dry-run
 
 ## Windows·macOS 실행 명령: 현재와 제안
 
-현재 ZIP의 공통 진입점은 프로젝트 폴더에서 실행하는 `node workflow.mjs start`입니다. Node.js 20 이상과 선택한 공식 CLI 설치·로그인이 필요하며, Windows에서는 Windows Terminal도 필요합니다. Windows 실기 결과는 [MVP_STATUS.md](MVP_STATUS.md)를 따릅니다. **macOS의 실제 두 창 시작·인계·완료·창 종료 검증은 남아 있습니다.** 아래 서버용 Node.js 22.13 조건은 ZIP 실행 조건과 구분합니다.
+현재 ZIP의 공통 진입점은 프로젝트 폴더에서 실행하는 `node workflow.mjs start`입니다. Node.js 20 이상과 선택한 공식 CLI 설치·로그인이 필요하며, Windows에서는 Windows Terminal도 필요합니다. 1단계 `start`는 담당마다 새 창(Windows Terminal 새 창, macOS는 Terminal)을 열어 공식 CLI를 대화형으로 실행하고 첫 지시로 문서를 읽힙니다. 이 단순 시작은 Windows·macOS 모두 실제 PC 검증 전이며 체크리스트는 [후행 작업](FOLLOW_UP.md)의 1단계 절에 있습니다. 이전 native 경로의 Windows 실기 결과는 [MVP_STATUS.md](MVP_STATUS.md)를 따르고, **macOS의 실제 창 시작·인계·완료·창 종료 검증은 남아 있습니다.** 아래 서버용 Node.js 22.13 조건은 ZIP 실행 조건과 구분합니다.
 
 다음 배포안은 **공통 Node CLI 패키지를 한 번 설치하여 `bin` 명령을 등록하고, 각 프로젝트에서 잠정 명령 `workflow start`를 사용하는 방식**입니다. 현재 폴더의 `.workflow`와 ZIP 버전 호환성을 확인한 뒤 해당 프로젝트 실행기로 연결하도록 설계합니다. `doctor`, `context`, `run`, `resume`, `sync`, `connect`도 같은 진입점을 사용하되 이름 충돌과 패키지 이름은 공개 전 확정합니다. 아직 패키지를 게시하거나 명령을 설치·등록하지 않았습니다.
 

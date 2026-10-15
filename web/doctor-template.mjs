@@ -186,7 +186,7 @@ function loginState(cli,result){
 }
 
 async function terminalAvailable({platform,root,runProcess,environment}){
-  if(platform==='darwin')return await readableFile('/usr/bin/open')&&await stat('/System/Applications/Utilities/Terminal.app').then(item=>item.isDirectory(),()=>false);
+  if(platform==='darwin')return await readableFile('/usr/bin/open')&&await readableFile('/usr/bin/osascript')&&await stat('/System/Applications/Utilities/Terminal.app').then(item=>item.isDirectory(),()=>false);
   if(platform!=='win32')return false;
   const file=path.join(environment.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe');
   const result=executeReadOnly({file,prefix:[]},['-NoProfile','-NonInteractive','-Command','if (Get-Command wt.exe -CommandType Application -ErrorAction SilentlyContinue) { [Console]::Out.Write("available") } else { exit 1 }'],{root,runProcess,environment});
@@ -255,21 +255,28 @@ export async function inspectSavedSessionBindings({root,config,workflow}){
   return checks;
 }
 
-export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCommands={codex:resolveCodexCommand,claude:resolveClaudeCommand},platform=process.platform,nodeVersion=process.versions.node,environment=childEnvironment(),checkTerminal=terminalAvailable}){
-  const report={schemaVersion:1,command:'doctor',scope:'read_only_preparation',ok:false,exitCode:1,workflowId:null,defaultWorkflowId:null,modelExecutionTested:false,nativeSessionTested:false,reporting:{selected:false,connectionRequiredByDefault:false,connectionTested:false},checks:[],notice:'Preparation checks do not prove model access, native session delivery, permission approval, or feature-test success. No session, login, installation, or workflow write is requested.'};
+export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCommands,platform=process.platform,nodeVersion=process.versions.node,environment=childEnvironment(),checkTerminal=terminalAvailable}){
+  const report={schemaVersion:1,command:'doctor',scope:'read_only_preparation',ok:false,exitCode:1,workflowId:null,defaultWorkflowId:null,startMode:null,modelExecutionTested:false,nativeSessionTested:false,reporting:{selected:false,connectionRequiredByDefault:false,connectionTested:false},checks:[],notice:'Preparation checks do not prove model access, native session delivery, permission approval, or feature-test success. No session, login, installation, or workflow write is requested.'};
   const add=(id,status,code,message,detail={})=>report.checks.push({id,status,code,message,...detail});
   add('node',Number(nodeVersion.split('.')[0])>=20?'pass':'fail','NODE_VERSION','Node.js 20 or newer is required.',{version:/^\d+\.\d+\.\d+$/.test(nodeVersion)?nodeVersion:null});
-  add('os',['win32','darwin'].includes(platform)?'pass':'fail','OS_SUPPORT','Native startup supports Windows and macOS; Linux terminal startup is not implemented.',{platform:['win32','darwin','linux'].includes(platform)?platform:'other'});
-  if(platform==='darwin')add('os.live_test','warning','MACOS_WINDOW_GUARD_UNIMPLEMENTED','macOS native startup and handoff have not been verified with real CLI windows. Native window-close monitoring is not implemented on macOS.');
+  add('os',['win32','darwin'].includes(platform)?'pass':'fail','OS_SUPPORT','Terminal startup supports Windows and macOS; Linux terminal startup is not implemented.',{platform:['win32','darwin','linux'].includes(platform)?platform:'other'});
   let config,workflow;
   try{({config,workflow}=await loadPreparationConfiguration({root,workflowId}));}
   catch(error){add('configuration','fail',error.code,error.message);return report;}
+  // Same rule as start: only automatic handoff binds native sessions. Otherwise start opens each
+  // official CLI interactively with a first prompt, so no CLI version or session record is required.
+  const nativeStart=workflow.handoff?.enabled===true;report.startMode=nativeStart?'native':'simple';
+  if(!nativeStart)report.notice='Preparation checks do not prove model access, terminal window opening, permission approval, or feature-test success. No session, login, installation, or workflow write is requested.';
+  if(platform==='darwin')add('os.live_test','warning',nativeStart?'MACOS_WINDOW_GUARD_UNIMPLEMENTED':'MACOS_START_UNVERIFIED',nativeStart?'macOS native startup and handoff have not been verified with real CLI windows. Native window-close monitoring is not implemented on macOS.':'macOS terminal startup has not been verified with real CLI windows. The first run may ask to allow Terminal automation.');
   report.workflowId=workflow.id;report.defaultWorkflowId=config.defaultWorkflowId;
   report.assignments=workflow.agents.filter(agent=>agent.enabled).map(agent=>({agent:agent.id,cli:agent.cli,primary:agent.id===workflow.primaryAgent}));
   add('configuration','pass','CONFIG_VALID','Saved configuration, assignments, and explicit stage graph are valid.');
   if(workflow.id!==config.defaultWorkflowId)add('workflow.selection','info','NONDEFAULT_WORKFLOW','Only the selected workflow is checked. defaultWorkflowId is unchanged; use the same --workflow ID for start and run.');
-  if(!workflow.handoff?.enabled)add('workflow.handoff','info','HANDOFF_DISABLED','Automatic handoff is disabled for this workflow; individual native CLI work is available after startup.');
-  if(workflow.agents.some(agent=>agent.enabled&&agent.editMode==='project'))add('workflow.permissions','fail','EDIT_MODE_UNSUPPORTED','Attached native sessions require configured permissions. Per-stage project permissions cannot be safely restored.');
+  if(!nativeStart)add('workflow.handoff','info','HANDOFF_DISABLED','Automatic handoff is off for this workflow. start opens each enabled agent\'s official CLI in its own terminal window with a first prompt to read its documents; ask each agent directly in its window.');
+  if(workflow.agents.some(agent=>agent.enabled&&agent.editMode==='project')){
+    if(nativeStart)add('workflow.permissions','fail','EDIT_MODE_UNSUPPORTED','Attached native sessions require configured permissions. Per-stage project permissions cannot be safely restored.');
+    else add('workflow.permissions','info','EDIT_MODE_NOT_USED','The saved file edit mode applies only to automatic handoff. Simple start keeps each official CLI\'s own permission settings and approvals.');
+  }
   const base=path.join(root,'.workflow','workflows',workflow.id);
   const documents=[path.join(root,'.workflow','PROJECT_CONTEXT.md'),path.join(base,'WORKFLOW.md'),path.join(base,'COMMON.md'),...report.assignments.flatMap(agent=>[path.join(base,agent.agent+'.md'),path.join(base,'START-'+agent.agent+'.md')])];
   const documentsReady=(await Promise.all(documents.map(readableFile))).every(Boolean);
@@ -279,12 +286,30 @@ export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCom
   report.reporting.selected=config.reporting?.enabled===true;
   if(report.reporting.selected)report.reporting.transport=config.reporting.transport||'managed-mcp';
   add('reporting','info',report.reporting.selected?'OPTIONAL_REPORTING_SELECTED':'OPTIONAL_REPORTING_OFF',report.reporting.selected?'Optional web records are selected. Connection credentials and server access were not tested; selected reporting must pass its preflight before workflow execution.':'Web records are off. The website only generates the ZIP; web login, a reporting server, and a connection key are not required.');
-  report.checks.push(...await inspectSavedSessionBindings({root,config,workflow}));
+  if(nativeStart)report.checks.push(...await inspectSavedSessionBindings({root,config,workflow}));
+  // Resolve each CLI exactly as start will: simple start also follows Windows npm launchers.
+  let resolvers=resolveCommands;
+  if(!resolvers&&!nativeStart){
+    try{const simple=await import('./simple-start.mjs');resolvers={codex:()=>simple.resolveCliCommand('codex'),claude:()=>simple.resolveCliCommand('claude')};}
+    catch{add('start.helper','fail','START_HELPER_MISSING','The start helper .workflow/lib/simple-start.mjs is missing or invalid. Restore the generated ZIP.');}
+  }
+  resolvers??={codex:resolveCodexCommand,claude:resolveClaudeCommand};
   for(const cli of [...new Set(report.assignments.map(agent=>agent.cli))]){
-    let command;try{command=await resolveCommands[cli]();}catch{}
-    if(!command){add(cli+'.command','fail','CLI_NOT_FOUND','Official '+cli+' executable was not resolved on PATH'+(cli==='claude'?' or in its official install location':'')+'. Install it separately; doctor does not install or log in.',{cli,resolved:false});continue;}
+    let command,reason;try{command=await resolvers[cli]();}catch(error){if(!nativeStart&&error?.code==='SIMPLE_START_CLI_NOT_FOUND'&&Array.isArray(error.wrappers)&&error.wrappers.length&&error.wrappers.every(item=>typeof item==='string'))reason='Found only '+cli+'.cmd on PATH ('+error.wrappers.join(', ')+') and could not locate the official executable it starts. Reinstall it with its official installer or npm; doctor does not install or log in.';}
+    if(!command){add(cli+'.command','fail','CLI_NOT_FOUND',reason||'Official '+cli+' executable was not resolved on PATH'+(cli==='claude'?' or in its official install location':'')+'. Install it separately; doctor does not install or log in.',{cli,resolved:false});continue;}
     add(cli+'.command','pass','CLI_RESOLVED','CLI command resolved; only version and authentication-status commands are requested.',{cli,resolved:true});
     const invoke=args=>executeReadOnly(command,args,{root,runProcess,environment});
+    if(!nativeStart){
+      // Simple start passes only --model and the first prompt, so the version is reference only.
+      const version=cliVersion(cli,invoke(['--version']));
+      add(cli+'.version',version?'info':'warning',version?'CLI_VERSION_DETECTED':'CLI_VERSION_UNKNOWN',version?'Installed version, shown for reference. Simple start requires no specific CLI version.':'The installed version could not be read within the bounded check. Simple start requires no specific CLI version; authentication is still checked.',{version});
+      if(cli==='codex'&&(environment.OPENAI_FEDERATION_RULE_ID||environment.OPENAI_IDENTITY_TOKEN_FILE)){
+        add(cli+'.auth','warning','AUTH_MANUAL_CHECK_REQUIRED','Federated authentication status can exchange an identity assertion. It is skipped by this read-only doctor; confirm sign-in in the official CLI.',{loggedIn:null});continue;
+      }
+      const loggedIn=loginState(cli,invoke(cli==='claude'?['auth','status']:['login','status']));
+      add(cli+'.auth',loggedIn===true?'pass':loggedIn===false?'fail':'warning',loggedIn===true?'AUTH_PRESENT':loggedIn===false?'AUTH_MISSING':'AUTH_UNKNOWN',loggedIn===true?'Official status reports credentials present. Model access, quota, permission settings, and AI execution remain untested.':loggedIn===false?'Official status reports no login. Sign in separately using the official CLI.':'Official authentication status could not be confirmed within the bounded read-only check. Confirm sign-in in the official CLI window.',{loggedIn});
+      continue;
+    }
     const version=cliVersion(cli,invoke(['--version']));
     const supported=cli==='claude'?SUPPORTED_CLAUDE_INBOX_VERSIONS.includes(version):codexSupported(version);
     const testedAppBuild=cli==='codex'&&version===CODEX_TESTED_APP_BUILD;
@@ -305,7 +330,9 @@ export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCom
 }
 
 export function formatDoctorReport(report){
-  return ['Workflow doctor: '+(report.ok?'preparation checks passed':'preparation incomplete'),...(report.workflowId?['Workflow: '+report.workflowId+' (default: '+report.defaultWorkflowId+')']:[]),...report.checks.map(check=>'['+check.status.toUpperCase()+'] '+check.id+': '+check.message+(check.version?' Version: '+check.version:'')),report.notice,'Exit status: '+report.exitCode+' (0 preparation checks passed; 1 failed or unconfirmed; 2 invalid options)'].join('\n');
+  // A warning (for example an unconfirmable status in simple mode) does not fail the exit status, so say it here.
+  const warnings=report.checks.filter(check=>check.status==='warning').length;
+  return ['Workflow doctor: '+(!report.ok?'preparation incomplete':warnings?'preparation checks passed with '+warnings+' warning(s) / 준비 확인 통과, 경고 '+warnings+'개: WARNING 항목을 확인하세요':'preparation checks passed'),...(report.workflowId?['Workflow: '+report.workflowId+' (default: '+report.defaultWorkflowId+')']:[]),...(report.startMode?['Start: '+(report.startMode==='simple'?'simple (official CLI in a new terminal window with a first prompt)':'native session binding for automatic handoff')]:[]),...report.checks.map(check=>'['+check.status.toUpperCase()+'] '+check.id+': '+check.message+(check.version?' Version: '+check.version:'')),report.notice,'Exit status: '+report.exitCode+' (0 no failed check, warnings may remain; 1 a check failed, including a required check that could not be confirmed; 2 invalid options)'].join('\n');
 }
 `+'\n'+normalizeConfig.toString()+'\n'+validateConfig.toString()+'\n';
 }

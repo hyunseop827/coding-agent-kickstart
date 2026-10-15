@@ -17,7 +17,7 @@ const powershell=path.join(process.env.SystemRoot||'C:/Windows','System32/Window
 const childEnv=childEnvironment();
 
 if (help) {
-  console.log('Workflow Studio\n\n  node workflow.mjs doctor [--workflow ID] [--json]\n  node workflow.mjs context --agent A|B [--workflow ID]\n  node workflow.mjs start [--workflow ID] [--dry-run]\n  node workflow.mjs run --request-file FILE [--workflow ID] [--dry-run] [--detach]\n  node workflow.mjs resume RUN_ID --answer-file FILE [--detach]\n  node workflow.mjs resume RUN_ID --retry [--detach]\n  node workflow.mjs status [RUN_ID]\n  node workflow.mjs sync [RUN_ID]\n  node workflow.mjs connect --token-file FILE\n  node workflow.mjs connect --client-id REGISTERED_ID --redirect-uri LOOPBACK_URL\n\nContext reads assigned UTF-8 documents as ASCII-escaped JSON; it never starts sessions or creates helper files. Doctor only checks local preparation; it does not start sessions, log in, install CLIs, or prove AI execution. Web reporting is optional. Use the same --workflow ID for start and run; this does not change the saved default.\nInside an agent CLI use --detach, then finish that turn so its native session can accept the workflow stage. Node.js 20+ and installed, signed-in official CLIs are required.');
+  console.log('Workflow Studio\n\n  node workflow.mjs doctor [--workflow ID] [--json]\n  node workflow.mjs context --agent A|B [--workflow ID]\n  node workflow.mjs start [--workflow ID] [--dry-run]\n  node workflow.mjs run --request-file FILE [--workflow ID] [--dry-run] [--detach]\n  node workflow.mjs resume RUN_ID --answer-file FILE [--detach]\n  node workflow.mjs resume RUN_ID --retry [--detach]\n  node workflow.mjs status [RUN_ID]\n  node workflow.mjs sync [RUN_ID]\n  node workflow.mjs connect --token-file FILE\n  node workflow.mjs connect --client-id REGISTERED_ID --redirect-uri LOOPBACK_URL\n\nContext reads assigned UTF-8 documents as ASCII-escaped JSON; it never starts sessions or creates helper files. Doctor only checks local preparation; it does not start sessions, log in, install CLIs, or prove AI execution. Web reporting is optional. Use the same --workflow ID for start and run; this does not change the saved default.\nstart opens one new terminal window per enabled agent and runs its official CLI interactively with a first prompt to read its documents; it needs no specific CLI version and keeps no session records or lock. Running it again opens new windows. Only a workflow with automatic handoff on binds native sessions at start; there, inside an agent CLI use run or resume with --detach, then finish that turn so its native session can accept the workflow stage. Node.js 20+ and installed, signed-in official CLIs are required.');
   console.log('\nStart models: --model-a ID --model-b ID --no-model-prompt\nIn an interactive terminal, start asks for each enabled agent model. Enter keeps the saved value; default (or menu 0) uses that CLI\'s existing default. Explicit model flags skip that agent\'s question. Noninteractive and dry-run starts use flags, then web defaults, then CLI defaults without prompting. This changes only the new project sessions, not project.json or global CLI settings.');
   process.exit(0);
 }
@@ -33,9 +33,18 @@ if (!taskCommand && !connectCommand) {
   catch{console.error('Invalid command or options. Use: node workflow.mjs --help');process.exit(2);}
 }
 
+const launchModelNote=(model,source)=>'\nLaunch model selection for this session: '+(model||'inherit the official CLI default')+'. Source: '+source+'. The documents show WEB DEFAULTS, which may differ from this launch selection. When explaining the assignment distinguish the launch selection from the saved web default. Do not claim an actual resolved model from the web document; the official CLI reports the model in use. Do not switch models during startup or workflow stages.';
+async function loadSimpleStart(){
+  try{return await import('./.workflow/lib/simple-start.mjs');}
+  catch{throw new Error('The start helper .workflow/lib/simple-start.mjs is missing or invalid. Restore the generated ZIP.');}
+}
+
 async function main() {
   const {loadPreparationConfiguration,inspectSavedSessionBindings,selectStartupModels,assertNoActiveStartupBindings}=preparationModule;
   const {config,workflow}=await loadPreparationConfiguration({root,workflowId:preparation.workflowId});
+  // Automatic handoff delivers stages into native sessions bound here. Without it, simple start
+  // only opens each official CLI interactively with its first prompt (no version pin or records).
+  const simple=workflow.handoff?.enabled===true?null:await loadSimpleStart();
   const agents = workflow.agents?.filter(agent => agent.enabled);
   if (!agents?.length || agents.length > 2 || new Set(agents.map(agent => agent.id)).size !== agents.length || !agents.some(agent => agent.id === workflow.primaryAgent)) throw new Error('Invalid agent selection or primary agent.');
   let modelSelection=await selectStartupModels({workflow,overrides:preparation.modelOverrides});
@@ -48,18 +57,23 @@ async function main() {
     const prompt = 'Run this exact read-only document command from the project root:\n'+contextCommand+'\nIt returns your assigned START document '+startup+', shared project and workflow documents, your own instructions, and existing root project instructions as ASCII-escaped JSON. Read the decoded JSON content and follow the START document startup-only instructions. Do not create helper scripts, temporary reader files, or rewritten document files. Do not change shell or system encoding settings. You may read other relevant project files using read-only tools. Do not implement, test, review, create branches, or resume work on startup. Respond in the language used by the project instructions.';
     plans.push({agent:agent.id, cli:agent.cli, model:modelSelection.models[agent.id],modelSource:modelSelection.sources[agent.id],cwd:root, startup, args:[prompt]});
   }
+  if(simple){
+    if(preparation.dryRun){console.log(JSON.stringify(simple.dryRunPlan({platform:process.platform,config,workflow,plans:plans.map(plan=>({...plan,prompt:plan.args[0]+launchModelNote(plan.model,plan.modelSource)}))}),null,2));return;}
+    if (!['win32', 'darwin'].includes(process.platform)) throw new Error('This MVP launcher supports Windows and macOS. Linux terminal launching is not included yet.');
+  }else{
   const bindingChecks=await inspectSavedSessionBindings({root,config,workflow});
   if (preparation.dryRun) {
-    console.log(JSON.stringify({mode:'dry-run',platform:process.platform,workflowId:workflow.id,defaultWorkflowId:config.defaultWorkflowId,primaryAgent:workflow.primaryAgent,plans,bindingChecks,notice:'This plan does not test CLI availability, authentication, or native sessions. Use the same --workflow ID for run; the saved default is unchanged.'}, null, 2));
+    console.log(JSON.stringify({mode:'dry-run',startMode:'native',platform:process.platform,workflowId:workflow.id,defaultWorkflowId:config.defaultWorkflowId,primaryAgent:workflow.primaryAgent,plans,bindingChecks,notice:'This plan does not test CLI availability, authentication, or native sessions. Use the same --workflow ID for run; the saved default is unchanged.'}, null, 2));
     return;
   }
   for(const check of bindingChecks.filter(item=>item.status==='warning'))console.warn(check.message);
   if (!['win32', 'darwin'].includes(process.platform)) throw new Error('This MVP launcher supports Windows and macOS. Linux terminal launching is not included yet.');
   await assertNoActiveStartupBindings({root});
+  }
   // Resolve every CLI before model selection or launching any window.
-  const claude=plans.some(plan=>plan.cli==='claude')?await import('./.workflow/lib/native-claude.mjs'):null;
+  const claude=!simple&&plans.some(plan=>plan.cli==='claude')?await import('./.workflow/lib/native-claude.mjs'):null;
   for(const plan of plans){
-    const command=plan.cli==='codex'?await resolveCodexCommand():await claude.resolveClaudeCommand();
+    const command=simple?await simple.resolveCliCommand(plan.cli):plan.cli==='codex'?await resolveCodexCommand():await claude.resolveClaudeCommand();
     plan.executable=command.file;plan.prefix=command.prefix;
   }
   if(preparation.modelPrompt&&process.stdin.isTTY&&process.stdout.isTTY){
@@ -81,10 +95,17 @@ async function main() {
   }
   for(const plan of plans){
     plan.model=modelSelection.models[plan.agent];plan.modelSource=modelSelection.sources[plan.agent];
-    plan.args[0]+='\nLaunch model selection for this session: '+(plan.model||'inherit the official CLI default')+'. Source: '+plan.modelSource+'. The documents show WEB DEFAULTS, which may differ from this launch selection. When explaining the assignment distinguish the launch selection from the saved web default. Do not claim an actual resolved model from the web document; the official CLI reports the model in use. Do not switch models during startup or workflow stages.';
+    plan.args[0]+=launchModelNote(plan.model,plan.modelSource);
   }
   console.log('선택한 모델: '+plans.map(plan=>plan.agent+' / '+plan.cli+' / '+(plan.model||'CLI 기본 모델')).join(', '));
   console.log('모델 접근은 각 공식 CLI의 계정과 정책에 따라 확인됩니다. 프로젝트 설정과 전역 모델 기본값은 변경하지 않습니다.');
+  if(simple){
+    await simple.openSimpleWindows({root,plans:plans.map(plan=>({agent:plan.agent,cli:plan.cli,executable:plan.executable,prefix:plan.prefix,model:plan.model,prompt:plan.args[0]})),log:message=>console.log(message)});
+    console.log('각 창의 공식 CLI에 첫 지시로 문서 읽기를 전달했습니다. 신뢰·로그인·명령 실행 확인이 나타나면 그 창에서 진행하세요.');
+    console.log('자동 인계가 꺼져 있습니다. 할 일은 각 담당의 창에 직접 요청하세요. 세션 기록과 시작 잠금은 만들지 않습니다.');
+    console.log('start를 다시 실행하면 새 창이 열리고 기존 창은 확인하거나 닫지 않습니다. 다 쓴 창은 CLI를 종료(/exit)한 뒤 직접 닫으세요.');
+    return;
+  }
   const releaseStartup=await acquireStartupLock(root);
   try {
   await assertNoActiveStartupBindings({root});

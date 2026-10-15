@@ -4,7 +4,7 @@
 
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
-1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
+1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
 
 **① 구조 정리** (main `e4bd504`): 예전 Sites·Next 테스트 배포 경로와 미사용 의존성을 삭제하고, `mvp/` 아래 코드를 저장소 최상위 `web/`·`server/`·`scripts/`·`tests/`·`docs/`로 옮겼습니다. Workers 정적 자산 배포 설정 `wrangler.jsonc`, 의존성 0의 `package-lock.json`, `.node-version`(`22`)을 추가하고 Wrangler는 `npx wrangler@4`로 고정했습니다.
 
@@ -42,6 +42,30 @@
 - 로컬 브라우저(Chromium headless, `dist/`를 로컬 정적 서버로 제공, 데스크톱 1440px·모바일 390px): 자동 인계 영역·요약 숨김, 처음 대화할 담당·CLI·모델·파일 수정 권한 표시, 사용법에 자동 인계 문구 없음. 자동 인계 ON(웹 기록 포함) 구성을 `localStorage`에 넣고 받은 ZIP은 모든 작업 방식이 자동 인계 OFF이고 생성 결과와 SHA-256이 같으며, 저장 구성은 그대로이고 구성 백업에는 원래 단계 그래프가 남고 웹 기록은 없었습니다. 자동 인계 ON JSON을 불러온 뒤의 미리보기·ZIP도 OFF, 백업은 원래 설정 유지. 가로 넘침 없음, 콘솔 오류 0, `/api` 요청 0(브라우저·서버 로그 모두).
 - ZIP 대조(main `b411759`과 이 브랜치의 생성 결과, 파일별 SHA-256): 자동 인계가 꺼진 구성 3종(빈 작성 화면 구성, 사용자 구성, 사용자 구성+예전 웹 기록)은 ZIP 전체까지 main과 같습니다. 자동 인계가 켜진 구성 2종(기본 예시 구성, 사용자 구성+웹 기록)은 main에서 같은 구성의 자동 인계를 기본 꺼짐으로 바꾼 생성 결과와 ZIP 전체가 같고, main 원래 결과와는 `project.json`과 작업 방식별 `WORKFLOW.md`·`START-A/B.md` 7개 파일만 다릅니다(`enabled`만 끈 결과와 비교하면 `project.json`·`WORKFLOW.md` 3개). 예전에 단계를 만든 뒤 끈 구성은 숨은 단계 목록이 빠져 `project.json`·`WORKFLOW.md` 3개가 main과 다릅니다.
 - 생성 ZIP(자동 인계 OFF 구성과 ON이던 구성)을 풀어 `node workflow.mjs start --dry-run` 종료 코드 0, A/B 각각 첫 프롬프트 1개(`context` 명령 안내)의 계획을 확인했고 `context --agent A|B`도 종료 코드 0입니다. START-A/B.md·README-workflow.md에 `run --request-file`·`--detach` 지시는 없습니다. `doctor`는 이 Linux 컨테이너에서 종료 코드 1(OS·터미널 미지원, Codex 없음, Claude Code 2.1.300 버전 FAIL)이며 설정·문서는 PASS, 자동 인계는 `HANDOFF_DISABLED` 안내였습니다.
+
+**④ 1단계 `start` 단순화(A안)** (브랜치 `feature/mvp1-simple-start`, main `c0404cb`에서 시작, 로컬 커밋까지): ③ 조사의 결정 사항으로 사용자가 A안을 승인했습니다. 작업 방식의 자동 인계가 꺼져 있으면(1단계 ZIP은 항상) `start`가 담당마다 새 창(Windows Terminal 새 창 / macOS Terminal)을 열고 공식 CLI(`claude`·`codex`)를 `[--model ID] <첫 프롬프트>`로 대화형 실행합니다. 첫 프롬프트는 이전과 같은 `context` 명령 지시입니다. Claude 허용 버전(2.1.296·2.1.299) 확인·hook·`--session-id`, Codex app-server·원격 resume, 자동 종료용 터미널 host, 시작 잠금, 세션 기록은 쓰지 않습니다. 자동 인계가 켜진 방식(2단계)은 기존 native 경로를 그대로 씁니다. doctor는 단순 모드에서 CLI 버전을 참고 정보로만 표시하고, 화면은 자동 작업 전용인 파일 수정 권한 설정을 숨기며, ZIP 안내 문서는 1단계 흐름으로 정리했습니다. 설계·남은 위험·실제 PC 체크리스트는 [후행 작업](FOLLOW_UP.md)의 1단계 절에 있습니다.
+
+**④ 시험 수치** (Linux 컨테이너, Node 22.22.0). 근거 구분: 자동 시험, 생성 ZIP의 dry-run·실행 도우미 실행, 로컬 브라우저 확인입니다. **실제 모델 실행, 실제 Windows·macOS 창 열기, 배포 주소 접속은 하지 않았습니다.** 컨테이너에 설치된 Claude Code 2.1.300에는 `--version`·`auth status`만 실행했습니다.
+
+- 자동 시험: `npm ci` 종료 코드 0, `npm test` **406개 중 402 통과·4 skip·실패 0**(③ 대비 22개 추가: 새 `tests/simple-start.test.mjs` 14개, `doctor` 4개, `mvp1-scope` 2개, `package` 2개). skip 4개는 Windows 전용입니다(기존 3개 + PowerShell `-EncodedCommand` → 도우미 → CLI 인자 확인 1개). 새 시험 중 Linux에서 실행되는 21개는 main(`c0404cb`) 코드에서 모두 실패했습니다(기능 없음 포함). 도우미의 Ctrl+C 무시나 CLI 세션 환경변수 제거를 지우면 해당 시험이 실패하는 것도 확인했습니다. 기존 시험 1개(모델·권한 설정 표시)는 파일 수정 권한 기대를 빼고 “모델 설정 표시”로 바꿨습니다.
+- `npm run build` 공개 자산 28개(`web/simple-start-template.mjs` 추가로 27 → 28), `npx wrangler@4 deploy --dry-run` 종료 코드 0. 깨끗한 복제본을 임시 일반 사용자와 최소 환경(`env -i`, HOME·PATH만)으로 실행해도 `npm ci` 0, 같은 시험 수치, 빌드 28개였습니다(사용자는 확인 후 삭제).
+- 생성 ZIP 실행(브라우저에서 받은 ZIP, 28개 파일, 패키지 코드 결과와 28/28 동일, SHA-256 `f21174754275d703b33a0e504e190f32bc1ad1a591be5b8b90a96e280a1cd52b`)을 공백·한글·작은따옴표가 든 경로에 풀어 확인했습니다.
+  - `start --dry-run --model-a sonnet-x --model-b default --no-model-prompt`: 종료 코드 0, `startMode: "simple"`, A는 `--model sonnet-x` + 첫 프롬프트, B는 첫 프롬프트만, `--session-id`·`--settings`·`--remote`·`resume` 없음, `bindingChecks` 없음.
+  - Linux에서 `start`(비 dry-run): 종료 코드 1, 지원 OS 안내. dry-run·start·doctor 전후 28개 파일의 SHA-256·수정 시각이 같고 `.workflow/runtime`·`start.lock`이 생기지 않았습니다.
+  - `doctor --json`(실제 Claude Code 2.1.300): `startMode: "simple"`, `claude.version` INFO 2.1.300, `claude.auth` PASS, 버전 FAIL 없음. Codex 미설치로 `codex.command` FAIL, Linux라 OS·터미널 FAIL → 종료 코드 1(그대로 보고).
+  - 실행 도우미 `node .workflow/lib/simple-start.mjs window <base64>`에 실제 Claude Code와 `--version` 인자를 넣어 `2.1.300 (Claude Code)`, 종료 코드 0을 확인했습니다(모델 호출 없음).
+- 자동 인계가 켜진 구성 4종 × dry-run 2종(기본, `--workflow design-build` + 모델 옵션): main과 출력이 같고 `startMode: "native"`만 더해졌습니다. 2단계 ZIP의 native·handoff·reporter 계열 모듈 9개는 main과 바이트가 같고, 그 템플릿과 시험 파일의 diff는 0줄입니다.
+- ZIP 대조(main과 이 브랜치의 1단계 ZIP, 구성 4종: 기본·사용자·B 단독·Codex 쌍): 파일 27 → 28개. 18개는 같고 9개(`README-workflow.md`, `workflow.mjs`, `.workflow/lib/doctor.mjs`, 작업 방식별 `WORKFLOW.md`·`START-A.md`·`START-B.md`)가 바뀌었으며 `.workflow/lib/simple-start.mjs`가 추가됐습니다. 삭제된 파일은 없습니다.
+- 로컬 브라우저(Chromium headless, `dist/`를 로컬 정적 서버로 제공, 데스크톱 1440px·모바일 390px): 담당별 파일 수정 권한 선택 0개, 접힘 제목 “모델 설정”, 기본 모델·CLI·맡을 일·처음 대화할 담당 표시, 자동 인계 영역 숨김, 사용법에 새 창 흐름 표시. 저장 구성의 editMode `project`는 브라우저 저장값과 ZIP에 그대로 남았습니다. 가로 넘침 없음, 앱 콘솔 오류 0(데스크톱 첫 로드의 Chromium 자동 `/favicon.ico` 요청 404 1건은 시험 서버에 파일이 없어서이며 main도 favicon을 두지 않음), `/api` 요청 0(브라우저·서버 로그 모두).
+
+**④ 검토 반영** (같은 브랜치의 새 커밋, 반박형 검토 FAIL 1건·권장 4건). 근거 구분: 자동 시험과 이 Linux 컨테이너에서 PowerShell 7.4.6(`pwsh`, 검토 담당이 받은 바이너리)으로 실행한 `-EncodedCommand` 사슬입니다. Windows PowerShell 5.1과 실제 Windows Terminal 창은 아직 실행하지 않았습니다.
+
+- **B1(차단):** 창 스크립트가 Node 실행 파일 경로를 PowerShell 작은따옴표로 인용해 넣었는데, PowerShell은 ‘ ’ ‚ ‛도 작은따옴표로 읽습니다. 수정 전 코드에서 Node 경로 `…/O’Brien/node`는 구문 오류(종료 1)였고, `/usr/bin/true’;Set-Content -LiteralPath injected.txt -Value pwned;& ’…/node` 형태의 경로는 프로젝트 폴더에 `injected.txt`(내용 `pwned`)를 만들었습니다(재현함). 이제 Node 경로도 base64 데이터로 넘겨 `& $n`으로 실행하므로 PowerShell 스크립트는 고정 문구와 base64 두 개뿐입니다. 같은 사례에서 `O’Brien` 경로는 정상 실행(가짜 CLI 인자·작업 폴더 일치)되고 주입 형태의 경로는 하나의 (없는) 실행 파일 이름으로만 취급되어 파일이 생기지 않습니다. 검토 담당의 하네스로 ‘’“”·`$`·백틱·`;&|` 등이 든 프로젝트 경로에서 Windows 사슬(pwsh)과 macOS `.command`(bash·dash), do script 문장 모두 통과했습니다.
+- **R1:** 단순 시작에 자체 CLI 찾기를 두었습니다(native 모듈은 그대로). Claude는 PATH의 `claude(.exe)` → `claude.cmd` 옆 `node_modules/@anthropic-ai/claude-code/bin/claude.exe` → 이전 패키지의 `cli.js` → 공식 설치 도구 `~/.local/bin` 순입니다. Codex는 기존 찾기(`codex.cmd` → 패키지 실행 파일 또는 `bin/codex.js`)를 그대로 쓰는 것을 코드로 확인했습니다. `.cmd`만 있으면 “PATH에서 `claude.cmd`만 찾았고 실제 실행 파일을 찾지 못했다”고 안내합니다. doctor 단순 모드도 같은 찾기를 씁니다. Windows 배치는 Linux에서 파일 배치로 모사해 시험했습니다.
+- **R2:** doctor는 WARNING이 남으면 요약을 “preparation checks passed with N warning(s) / 준비 확인 통과, 경고 N개”로 바꾸고, 범례를 “0 실패 항목 없음(경고 가능), 1 실패 항목 있음”으로 고쳤습니다. ZIP 안내 문장도 같게 맞췄습니다. 결정 5(확인 불가 = WARNING)는 유지합니다.
+- **R3:** 안전 설명을 실제에 맞췄습니다. Windows는 이제 스크립트 원문에 경로가 없고, macOS는 `.command` 파일에 프로젝트·Node 경로가 POSIX 셸 인용으로 들어가며 AppleScript에는 인용한 `.command` 경로만 들어갑니다. 앞선 ④ 첫 커밋 메시지의 “PowerShell·AppleScript 원문에 경로·프롬프트 없음”은 당시 Node 경로와 macOS 경로에 대해 정확하지 않았습니다(커밋은 다시 쓰지 않음).
+- **R4:** 자동 인계가 꺼진 WORKFLOW.md에서 `$finish`/`$pause` 설명과 숨긴 편집기를 가리키는 “웹에서 둘을 함께 확인하세요” 문장을 뺐습니다(자동 인계를 켠 문서는 그대로).
+- 수치: `npm test` **411개 중 406 통과·5 skip·실패 0**(검토 전 406개 대비 5개 추가). skip은 Windows 전용 4개와, PATH에 `pwsh`가 없을 때의 PowerShell 사슬 시험 1개입니다. `pwsh`를 PATH에 넣으면 407 통과·4 skip입니다. 새로 추가하거나 기대값을 바꾼 시험 10개(simple-start 5, doctor 4, package 1)는 수정 전 코드에서 모두 실패했습니다(PowerShell 사슬 시험 포함). `npm run build` 28개, `wrangler@4 deploy --dry-run` 종료 코드 0. 1단계 ZIP의 main 대비 변경 파일 목록은 위와 같습니다(18개 동일·9개 변경·`simple-start.mjs` 추가). 자동 인계가 켜진 구성의 dry-run은 main과 같고 `startMode`만 더해졌습니다. 공백·한글·‘’·`$`·`;&`가 든 경로에서 생성 ZIP의 `doctor`(실제 Claude Code 2.1.300: 버전 INFO·인증 PASS)와 `start --dry-run` 뒤 28개 파일은 바뀌지 않았습니다.
 
 ## 2026-10-15 — (이력) 작업 현황 시험용 기록 점검·테스트 전용 CI — 구조 정리 전
 

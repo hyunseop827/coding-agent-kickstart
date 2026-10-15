@@ -1,23 +1,58 @@
 # 후행 작업 기록
 
-2026-10-15 1·2·3단계 기준으로 다시 정리했습니다. 2026-10-14(직접 통신 리뷰 전 수정 요청)와 2026-10-15(작업 현황 시험용 기록 점검)의 기록은 줄이지 않고 해당 단계 아래로 옮겼습니다. 같은 날 사용자 결정에 따라 프리셋 내용은 보류하고 자동 인계를 2단계로 옮겼습니다(③, 아래 2단계 절).
+2026-10-15 1·2·3단계 기준으로 다시 정리했습니다. 2026-10-14(직접 통신 리뷰 전 수정 요청)와 2026-10-15(작업 현황 시험용 기록 점검)의 기록은 줄이지 않고 해당 단계 아래로 옮겼습니다. 같은 날 사용자 결정에 따라 프리셋 내용은 보류하고 자동 인계를 2단계로 옮겼습니다(③, 아래 2단계 절). 이어서 1단계 `start`를 단순 경로로 바꾸는 A안을 구현했습니다(④, 아래 1단계 절).
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
-| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start`로 각 CLI에 프로젝트 문서 전달 | 배포 중. 아래 남은 일 |
+| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start`가 담당별 새 창에서 공식 CLI를 열고 첫 지시로 프로젝트 문서를 읽힘 | 배포 중. ④ 단순 시작의 실제 PC 검증 등 아래 남은 일 |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 프리셋 보류. 자동 인계·작업 현황·웹 기록은 코드 보관, 1단계 화면에서 숨김 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
 ## 1단계 — 남은 일
 
+### `start` 단순화(A안) — 결정·구현 완료(④, 2026-10-15), 실제 PC 검증 남음
+
+사용자가 A안(1단계 start를 “새 터미널에서 공식 CLI를 첫 프롬프트와 함께 실행”하는 단순 경로로 바꿈)을 승인했고, 세부는 조율 기본값으로 정했습니다. 브랜치 `feature/mvp1-simple-start`(main `c0404cb`에서 시작), 로컬 커밋까지입니다. 검증 수치는 [MVP_STATUS.md](MVP_STATUS.md)의 ④에 있습니다.
+
+- **분기:** 작업 방식의 자동 인계(`handoff.enabled`)가 꺼져 있으면 단순 경로, 켜져 있으면 기존 native 경로를 그대로 씁니다(native 코드와 그 시험은 바꾸지 않음). 1단계 ZIP은 `configurationForDownload`가 자동 인계를 항상 끄므로 1단계 사용자는 언제나 단순 경로입니다. 2단계 모듈(native·handoff·terminal-lifecycle·reporter)은 ZIP에 계속 들어 있지만 단순 경로에서는 쓰지 않습니다.
+- **단순 경로:** ZIP의 `.workflow/lib/simple-start.mjs`(원본 `web/simple-start-template.mjs`)가 담당마다 새 창을 엽니다. Windows는 `wt.exe -w new new-tab --title "Workflow A"` → PowerShell → Node 실행 도우미, macOS는 `.workflow/runtime/start/<실행 ID>/<A|B>.command`(0700) → Terminal `do script`입니다. 도우미가 공식 CLI를 셸 없이 `claude|codex [--model ID] <첫 프롬프트>`로 대화형 실행하고 종료 코드를 그대로 돌려줍니다. 첫 프롬프트는 이전과 같이 `node workflow.mjs context --agent X --workflow ID` 실행을 지시합니다.
+- **쓰지 않는 것:** Claude 허용 버전(2.1.296·2.1.299) 확인, hook·`--session-id`·`--settings`, Codex app-server·`--remote … resume`, 자동 종료용 터미널 host, `.workflow/start.lock`, 세션 기록. 그래서 start를 다시 실행하면 창이 더 열리고 기존 창은 확인하거나 닫지 않습니다(README·실행 안내에 명시).
+- **안전:** 창 데이터(담당·CLI·프로젝트 경로·실행 파일·인자·첫 프롬프트)는 base64 JSON 인자 하나로 넘기고, 모든 창의 데이터를 먼저 검증한 뒤 엽니다. 첫 프롬프트는 어느 OS에서도 셸·스크립트 원문이 되지 않습니다. Windows: wt.exe 인자와 PowerShell 스크립트에는 고정 문구와 base64만 들어갑니다. Node 실행 파일 경로도 base64로 넘깁니다(검토 B1 반영. 처음 구현은 Node 경로를 작은따옴표로 인용했는데, PowerShell은 ‘ ’ ‚ ‛도 작은따옴표로 읽어 `O’Brien` 같은 경로가 깨지고 조작된 경로로 명령이 주입될 수 있었습니다). macOS: `.command` 파일에는 프로젝트·Node 경로가 POSIX 셸 작은따옴표 인용으로(`cd -- '…'`, `exec '…'`) 들어가고 창 데이터는 base64입니다. AppleScript에는 인용·이스케이프한 `.command` 경로만 들어갑니다. 도우미는 `CLAUDECODE`·`CODEX_*` 등 부모 CLI 세션 변수를 지우고, Ctrl+C(SIGINT·SIGBREAK)는 무시해 CLI가 처리하게 합니다. CLI를 못 찾으면 창을 열기 전에 native 허용 버전 문구 없이 `doctor` 안내로 멈춥니다. Linux는 이전처럼 거부합니다(`--dry-run`은 동작).
+- **dry-run:** `startMode`(`simple`/`native`)를 표시합니다. simple은 창 방식과 담당별 최종 CLI 인자(`args`)·첫 프롬프트(모델 문장 포함)를 보여 주고 CLI 경로를 찾거나 파일을 쓰지 않습니다. native 출력은 main과 같고 `startMode`만 더했습니다.
+- **doctor:** 단순 모드에서 CLI 버전은 참고 정보(INFO, 못 읽으면 WARNING)이고 인증은 항상 확인합니다(로그인 없음 FAIL, 확인 불가 WARNING, 로그인 PASS). CLI는 start와 같은 방법으로 찾습니다. 저장 세션 검사·Codex 실기 범위 안내는 생략하고, 저장된 editMode `project`는 자동 인계 전용이라 INFO입니다. WARNING이 남으면 종료 코드는 0이지만 요약이 “passed with N warning(s) / 준비 확인 통과, 경고 N개”로 바뀌고, 범례와 ZIP 안내는 “0 = 실패 항목 없음(경고 가능), 1 = 실패 항목 있음”입니다(검토 R2 반영). native 모드 검사는 그대로입니다.
+- **화면:** 담당별 “파일 수정 권한”은 자동 작업 전용이라 `AUTO_HANDOFF_AVAILABLE`이 꺼져 있으면 숨깁니다(접힘 제목 “모델 설정”). 저장 구성·ZIP·구성 백업의 값은 그대로입니다. 사용법 대화상자의 start 설명을 새 창 흐름으로 고쳤습니다.
+- **ZIP 문서:** 모든 작업 방식의 자동 인계가 꺼진 ZIP은 README-workflow.md를 단순 시작 기준으로 따로 만듭니다(허용 버전·native 연결·자동 종료·run 절차 없음). 자동 인계가 꺼진 WORKFLOW.md에는 `$finish`/`$pause`와 숨긴 편집기를 가리키는 “웹에서 둘을 함께 확인” 문장이 없습니다(검토 R4 반영). 자동 인계가 꺼진 START 문서에는 “다른 담당의 작업이 필요하면 다른 CLI를 직접 실행하지 말고, 사용자에게 그 담당의 창에 요청하도록 알린다”를 넣었습니다. `workflow.mjs --help`의 `--detach` 안내는 자동 인계를 켠 경우로 한정했습니다.
+- **남은 위험(판단, 실기 전):**
+  1. Ctrl+C: 도우미는 무시하지만 Windows PowerShell 5.1이 실행 중인 네이티브 명령을 계속 기다리는지는 실제 창에서 확인해야 합니다(아래 7번). 대화형 CLI는 보통 Ctrl+C를 키 입력으로 받으므로 영향이 작을 것으로 봅니다.
+  2. CLI 찾기: 단순 시작은 PATH의 `claude(.exe)` → Windows npm 설치(`claude.cmd` 옆 `node_modules/@anthropic-ai/claude-code/bin/claude.exe`, 그다음 이전 패키지의 `cli.js`) → 공식 설치 도구(`~/.local/bin`) 순으로 찾고(검토 R1 반영, native 모듈은 그대로), Codex는 기존 방식(`codex.cmd` → 패키지 실행 파일 또는 `bin/codex.js`)을 씁니다. `.cmd`만 있고 실제 실행 파일을 못 찾으면 그 사실을 그대로 안내합니다. 이 배치들은 Linux에서 모사한 시험이며, 실기 근거는 이전 native 경로의 공식 설치 경로뿐입니다. Codex 데스크톱 앱 전용 CLI는 PATH에 없을 수 있습니다.
+  3. CLI 안에서 쓰는 셸의 PATH에 node가 없으면 첫 지시의 `context`가 실패합니다(이전 경로와 같은 조건).
+  4. macOS 실기 미검증, 첫 실행 때 Terminal 자동화 권한 창이 뜰 수 있습니다. CI는 wt·osascript를 실제로 실행하지 못합니다. Claude 모델 메뉴의 고정 목록(sonnet·opus·haiku)이 설치된 CLI의 별칭과 다를 수 있습니다(직접 입력 가능).
+  5. 2단계에서 자동 인계를 켠 방식과 끈 방식을 한 ZIP에서 섞어 쓰면 단순 경로는 열린 native 창을 검사하지 않습니다. 2단계 설계에서 정합니다.
+
 ### 실제 PC에서 ZIP → start 검증 — 미완료
 
-- 새 배포 주소(<https://ai-workflow-studio.hs827.workers.dev/>)에서 받은 ZIP을 실제 프로젝트 폴더에 풀고 `node workflow.mjs doctor` → `node workflow.mjs start`로 A/B CLI가 열려 각자 문서를 읽는지 확인한다. Windows를 먼저 하고 macOS는 별도로 한다.
-- 2026-10-14 Windows 네 조합 실기([MVP_STATUS.md](MVP_STATUS.md))는 이전 패키지의 근거다. 2026-10-15 정리는 기록 OFF ZIP의 내용을 바꾸지 않았지만(main과 파일별 동일) 새 배포에서 받은 ZIP으로 실제 CLI를 다시 실행하지는 않았다. ③ 이후에는 자동 인계가 켜져 있던 구성도 자동 인계 OFF ZIP으로 받는다.
-- 확인 기준: 설치·로그인된 공식 CLI에서 start 후 기본 담당은 다음 할 일을 묻고 다른 담당은 대기한다. 자동 시험·브라우저 확인·실제 모델 실행의 근거를 구분해 기록한다.
-- 먼저 볼 것: 아래 조사대로 Claude가 포함된 구성은 Claude Code 2.1.296·2.1.299가 아니면 start가 거부된다. 실기 전에 이 버전 고정을 어떻게 할지 정한다.
+새 배포 주소(<https://ai-workflow-studio.hs827.workers.dev/>)에 ④가 반영된 뒤 받은 ZIP으로 Windows를 먼저 확인하고 macOS는 별도로 합니다. 2026-10-14 Windows 네 조합 실기([MVP_STATUS.md](MVP_STATUS.md))는 이전 native 패키지의 근거이며 단순 시작의 근거가 아닙니다. 결과는 자동 시험·브라우저 확인과 구분해 “실제 CLI 실행” 근거로 기록합니다.
 
-### `start`가 문서를 넣는 방식과 1단계 위험 — 조사 완료(③, 코드 변경 없음), 사용자 결정 필요
+Windows 체크리스트(사용자 수행):
+
+1. `node -v`(20 이상), `where.exe wt claude codex`, `claude --version`, `codex --version`을 기록한다.
+2. A=Claude, B=Codex, 기본 담당 A, 프로젝트 컨텍스트를 비운 구성의 ZIP을 공백·한글이 든 경로(예: `C:\Users\<사용자>\작업 폴더\test-proj`)에 푼다.
+3. `node workflow.mjs doctor`: `claude.version`·`codex.version`이 INFO(버전 표시), 인증 PASS, terminal PASS, 종료 코드 0. 요약 줄에 “경고”가 있으면 WARNING 항목을 기록한다. npm으로 설치한 CLI라면 `claude.command`가 PASS인지도 본다.
+4. `node workflow.mjs start --dry-run`: `"startMode": "simple"`, 각 `args`에 `--session-id`·`--settings`·`--remote`가 없다.
+5. `node workflow.mjs start` → 모델 메뉴에서 Enter 두 번 → “Workflow A”·“Workflow B” 새 창 → 각 CLI의 신뢰 확인 뒤 첫 프롬프트가 들어가고, `node workflow.mjs context …` 실행 승인을 묻는다. 승인하면 A는 문서를 요약하고 빠진 프로젝트 설명을 묻고, B는 요약 후 대기한다.
+6. `git status`에 ZIP 외 변화가 없고, `.workflow\runtime`·`.workflow\start.lock`이 없으며, 작업 관리자에 `codex app-server`가 없다.
+7. 각 창에서 응답 중 Ctrl+C를 한 번 눌러 응답만 멈추고 창이 유지되는지, `/exit`로 종료되는지 확인한다(Claude·Codex 각각).
+8. 창을 연 채로 start를 다시 실행하면 창이 두 개 더 열리고 오류가 없다.
+9. `node workflow.mjs start --model-a sonnet --model-b <Codex 모델 ID> --no-model-prompt` 후 각 CLI의 상태 표시(`/status` 등)에서 모델을 확인한다.
+10. B만 쓰는 작업 방식으로 start하면 창이 하나만 열린다.
+11. PATH에서 codex를 뺀 터미널에서 start하면 창이 열리기 전에 버전 문구 없는 오류(doctor 안내)로 멈춘다.
+12. 위 결과를 “실제 CLI 실행” 근거로 구분해 [MVP_STATUS.md](MVP_STATUS.md)에 기록한다.
+
+macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동화 권한 창이 뜨는지와 `.workflow/runtime/start/`의 `.command` 파일을 함께 본다.
+
+### (이력) `start`가 문서를 넣는 방식과 1단계 위험 — ③ 조사
+
+④ 이전(③, 코드 변경 없음)의 조사입니다. 아래 native 경로는 ④ 이후 자동 인계가 켜진 작업 방식(2단계)에서만 쓰입니다. 위험 평가 끝의 “결정 필요”는 ④에서 A안으로 결정했습니다.
 
 근거 구분: 생성 코드 읽기와 이 Linux 컨테이너의 자동 확인입니다. Windows·macOS에서 실제 CLI 창을 열지 않았고 실제 모델 실행도 없습니다. 줄 번호는 ZIP 템플릿 원본(`web/*-template.mjs`) 기준입니다.
 
@@ -42,7 +77,11 @@
 
 결정 필요: 1단계 start를 “새 터미널에서 공식 CLI를 첫 프롬프트 인자로 실행”하는 단순 경로(버전 고정·hook·app-server·host 없음)로 바꿀지, 지금 경로를 유지하고 허용 버전만 갱신할지 정합니다. 2단계 자동 인계를 아래 “단계마다 새 프롬프트” 방식으로 가면 native 연결이 자동 인계에도 필요 없어지므로 함께 정하는 것이 자연스럽습니다. 실행기 재작성은 ③ 범위가 아니어서 바꾸지 않았습니다.
 
-### ZIP 안 자동 인계 안내 문구 — 검토(③에서 바꾸지 않음)
+### ZIP 안 자동 인계 안내 문구 — ④에서 정리
+
+④에서 아래 세 곳을 정리했습니다. 1단계 README-workflow.md는 단순 시작판으로 따로 만들어 “단계를 명시적으로 설정하세요” 문장과 “요청과 자동 인계”·자동 종료 설명이 빠졌습니다. START 문서의 마지막 문장은 위 “ZIP 문서” 항목의 문구로 바꿨습니다. start 마지막 출력은 자동 인계가 꺼진 방식이 이제 단순 경로를 타므로 1단계 안내 세 줄로 대체됐습니다(native 경로의 그 문자열은 코드를 바꾸지 않아 남아 있지만 자동 인계가 켜진 경우에만 실행되므로 출력되지 않습니다). 기록 OFF ZIP의 `sync` 안내는 2단계 항목 그대로입니다. 아래는 ③ 당시 기록입니다.
+
+#### (이력) ③ 검토 — 바꾸지 않음
 
 자동 인계 OFF ZIP은 에이전트에게 `run --detach` 같은 인계 절차를 지시하지 않습니다. START-A/B.md는 “이 작업 방식은 자동 인계가 꺼져 있습니다 … run 명령을 호출하지 마세요”이고, WORKFLOW.md는 “사용: 아니오 … 실행 단계가 설정되지 않았습니다”입니다. `--detach`는 `workflow.mjs`의 `--help` 출력과 실행기(`.workflow/lib/handoff.mjs`)에만 있습니다. 다만 1단계 화면에 없는 단계 편집기를 가리키는 문장이 세 곳 남아 있습니다.
 
@@ -69,11 +108,12 @@
 ### 자동 인계 — 2단계로 이동(2026-10-15 사용자 결정, ③)
 
 - **이유:** 자동 인계는 템플릿에 따라 흐름·반복·질문 지점·담당별 권한이 달라지므로 템플릿을 확정한 뒤 2단계에서 다룹니다.
-- **화면:** `web/features.mjs`의 `AUTO_HANDOFF_AVAILABLE`(`false`) 한 곳에서 끕니다. 세부 실행 설정의 자동 인계 영역(체크박스·단계 편집기·요약)과 WORKFLOW.md 입력의 자동 인계 안내를 숨겼고, 사용법 대화상자와 v1 변환 안내 문구를 1단계 기준으로 고쳤습니다. 처음 대화할 담당과 담당별 모델·권한 설정은 그대로 보입니다.
+- **화면:** `web/features.mjs`의 `AUTO_HANDOFF_AVAILABLE`(`false`) 한 곳에서 끕니다. 세부 실행 설정의 자동 인계 영역(체크박스·단계 편집기·요약)과 WORKFLOW.md 입력의 자동 인계 안내를 숨겼고, 사용법 대화상자와 v1 변환 안내 문구를 1단계 기준으로 고쳤습니다. 처음 대화할 담당과 담당별 모델 설정은 그대로 보입니다. 담당별 파일 수정 권한(자동 작업 전용)은 ④부터 같은 스위치로 숨깁니다.
 - **ZIP·미리보기:** 모든 작업 방식의 자동 인계를 기본 꺼짐 값(`createDisabledHandoff()`)으로 바꿔 만듭니다(`web/export-config.mjs`의 `configurationForDownload`). 브라우저 저장 구성이나 불러온 JSON에서 켜져 있어도 같고, 숨긴 단계 설정에 오류가 있어도 다운로드를 막지 않습니다. 1단계 화면에서 만드는 꺼짐 구성(단계 없음)의 ZIP은 그대로입니다. 예전에 단계를 만든 뒤 끈 구성은 숨은 단계 목록이 ZIP의 `project.json`·`WORKFLOW.md`에서 빠집니다.
 - **보존:** 브라우저 저장 구성은 다시 쓰지 않고, 구성 백업(`configurationForBackup`)에는 사용자의 원래 자동 인계 설정(단계 그래프 포함)을 그대로 남깁니다. 사용자가 작성한 작업 내용이며 민감 정보가 아니기 때문입니다. 웹 기록 설정(삭제하기로 한 예전 기록 서버를 가리키는 연결 정보)은 ②에서 구성 백업에도 넣지 않기로 했으므로 처리가 다릅니다. 이 화면에서 만든 백업을 다시 불러와도 단계 그래프는 남습니다(웹 기록 정보는 지워짐).
 - **코드 보관:** 단계 편집기(`web/app.mjs`의 `renderHandoff` 등), `web/handoff-model.mjs`, ZIP의 `run`/`resume` 실행기(`web/handoff-runtime.mjs`), native 연결·자동 종료 템플릿과 그 시험(`tests/handoff-*`, `provider-pairs`, `native-*`, `window-pairs`, `terminal-lifecycle` 등)은 그대로입니다.
-- **되살리는 방법:** `AUTO_HANDOFF_AVAILABLE`을 `true`로 바꾸면 편집기·요약·WORKFLOW.md 입력 안내가 다시 보이고 ZIP에 저장된 자동 인계 설정이 그대로 들어갑니다. 사용법 대화상자의 “자동 인계가 필요하면 세부 실행 설정에서 단계를 추가하세요” 문장과 1단계 동작을 고정하는 `tests/mvp1-scope.test.mjs`도 같이 고칩니다. 단, 아래 방식 결정에 따라 실행기 자체가 바뀔 수 있습니다.
+- **되살리는 방법:** `AUTO_HANDOFF_AVAILABLE`을 `true`로 바꾸면 편집기·요약·WORKFLOW.md 입력 안내·담당별 파일 수정 권한이 다시 보이고 ZIP에 저장된 자동 인계 설정이 그대로 들어갑니다. 사용법 대화상자의 “자동 인계가 필요하면 세부 실행 설정에서 단계를 추가하세요” 문장과 1단계 동작을 고정하는 `tests/mvp1-scope.test.mjs`도 같이 고칩니다. 단, 아래 방식 결정에 따라 실행기 자체가 바뀔 수 있습니다.
+- **start 경로(④):** native 시작(Claude 버전 확인·hook·세션 inbox, Codex app-server·원격 resume, 자동 종료용 터미널 host, 시작 잠금·세션 기록)은 이제 자동 인계가 켜진 작업 방식에서만 씁니다. 자동 인계가 꺼진 방식은 2단계에서도 단순 시작을 씁니다. 2단계에서 정할 것: 켠 방식과 끈 방식을 한 ZIP에서 섞어 쓸 때 단순 시작이 열린 native 창을 검사하지 않는 문제, 1단계 ZIP에서 2단계 모듈(`native-*`·`handoff`·`terminal-lifecycle`·`reporter` 등)을 뺄지(지금은 포함). 아래 “단계마다 새 프롬프트” 방식으로 가면 native 시작 분기 자체를 삭제할 수 있습니다.
 - 2026-10-14 Windows 네 조합 실기의 인계·질문·재개·완료 근거는 지금 경로(native 연결)의 이력으로 남깁니다. macOS 실기와 단계 중 창 소실 감시는 남아 있습니다.
 
 #### 구현 방식 후보: 단계마다 새 프롬프트(공식 비대화형 실행) — 검토 중
@@ -91,7 +131,7 @@
   1. 작업 표시 위치: 작업이 열린 CLI 창이 아니라 실행기 로그로 보이는 것을 받아들일지(위 이력의 요구와 충돌합니다).
   2. 허용 범위 기본값: 읽기 전용 / 프로젝트 안 파일 수정 / 명령 실행·네트워크 중 무엇을 기본으로 할지, 템플릿·담당별로 다르게 둘지.
   3. 질문 뒤 재개할 때 이전 대화 맥락을 어디까지 다시 넘길지.
-- 1단계 start와의 관계: 이 방식이면 위 1단계 조사의 native 연결이 자동 인계에도 필요 없어지므로 start 단순화 결정과 함께 정합니다.
+- 1단계 start와의 관계: 1단계 start는 ④에서 단순 경로로 바꿨습니다. 이 방식이면 native 연결이 자동 인계에도 필요 없어지므로 launcher의 native 시작 분기와 관련 모듈을 함께 정리할 수 있습니다.
 
 ### 작업 현황·웹 기록 — 코드 보관, 화면 숨김
 
@@ -174,7 +214,7 @@
 - 프로젝트 이름·컨텍스트 입력, 실제 생성 파일의 오른쪽 트리와 ZIP 내용 보기.
 - 로고 제거, Workflow Studio 가제 표기, JetBrains Mono NL Nerd Font Mono와 어두운 터미널 색상.
 - 새 구성과 새 작업 방식은 빈 지침으로 시작. 기존 사용자 저장 구성은 보존.
-- 세부 실행·모델·권한은 접힌 영역에 유지. 웹 기록 연결 옵션과 상단의 작업 현황 메뉴는 2026-10-15부터 1단계 화면에서 숨김(`web/features.mjs`).
-- 세부 실행 설정의 자동 인계 영역도 2026-10-15(③)부터 숨김. 세부 실행 설정에는 처음 대화할 담당만 보이고, 모델·파일 수정 권한은 담당별 “모델 · 권한 설정”에 그대로 있음(`web/features.mjs`의 `AUTO_HANDOFF_AVAILABLE`).
+- 세부 실행·모델 설정은 접힌 영역에 유지. 웹 기록 연결 옵션과 상단의 작업 현황 메뉴는 2026-10-15부터 1단계 화면에서 숨김(`web/features.mjs`).
+- 세부 실행 설정의 자동 인계 영역도 2026-10-15(③)부터 숨김. 세부 실행 설정에는 처음 대화할 담당만 보임. ④부터 담당별 파일 수정 권한(자동 작업 전용)도 숨기고 접힘 영역은 “모델 설정”(기본 모델만)으로 표시. 저장값은 유지(`web/features.mjs`의 `AUTO_HANDOFF_AVAILABLE`).
 
 최종 제품명과 로고는 정하지 않았다. 새 로고나 프리셋을 임의로 채우지 않는다.
