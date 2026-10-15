@@ -7,8 +7,11 @@ import {pathToFileURL} from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import {buildPackageFiles,createDefaults} from '../web/package.mjs';
+import {createDisabledHandoff} from '../web/handoff-model.mjs';
 
 const SECRET='fixture-secret-never-print@example.invalid';
+// Automatic handoff off: start opens each official CLI directly (simple start), as in every stage-1 ZIP.
+function simpleConfig(mutate){const config=createDefaults();mutate?.(config);for(const workflow of config.workflows)workflow.handoff=createDisabledHandoff();return config;}
 async function fixture(t,config=createDefaults(),{fakeProviders=false}={}){
   const root=await mkdtemp(path.join(os.tmpdir(),'workflow-doctor-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -297,6 +300,83 @@ test('schema 1 startup preserves raw configuration and continues without executa
   const selected=await module.loadPreparationConfiguration({root,workflowId:'design-build'});assert.deepEqual(selected.config,config);assert.equal(selected.workflow.handoff,undefined);
   const result=cli(['start','--workflow','design-build','--dry-run']);assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).workflowId,'design-build');
   const report=await module.runDoctor({root,...dependencies()});assert.equal(report.ok,true);assert.equal(report.checks.find(check=>check.id==='workflow.handoff').code,'HANDOFF_DISABLED');
+  assert.deepEqual(await treeSnapshot(root),before);
+});
+
+test('simple start doctor shows any CLI version as reference and checks authentication once per CLI',async t=>{
+  const {root,module}=await fixture(t,simpleConfig());const before=await treeSnapshot(root);
+  for(const versions of [{claude:'2.1.300',codex:'0.170.0'},{claude:'2.1.295',codex:'0.161.0'}]){
+    const mock=dependencies({versions}),report=await module.runDoctor({root,...mock});
+    assert.equal(report.ok,true);assert.equal(report.exitCode,0);assert.equal(report.startMode,'simple');
+    for(const cli of ['claude','codex']){
+      const version=report.checks.find(item=>item.id===cli+'.version');
+      assert.deepEqual([version.status,version.code,version.version],['info','CLI_VERSION_DETECTED',versions[cli]]);
+      assert.equal(report.checks.find(item=>item.id===cli+'.auth').status,'pass');
+    }
+    assert.deepEqual(mock.calls.map(call=>call.args),[['claude','--version'],['claude','auth','status'],['codex','--version'],['codex','login','status']]);
+    assert.equal(report.checks.some(item=>/UNSUPPORTED|PROTOCOL|VERIFIED|NOT_CHECKED/.test(item.code)||/\.(live_test|saved_sessions)$/.test(item.id)),false);
+    assert.equal(report.checks.find(item=>item.id==='workflow.handoff').code,'HANDOFF_DISABLED');
+    const text=module.formatDoctorReport(report);assert.match(text,/Start: simple/);assert.match(text,/Version: /);assert.match(text,/do not prove model access/);
+    assert.doesNotMatch(JSON.stringify(report)+text,/fixture-secret|2\.1\.29[69]/);
+  }
+  assert.deepEqual(await treeSnapshot(root),before);
+});
+
+test('simple start doctor warns on an unreadable version or login status and fails a missing login',async t=>{
+  const {root,module}=await fixture(t,simpleConfig());
+  const malformed=dependencies({versions:{claude:'not-a-version'}}),unreadable=await module.runDoctor({root,...malformed});
+  assert.deepEqual(['status','code','version'].map(key=>unreadable.checks.find(item=>item.id==='claude.version')[key]),['warning','CLI_VERSION_UNKNOWN',null]);
+  assert.equal(unreadable.checks.find(item=>item.id==='claude.auth').status,'pass','authentication is still checked');
+  assert.equal(malformed.calls.length,4);assert.equal(unreadable.ok,true);
+  const signedOut=await module.runDoctor({root,...dependencies({auth:{codex:false}})});
+  assert.deepEqual(['status','code','loggedIn'].map(key=>signedOut.checks.find(item=>item.id==='codex.auth')[key]),['fail','AUTH_MISSING',false]);
+  assert.equal(signedOut.ok,false);assert.equal(signedOut.exitCode,1);
+  const failing=dependencies({failures:{claude:{status:null,error:Object.assign(new Error(SECRET),{code:'ETIMEDOUT'}),stdout:SECRET,stderr:SECRET}}});
+  const unknown=await module.runDoctor({root,...failing});
+  assert.deepEqual(['status','code','loggedIn'].map(key=>unknown.checks.find(item=>item.id==='claude.auth')[key]),['warning','AUTH_UNKNOWN',null]);
+  assert.equal(unknown.checks.find(item=>item.id==='claude.version').status,'warning');
+  assert.deepEqual(failing.calls.map(call=>call.args),[['claude','--version'],['claude','auth','status'],['codex','--version'],['codex','login','status']]);
+  assert.equal(unknown.ok,true);assert.doesNotMatch(JSON.stringify(unknown),/fixture-secret/);
+  const federated=dependencies(),manual=await module.runDoctor({root,...federated,environment:{OPENAI_IDENTITY_TOKEN_FILE:SECRET}});
+  assert.deepEqual(['status','code'].map(key=>manual.checks.find(item=>item.id==='codex.auth')[key]),['warning','AUTH_MANUAL_CHECK_REQUIRED']);
+  assert.ok(federated.calls.every(call=>call.args.join(' ')!=='codex login status'));assert.doesNotMatch(JSON.stringify(manual),/fixture-secret/);
+});
+
+test('simple start doctor skips native-only checks and treats a saved project edit mode as unused',async t=>{
+  const {root,module}=await fixture(t,simpleConfig(config=>{config.workflows[0].agents[0].editMode='project';}));
+  await mkdir(path.join(root,'.workflow/runtime'),{recursive:true});
+  await writeFile(path.join(root,'.workflow/runtime/sessions.json'),JSON.stringify({schemaVersion:1,root,workflowId:'other',configHash:'a'.repeat(64),token:SECRET}));
+  const before=await treeSnapshot(root);
+  const report=await module.runDoctor({root,...dependencies({versions:{codex:'0.162.1'}})});
+  assert.equal(report.ok,true);
+  assert.deepEqual(['status','code'].map(key=>report.checks.find(item=>item.id==='workflow.permissions')[key]),['info','EDIT_MODE_NOT_USED']);
+  assert.equal(report.checks.some(item=>item.id.endsWith('.saved_sessions')||item.id.endsWith('.live_test')),false);
+  assert.equal(report.checks.find(item=>item.id==='codex.version').status,'info');
+  const mac=await module.runDoctor({root,...dependencies(),platform:'darwin'});
+  assert.deepEqual(['status','code'].map(key=>mac.checks.find(item=>item.id==='os.live_test')[key]),['warning','MACOS_START_UNVERIFIED']);
+  assert.doesNotMatch(mac.checks.find(item=>item.id==='os.live_test').message,/window-close|handoff/);
+  const linux=await module.runDoctor({root,...dependencies(),platform:'linux'});
+  assert.equal(linux.checks.find(item=>item.id==='os').status,'fail');assert.equal(linux.ok,false);
+  assert.doesNotMatch(JSON.stringify([report,mac,linux]),/fixture-secret/);
+  assert.deepEqual(await treeSnapshot(root),before);
+  // Automatic handoff on keeps the native start checks for the same settings.
+  const native=createDefaults();native.workflows[0].agents[0].editMode='project';
+  const nativeFixture=await fixture(t,native);
+  await mkdir(path.join(nativeFixture.root,'.workflow/runtime'),{recursive:true});
+  await writeFile(path.join(nativeFixture.root,'.workflow/runtime/sessions.json'),JSON.stringify({schemaVersion:1,root:nativeFixture.root,workflowId:'other',configHash:'a'.repeat(64)}));
+  const nativeReport=await nativeFixture.module.runDoctor({root:nativeFixture.root,...dependencies(),platform:'darwin'});
+  assert.equal(nativeReport.startMode,'native');assert.equal(nativeReport.checks.find(item=>item.id==='workflow.permissions').code,'EDIT_MODE_UNSUPPORTED');
+  assert.equal(nativeReport.checks.find(item=>item.id==='codex.saved_sessions').code,'SAVED_BINDING_MISMATCH');
+  assert.equal(nativeReport.checks.find(item=>item.id==='os.live_test').code,'MACOS_WINDOW_GUARD_UNIMPLEMENTED');
+});
+
+test('generated simple start doctor reports an older official CLI version without failing it',async t=>{
+  const {root,cli}=await fixture(t,simpleConfig(),{fakeProviders:true});const before=await treeSnapshot(root);
+  const result=cli(['doctor','--json'],{DOCTOR_FIXTURE_CASE:'old'});
+  const report=JSON.parse(result.stdout);assert.equal(report.startMode,'simple');
+  assert.deepEqual(report.checks.filter(item=>/\.(version|auth)$/.test(item.id)).map(item=>[item.id,item.status,item.version??item.loggedIn]),[['claude.version','info','2.1.295'],['claude.auth','pass',true],['codex.version','info','0.161.0'],['codex.auth','pass',true]]);
+  assert.equal(result.status,report.checks.some(item=>item.status==='fail')?1:0);
+  assert.doesNotMatch(result.stdout+result.stderr,/fixture-secret|UNEXPECTED_COMMAND|FORBIDDEN/);
   assert.deepEqual(await treeSnapshot(root),before);
 });
 
