@@ -1,5 +1,24 @@
-/** Source copied into each ZIP. No persistent local connector is installed. */
-export function getLauncherSource() {
+// The stage-2 help line, unchanged since automatic handoff and web records moved to stage 2.
+const STAGE_TWO_HELP = String.raw`  console.log('Workflow Studio\n\n  node workflow.mjs doctor [--workflow ID] [--json]\n  node workflow.mjs context --agent A|B [--workflow ID]\n  node workflow.mjs start [--workflow ID] [--dry-run]\n  node workflow.mjs run --request-file FILE [--workflow ID] [--dry-run] [--detach]\n  node workflow.mjs resume RUN_ID --answer-file FILE [--detach]\n  node workflow.mjs resume RUN_ID --retry [--detach]\n  node workflow.mjs status [RUN_ID]\n  node workflow.mjs sync [RUN_ID]\n  node workflow.mjs connect --token-file FILE\n  node workflow.mjs connect --client-id REGISTERED_ID --redirect-uri LOOPBACK_URL\n\nContext reads assigned UTF-8 documents as ASCII-escaped JSON; it never starts sessions or creates helper files. Doctor only checks local preparation; it does not start sessions, log in, install CLIs, or prove AI execution. Web reporting is optional. Use the same --workflow ID for start and run; this does not change the saved default.\nstart opens one new terminal window per enabled agent and runs its official CLI interactively with a first prompt to read its documents; it needs no specific CLI version and keeps no session records or lock. Running it again opens new windows. Only a workflow with automatic handoff on binds native sessions at start; there, inside an agent CLI use run or resume with --detach, then finish that turn so its native session can accept the workflow stage. Node.js 20+ and installed, signed-in official CLIs are required.');`;
+// A stage-1 ZIP lists only its own commands and says once that the stage-2 ones are not used.
+const STAGE_ONE_HELP = String.raw`  console.log('Workflow Studio\n\n  node workflow.mjs doctor [--workflow ID] [--json]\n  node workflow.mjs context --agent A|B [--workflow ID]\n  node workflow.mjs start [--workflow ID] [--dry-run]\n\nContext reads assigned UTF-8 documents as ASCII-escaped JSON; it never starts sessions or creates helper files. Doctor only checks local preparation; it does not start sessions, log in, install CLIs, or prove AI execution. Use the same --workflow ID for doctor and start; this does not change the saved default.\nstart opens one new terminal window per enabled agent and runs its official CLI interactively with a first prompt to read its documents; it needs no specific CLI version and keeps no session records or lock. Running it again opens new windows. After start, ask each agent directly in its window. Node.js 20+ and installed, signed-in official CLIs are required.\n\nThis is a stage-1 ZIP: automatic handoff and web records are stage-2 features, so run, resume, status, sync and connect are not used here.\n이 ZIP은 1단계 구성이라 자동 인계·웹 기록(2단계)을 쓰지 않습니다. start 뒤에는 각 담당의 창에 직접 요청하세요.');`;
+// In a stage-1 ZIP the stage-2 commands only say so: no runner, outbox, log or connection file.
+// Exit status as before: status and sync alone succeed with nothing to show or send (0);
+// a named run, an invalid option, run, resume and connect did not do what was asked (1).
+const STAGE_ONE_COMMANDS = String.raw`// Stage-1 ZIP: automatic handoff and web records are stage-2 features, so their commands only explain that.
+if(['run','resume','status','sync','connect'].includes(argv[0])){
+  const result={run:['no workflow run was started','작업을 시작하지 않았습니다'],resume:['no run was resumed','재개할 실행이 없습니다'],status:['there are no automatic handoff runs to show','표시할 자동 인계 실행이 없습니다'],sync:['nothing was sent to the web','웹으로 보낸 것이 없습니다'],connect:['there is no web connection to set up','연결할 웹 기록이 없습니다']}[argv[0]];
+  const message=argv[0]+' is a stage-2 command (automatic handoff and web records). This stage-1 ZIP does not use them, so '+result[0]+'.\n이 ZIP은 1단계 구성이라 자동 인계·웹 기록을 쓰지 않으므로 '+result[1]+'. 할 일은 각 담당의 창에 직접 요청하세요.';
+  if(argv.length===1&&['status','sync'].includes(argv[0])){console.log(message);process.exit(0);}
+  console.error(message);process.exit(1);
+}
+`;
+
+/** Source copied into each ZIP. No persistent local connector is installed.
+ * stageOne (web/package.mjs isStageOnePackage: automatic handoff off in every workflow and no
+ * web records) only changes the help and answers the stage-2 commands with a short note;
+ * otherwise the source is the stage-2 launcher unchanged. */
+export function getLauncherSource({stageOne=false}={}) {
   return String.raw`#!/usr/bin/env node
 import {readFile, mkdir, writeFile, chmod} from 'node:fs/promises';
 import path from 'node:path';
@@ -17,11 +36,11 @@ const powershell=path.join(process.env.SystemRoot||'C:/Windows','System32/Window
 const childEnv=childEnvironment();
 
 if (help) {
-  console.log('Workflow Studio\n\n  node workflow.mjs doctor [--workflow ID] [--json]\n  node workflow.mjs context --agent A|B [--workflow ID]\n  node workflow.mjs start [--workflow ID] [--dry-run]\n  node workflow.mjs run --request-file FILE [--workflow ID] [--dry-run] [--detach]\n  node workflow.mjs resume RUN_ID --answer-file FILE [--detach]\n  node workflow.mjs resume RUN_ID --retry [--detach]\n  node workflow.mjs status [RUN_ID]\n  node workflow.mjs sync [RUN_ID]\n  node workflow.mjs connect --token-file FILE\n  node workflow.mjs connect --client-id REGISTERED_ID --redirect-uri LOOPBACK_URL\n\nContext reads assigned UTF-8 documents as ASCII-escaped JSON; it never starts sessions or creates helper files. Doctor only checks local preparation; it does not start sessions, log in, install CLIs, or prove AI execution. Web reporting is optional. Use the same --workflow ID for start and run; this does not change the saved default.\nstart opens one new terminal window per enabled agent and runs its official CLI interactively with a first prompt to read its documents; it needs no specific CLI version and keeps no session records or lock. Running it again opens new windows. Only a workflow with automatic handoff on binds native sessions at start; there, inside an agent CLI use run or resume with --detach, then finish that turn so its native session can accept the workflow stage. Node.js 20+ and installed, signed-in official CLIs are required.');
+${stageOne?STAGE_ONE_HELP:STAGE_TWO_HELP}
   console.log('\nStart models: --model-a ID --model-b ID --no-model-prompt\nIn an interactive terminal, start asks for each enabled agent model. Enter keeps the saved value; default (or menu 0) uses that CLI\'s existing default. Explicit model flags skip that agent\'s question. Noninteractive and dry-run starts use flags, then web defaults, then CLI defaults without prompting. This changes only the new project sessions, not project.json or global CLI settings.');
   process.exit(0);
 }
-if (argv[0]!=='doctor'&&Number(process.versions.node.split('.')[0]) < 20) {console.error('Node.js 20 or newer is required.');process.exit(1);}
+${stageOne?STAGE_ONE_COMMANDS:''}if (argv[0]!=='doctor'&&Number(process.versions.node.split('.')[0]) < 20) {console.error('Node.js 20 or newer is required.');process.exit(1);}
 const taskCommand = ['run','resume','status','sync'].includes(argv[0]);
 const connectCommand=argv[0]==='connect';
 let preparation,preparationModule;

@@ -295,11 +295,19 @@ export function listPackagePaths(input) {
   return packageFileDefinitions(normalizeConfig(input)).map(file=>file.path);
 }
 
+/** A stage-1 ZIP: automatic handoff is off in every workflow and web records are not selected,
+ * which is what the stage-1 page always downloads (export-config.mjs). Its workflow.mjs and doctor
+ * describe only the stage-1 flow; any other configuration (stage 2) keeps them unchanged. */
+export function isStageOnePackage(config) {
+  return config.reporting?.enabled!==true&&config.workflows.every(workflow=>workflow.handoff?.enabled!==true);
+}
+
 function packageFileDefinitions(config) {
+  const stageOne=isStageOnePackage(config);
   const files=[
     {path:'README-workflow.md',content:packageReadme(config)},
-    {path:'workflow.mjs',content:getLauncherSource()},
-    {path:'.workflow/lib/doctor.mjs',content:getDoctorSource({normalizeConfig,validateConfig})},
+    {path:'workflow.mjs',content:getLauncherSource({stageOne})},
+    {path:'.workflow/lib/doctor.mjs',content:getDoctorSource({normalizeConfig,validateConfig,stageOne})},
     // Always included: any workflow with automatic handoff off starts through it.
     {path:'.workflow/lib/simple-start.mjs',content:getSimpleStartSource()},
     {path:'.workflow/lib/model.mjs',content:getHandoffModelSource()},
