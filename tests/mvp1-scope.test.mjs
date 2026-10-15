@@ -225,19 +225,37 @@ test('the automatic handoff area and its field help ship hidden while the other 
   assert.doesNotMatch(guide, /자동 인계|단계를 추가/);
 });
 
-test('the page never reveals the handoff area and still renders the model and permission settings', async t => {
+test('the page never reveals the handoff area and still renders the model settings', async t => {
   const config = customised({handoff:true});
   config.defaultWorkflowId = 'build-review'; // open the workflow whose A has a saved model
   const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
   for (const selector of ['#handoff-pane', '#handoff-summary', '#workflow-steps-handoff-help']) assert.equal(page.element(selector).hiddenWrites.includes(false), false, selector + ' must stay hidden');
   assert.equal(page.element('#execution-settings').hiddenWrites.includes(true), false);
   const fields = elementsWithin(page.element('#agent-editors')).filter(item => item.dataset.agentField);
-  for (const agent of ['A', 'B']) for (const field of ['enabled', 'role', 'cli', 'instructions', 'model', 'editMode']) {
+  for (const agent of ['A', 'B']) for (const field of ['enabled', 'role', 'cli', 'instructions', 'model']) {
     const control = fields.find(item => item.dataset.agentId === agent && item.dataset.agentField === field);
     assert.ok(control && !control.isHidden && !control.disabled, `${agent} ${field} must stay editable`);
   }
   assert.equal(fields.find(item => item.dataset.agentId === 'A' && item.dataset.agentField === 'model').value, 'fixture-model-a');
   assert.deepEqual(page.element('#primary-agent').children.map(option => option.value), ['A', 'B']);
+  assert.deepEqual(page.requests, []);
+});
+
+test('the automatic-work file edit mode is not shown in stage 1 and its saved value is kept', async t => {
+  const config = customised();
+  config.defaultWorkflowId = 'build-review';
+  config.workflows[0].agents[1].editMode = 'project';
+  const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
+  const elements = elementsWithin(page.element('#agent-editors'));
+  assert.equal(elements.some(item => item.dataset.agentField === 'editMode'), false, 'the edit-mode select is stage 2 (AUTO_HANDOFF_AVAILABLE)');
+  const summaries = elements.filter(item => item.tagName === 'SUMMARY').map(item => item.children.map(child => child.text ?? child.textContent ?? '').join('') || item.textContent);
+  assert.ok(summaries.includes('모델 설정') && !summaries.some(text => /권한/.test(text ?? '')), JSON.stringify(summaries));
+  // Hidden is not erased: the browser copy, the ZIP and the backup keep the saved value.
+  assert.equal(JSON.parse(page.storage.get(KEY)).workflows[0].agents[1].editMode, 'project');
+  const saved = expectLocalPackage(await downloadedZip(page), config);
+  assert.equal(saved.workflows[0].agents[1].editMode, 'project');
+  await page.fire('#export-config', 'click');
+  assert.equal(JSON.parse(await page.downloads.at(-1).text()).workflows[0].agents[1].editMode, 'project');
   assert.deepEqual(page.requests, []);
 });
 

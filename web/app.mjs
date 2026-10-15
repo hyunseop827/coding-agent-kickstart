@@ -99,12 +99,17 @@ function renderAgents() {
     const upload = node('button', 'inline-button', '파일 불러오기'); upload.type = 'button'; upload.dataset.importTarget = agent.id; upload.disabled = !agent.enabled; upload.setAttribute('aria-label', agent.id + ' 지침 파일에서 가져오기'); title.append(upload);
     const instructions = node('textarea'); instructions.rows = 5; instructions.value = agent.instructions; instructions.placeholder = '이 담당의 절차와 완료 조건을 적어주세요.'; instructions.dataset.agentId = agent.id; instructions.dataset.agentField = 'instructions'; instructions.disabled = !agent.enabled; instructions.setAttribute('aria-label', agent.id + '에게 줄 지침');
     label.append(title, instructions); body.append(label);
-    const options = node('details', 'agent-options'); options.id = 'agent-options-' + agent.id; options.open = open.has(options.id); options.append(node('summary', '', '모델 · 권한 설정'));
+    const options = node('details', 'agent-options'); options.id = 'agent-options-' + agent.id; options.open = open.has(options.id); options.append(node('summary', '', AUTO_HANDOFF_AVAILABLE ? '모델 · 권한 설정' : '모델 설정'));
     const model = node('input'); model.value = agent.model || ''; model.maxLength = 160; model.placeholder = 'CLI 기본 모델'; model.autocomplete = 'off'; model.spellcheck = false; model.dataset.agentId = agent.id; model.dataset.agentField = 'model'; model.disabled = !agent.enabled; model.setAttribute('aria-label', agent.id + ' 기본 모델 (선택)');
     const modelField = makeField('기본 모델 (선택)', model); modelField.append(node('span', 'field-help', '시작할 때 다시 선택할 수 있습니다. CLI를 바꾸면 초기화됩니다.')); options.append(modelField);
-    const editMode = node('select'); editMode.dataset.agentId = agent.id; editMode.dataset.agentField = 'editMode'; editMode.disabled = !agent.enabled; editMode.setAttribute('aria-label', agent.id + ' 자동 작업 파일 수정 권한');
-    for (const [value, text] of [['configured','CLI 기존 설정 따르기'],['project','파일 수정 허용 (현재 미지원)']]) { const option = node('option','',text); option.value = value; option.disabled = value === 'project'; editMode.append(option); }
-    editMode.value = agent.editMode || 'configured'; options.append(makeField('파일 수정 권한', editMode)); body.append(options); card.append(body); holder.append(card);
+    // The file edit mode applies only to automatic handoff (stage 2, features.mjs). Stage-1 start keeps
+    // each CLI's own permission settings, so the field is not shown; the saved value is kept as is.
+    if (AUTO_HANDOFF_AVAILABLE) {
+      const editMode = node('select'); editMode.dataset.agentId = agent.id; editMode.dataset.agentField = 'editMode'; editMode.disabled = !agent.enabled; editMode.setAttribute('aria-label', agent.id + ' 자동 작업 파일 수정 권한');
+      for (const [value, text] of [['configured','CLI 기존 설정 따르기'],['project','파일 수정 허용 (현재 미지원)']]) { const option = node('option','',text); option.value = value; option.disabled = value === 'project'; editMode.append(option); }
+      editMode.value = agent.editMode || 'configured'; options.append(makeField('파일 수정 권한', editMode));
+    }
+    body.append(options); card.append(body); holder.append(card);
   }
   const primary = $('#primary-agent'); primary.replaceChildren();
   for (const agent of workflow.agents.filter(a => a.enabled)) { const option = node('option', '', agent.id + ' · ' + (agent.role || '역할 미작성')); option.value = agent.id; primary.append(option); }
