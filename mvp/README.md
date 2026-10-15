@@ -98,6 +98,8 @@ npm test
 npm run build:static
 ```
 
+저장소 루트의 테스트 전용 CI(`.github/workflows/ci.yml`)는 push·pull request마다 Node 22.x에서 의존성 설치 없이 `npm test`와 `node scripts/export-static.mjs`만 실행하며 배포·비밀값을 사용하지 않습니다.
+
 Sites 테스트 빌드는 `npm run build`, 로컬 개발은 `npm run dev`입니다. 최초 Sites 로컬 DB는 기존 `drizzle/0000_confused_havok.sql`로 준비합니다. Sites의 `.openai/hosting.json`과 소유자 전용 접근은 유지합니다.
 
 일반 기록 서버 개발은 `WORKFLOW_ADMIN_SECRET`을 환경에 설정한 뒤 `npm run start:portable`로 실행합니다. 이 서버는 웹 기록을 선택한 경우의 선택 배포이며 ZIP 사용자가 설치해야 할 로컬 연결 프로그램이 아닙니다.

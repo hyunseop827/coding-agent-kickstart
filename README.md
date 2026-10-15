@@ -8,7 +8,9 @@
 
 개인용 대시보드도 구현했습니다. 새 기기에서 `#records`로 바로 들어가 소유자 암호로 로그인하고 프로젝트의 현재 단계·담당·시도·질문·결과와 영속 완료 알림을 조회합니다. 알림 읽음 상태는 새로고침·서버 재시작·CLI 중복 재전송 뒤에도 유지됩니다. 기본 생성기는 여전히 기록 서버에 연결하지 않으며 브라우저 검증에서 API 요청 0회를 확인했습니다.
 
-최신 전체 시험은 **364/364 통과, 실패·skip 0**입니다. 로컬 브라우저에서는 독립 로그인→질문→완료·읽음→새로고침, 390px 모바일 가로 넘침 없음·콘솔 오류 0을 확인했습니다. 로컬·원격 브라우저에서 받은 ZIP은 각각 27개 파일이 현재 생성 결과와 바이트가 일치하고 11개 모듈 문법 검사·시작 dry-run을 통과했습니다([로컬 근거](mvp/artifacts/dashboard-final-zip-proof.json), [원격 근거](mvp/artifacts/dashboard-remote-zip-proof.json)). 이 ZIP으로 실제 모델 작업을 다시 실행하지는 않았습니다. 상세 근거는 [MVP 검증 기록](mvp/MVP_STATUS.md)을 따릅니다.
+2026-10-15에 테스트 전용 CI(`.github/workflows/ci.yml`: push·pull request마다 Node 22.x에서 `mvp/`의 `npm test`와 정적 export 확인, 배포·비밀값 없음)를 추가했고, 같은 날 Linux 전체 시험은 373개 중 370 통과·3 skip(Windows 전용)·실패 0입니다.
+
+2026-10-14 당시 전체 시험은 **364/364 통과, 실패·skip 0**이었습니다. 로컬 브라우저에서는 독립 로그인→질문→완료·읽음→새로고침, 390px 모바일 가로 넘침 없음·콘솔 오류 0을 확인했습니다. 로컬·원격 브라우저에서 받은 ZIP은 각각 27개 파일이 당시 생성 결과와 바이트가 일치하고 11개 모듈 문법 검사·시작 dry-run을 통과했습니다([로컬 근거](mvp/artifacts/dashboard-final-zip-proof.json), [원격 근거](mvp/artifacts/dashboard-remote-zip-proof.json)). 이 ZIP으로 실제 모델 작업을 다시 실행하지는 않았습니다. 상세 근거는 [MVP 검증 기록](mvp/MVP_STATUS.md)을 따릅니다.
 
 [개인 대시보드](https://workflow-studio-personal.hansung-ersync.workers.dev/#records)를 Cloudflare Workers/D1에 게시했고 실제 브라우저의 소유자 암호 로그인과 [기본 생성기](https://workflow-studio-personal.hansung-ersync.workers.dev/) 다운로드를 확인했습니다. 실제 ZIP의 HTTPS 연결·질문/답변/완료 기록·완료 알림 한 번·읽음 후 중복 보존과 접근 제한도 [원격 개발 검증](mvp/artifacts/remote-dashboard-acceptance-proof.json)을 통과했습니다. 이는 실제 모델 실행 없이 만든 시험 기록입니다. Web Push·웹에서 로컬로 보내는 후속 프롬프트는 미구현입니다.
 
