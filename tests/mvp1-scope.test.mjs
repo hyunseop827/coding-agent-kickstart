@@ -38,7 +38,7 @@ test('the generator page ships with the dashboard menu, web-records option and s
   assert.match(openingTag(/(<section\b[^>]*id="records-panel"[^>]*>)/), /\shidden[\s>]/);
   assert.match(openingTag(/(<a\b[^>]*id="web-signin"[^>]*>)/), /\shidden[\s>]/);
   // The user guide describes only the stage-1 flow.
-  const guide = openingTag(/(<dialog id="guide-dialog">[\s\S]*?<\/dialog>)/);
+  const guide = openingTag(/(<dialog id="guide-dialog"[^>]*>[\s\S]*?<\/dialog>)/);
   assert.doesNotMatch(guide, /작업 현황|웹 기록|대시보드|CLI 연결/);
 });
 
@@ -223,7 +223,7 @@ test('the automatic handoff area and its field help ship hidden while the other 
   assert.ok(at('execution-settings') < at('primary-agent') && at('primary-agent') < at('handoff-pane'));
   for (const id of ['handoff-enabled', 'handoff-off-note', 'handoff-editor', 'handoff-entry', 'handoff-max', 'handoff-timeout', 'stage-editors', 'add-stage']) assert.ok(at(id) > at('handoff-pane') && at(id) < paneEnd, id + ' must be inside the hidden pane');
   // The user guide describes only the stage-1 flow.
-  const guide = openingTag(/(<dialog id="guide-dialog">[\s\S]*?<\/dialog>)/);
+  const guide = openingTag(/(<dialog id="guide-dialog"[^>]*>[\s\S]*?<\/dialog>)/);
   assert.doesNotMatch(guide, /자동 인계|단계를 추가/);
 });
 

@@ -3,8 +3,8 @@
 // They cover the flow a user takes on the site (fill in, change the CLIs, download the ZIP,
 // reload) and the stage-1 scope (stage-2 areas hidden, no API calls, stage-1 ZIP), then run
 // the downloaded ZIP's `start --dry-run`. The server sends the site's security headers
-// (dist/_headers), so a Content-Security-Policy violation fails a test. No AI model or real
-// CLI window is involved.
+// (dist/_headers), so a Content-Security-Policy violation fails a test, and axe-core checks
+// accessibility in the main page states. No AI model or real CLI window is involved.
 // Run from the repository root: npm run test:e2e (builds dist/ first).
 import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ import {chromium} from 'playwright';
 import {createDefaults, buildPackageFiles} from '../web/package.mjs';
 import {createDisabledHandoff} from '../web/handoff-model.mjs';
 import {configurationForDownload} from '../web/export-config.mjs';
-import {startStaticServer, headersFor, readZip, extractTo, observe, saveFailureEvidence, resultsRoot} from './support.mjs';
+import {startStaticServer, headersFor, readZip, extractTo, observe, runAxe, saveFailureEvidence, resultsRoot} from './support.mjs';
 
 const KEY = 'workflow-studio.config.v2', OPT_IN = 'workflow-studio.web-records-optin';
 const reporting = {enabled:true, projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d', siteUrl:'https://records.example', transport:'https', apiUrl:'https://records.example/api'};
@@ -27,6 +27,10 @@ const viewports = {
 };
 // Stage-2 areas that the stage-1 page keeps in its markup but never shows (web/features.mjs).
 const STAGE_TWO_HIDDEN = ['#view-tabs', '#view-records', '#web-signin', '#records-option', '#include-web-records', '#records-panel', '#handoff-pane', '#handoff-enabled', '#add-stage', '#handoff-summary', '#workflow-steps-handoff-help'];
+// axe-core checks it cannot decide by itself. Color contrast is undecidable where a text box
+// overlaps another (dialogs, the scrolled file tree); every text and background color of the
+// design measures at least 5.2:1 (docs/MVP_STATUS.md ⑦). Any other undecided check fails.
+const AXE_NEEDS_REVIEW = new Set(['color-contrast']);
 
 let server, browser;
 before(async () => {
@@ -91,6 +95,30 @@ async function assertStageTwoHidden(page) {
 
 async function openAllDetails(page) {
   await page.evaluate(() => { for (const item of document.querySelectorAll('details')) if (!item.closest('[hidden]')) item.open = true; });
+}
+
+/** Fills every required field of the default workflow (its sections must be open). */
+async function fillRequired(page, label) {
+  await page.locator('#workflow-name').fill(`필수 입력 ${label}`);
+  await page.locator('#project-name').fill(`required-${label}`);
+  await page.locator('#workflow-steps').fill('A 구현 → B 리뷰');
+  for (const id of ['A', 'B']) {
+    await page.locator(`[data-agent-id="${id}"][data-agent-field="role"]`).fill(id + ' 역할');
+    await page.locator(`[data-agent-id="${id}"][data-agent-field="instructions"]`).fill(id + ' 지침');
+  }
+}
+
+/** The focused element as `id`, or `agent:field` for the agent inputs that have no id. */
+async function focusedField(page) {
+  return page.evaluate(() => { const item = document.activeElement; return item?.id || (item?.dataset?.agentId ? item.dataset.agentId + ':' + item.dataset.agentField : item?.tagName); });
+}
+
+/** axe-core on the page as it is now: no violation, and nothing undecided but AXE_NEEDS_REVIEW. */
+async function assertAccessible(page, state, reviewed) {
+  const result = await runAxe(page);
+  assert.deepEqual(result.violations, [], `${state}: axe-core ${result.version} violations`);
+  assert.deepEqual(result.incomplete.filter(rule => !AXE_NEEDS_REVIEW.has(rule.id)), [], `${state}: axe-core ${result.version} checks left undecided`);
+  for (const rule of result.incomplete) reviewed.push(`${state} ${rule.id} ×${rule.nodes.length}`);
 }
 
 // Measured against the configured width: with mobile emulation Chromium widens the layout
@@ -186,10 +214,11 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('the usage dialog opens with the stage-1 steps and closes', async t => {
+    test('the usage dialog opens with the stage-1 steps and closes, by pointer and by keyboard', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
-        const dialog = page.locator('#guide-dialog');
+        // Found by its role and heading: the dialog is named 시작하기.
+        const dialog = page.getByRole('dialog', {name:'시작하기'});
         await page.locator('#guide-button').click();
         await dialog.waitFor({state:'visible'});
         assert.equal(await dialog.evaluate(item => item.open), true);
@@ -198,11 +227,48 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.doesNotMatch(text, /작업 현황|웹 기록|자동 인계|대시보드/);
         await dialog.locator('[data-close-dialog="guide-dialog"]').click();
         await dialog.waitFor({state:'hidden'});
-        // Escape closes it as well.
-        await page.locator('#guide-button').click();
+        // By keyboard: focus moves into the dialog, Escape closes it and focus returns to 사용법.
+        await page.locator('#guide-button').focus();
+        await page.keyboard.press('Enter');
         await dialog.waitFor({state:'visible'});
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset.closeDialog), 'guide-dialog', 'focus is on the dialog close button');
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
+        assert.equal(await focusedField(page), 'guide-button', 'focus returns to the button that opened the dialog');
+        assertCleanRun(observer);
+      });
+    });
+
+    test('axe-core finds no accessibility violation on first view, with every section open, in both dialogs and with the missing-input list; the skip link works', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        const reviewed = [];
+        await assertAccessible(page, 'first view', reviewed);
+        // The first Tab reaches the skip link, which moves focus to the settings.
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
+        await page.keyboard.press('Enter');
+        assert.equal(await focusedField(page), 'builder-workspace');
+        await openAllDetails(page);
+        await assertAccessible(page, 'every section open', reviewed);
+        await page.locator('#guide-button').click();
+        await page.locator('#guide-dialog').waitFor({state:'visible'});
+        await assertAccessible(page, 'usage dialog', reviewed);
+        await page.keyboard.press('Escape');
+        await page.locator('#guide-dialog').waitFor({state:'hidden'});
+        await page.locator('#download-zip').click();
+        await page.locator('#validation-errors').waitFor({state:'visible'});
+        await assertAccessible(page, 'missing-input list', reviewed);
+        await fillRequired(page, label);
+        await page.locator('#preview-package').click();
+        const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
+        await preview.waitFor({state:'visible'});
+        await assertAccessible(page, 'file preview dialog', reviewed);
+        // The scrolling file text is reachable by keyboard and named after the file shown.
+        assert.equal(await page.getByRole('region', {name:'README-workflow.md'}).count(), 1, 'file text region named after the file');
+        assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
+        assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'README-workflow.md');
+        t.diagnostic('axe-core left for review (contrast of partly covered text): ' + (reviewed.join(', ') || 'none'));
         assertCleanRun(observer);
       });
     });

@@ -348,7 +348,7 @@ $('#preview-package').addEventListener('click', () => {
   const list = $('#preview-files'); list.replaceChildren();
   function show(index) {
     const file = packageFiles[index]; $('#preview-filename').textContent = file.path; $('#preview-text').textContent = file.content;
-    $$('.preview-file', list).forEach((button, i) => button.classList.toggle('active', i === index));
+    $$('.preview-file', list).forEach((button, i) => { button.classList.toggle('active', i === index); if (i === index) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current'); });
   }
   packageFiles.forEach((file, index) => { const button = node('button', 'preview-file', file.path); button.addEventListener('click', () => show(index)); list.append(button); });
   show(0); $('#preview-dialog').showModal();

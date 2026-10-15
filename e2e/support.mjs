@@ -1,10 +1,12 @@
 // Helpers for the browser end-to-end tests: a throwaway static server for ../dist that sends
 // the same response headers as the host (dist/_headers), a strict ZIP reader, page observers
-// (including Content-Security-Policy violations) and failure evidence. Node built-ins only;
-// the browser itself comes from the pinned `playwright` package of this folder.
+// (including Content-Security-Policy violations), an axe-core check and failure evidence.
+// Node built-ins only; the browser comes from the pinned `playwright` package of this folder
+// and the accessibility rules from its pinned `axe-core` package.
 import http from 'node:http';
 import {createReadStream} from 'node:fs';
 import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import {crc32, inflateRawSync} from 'node:zlib';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -157,6 +159,20 @@ export async function observe(page, origin) {
     apiRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).pathname.startsWith('/api')),
     foreignRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).origin !== origin),
   };
+}
+
+let axeSource;
+/** Runs axe-core on the whole current page and returns its violations and the checks it could
+ * not decide ("incomplete", to be reviewed by hand), each with the CSS selectors of the nodes.
+ * The script goes in through the DevTools protocol, so the page's CSP does not block it. */
+export async function runAxe(page) {
+  axeSource ??= await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+  if (!(await page.evaluate(() => typeof window.axe === 'object'))) await page.evaluate(axeSource);
+  return page.evaluate(async () => {
+    const result = await window.axe.run(document, {resultTypes:['violations', 'incomplete']});
+    const brief = rules => rules.map(rule => ({id:rule.id, impact:rule.impact, help:rule.help, nodes:rule.nodes.map(node => node.target.join(' '))}));
+    return {version:window.axe.version, violations:brief(result.violations), incomplete:brief(result.incomplete)};
+  });
 }
 
 /** Saves a screenshot and the page log for a failed test under e2e/test-results/. */
