@@ -3,8 +3,11 @@
 # Nothing under mvp/ is tracked any more; see README "기존 클론 이전".
 /mvp/
 
-# dependencies (any depth)
+# dependencies (any depth; includes e2e/node_modules of the browser test package)
 node_modules/
+
+# browser E2E failure evidence (screenshots and page logs, npm run test:e2e)
+/e2e/test-results/
 
 # build output (npm run build → dist/)
 dist/

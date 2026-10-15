@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/export-static.mjs",
+    "test:e2e": "npm run build && npm --prefix e2e test",
     "serve:records": "node server/serve-portable.mjs"
   },
   "type": "module"

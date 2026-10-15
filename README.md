@@ -35,7 +35,8 @@
 ```
 web/             웹 생성기 화면과 ZIP 템플릿(정적 자산 원본), features.mjs에 단계 스위치
 scripts/         빌드 스크립트 — export-static.mjs: web/ → dist/
-tests/           node:test 테스트
+tests/           node:test 테스트(npm test, Cloudflare 빌드에서도 실행)
+e2e/             브라우저 E2E 시험 — 별도 패키지(Playwright 1.56.1 고정), 루트 의존성 0 유지
 server/          2단계 보관용 웹 기록 서버(Node+SQLite, Workers+D1)
 docs/            상태·후속 작업·배포·시나리오 문서, archive/에 이전 인계 문서
 wrangler.jsonc   Cloudflare Workers 정적 자산 배포 설정(dist/)
@@ -44,7 +45,7 @@ dist/            빌드 결과(Git 제외)
 
 ## 개발 명령
 
-Node.js 22.13 이상이 필요합니다(`.node-version`은 `22`). 테스트와 빌드는 Node 내장 모듈만 사용하므로 설치할 의존성이 없습니다.
+Node.js 22.13 이상이 필요합니다(`.node-version`은 `22`). 테스트와 빌드는 Node 내장 모듈만 사용하므로 설치할 의존성이 없습니다. 브라우저 E2E만 `e2e/` 폴더의 별도 패키지를 씁니다(아래).
 
 ```sh
 npm test                          # 전체 테스트
@@ -58,6 +59,37 @@ Windows PowerShell에서도 같은 명령을 씁니다.
 npm test
 npm run build
 ```
+
+### 브라우저 E2E
+
+`npm run test:e2e`는 `npm run build` 뒤 `dist/`를 임시 로컬 정적 서버(무작위 포트)로 띄우고 headless Chromium의 데스크톱 1440px·모바일 390px에서 생성기의 핵심 흐름을 확인합니다(시험 10개, 약 6초). 확인 내용: 콘솔 오류·실패 요청·`/api` 요청 0, 2단계 영역 숨김, `#records` 직접 진입, 사용법 대화상자, 입력·CLI 변경·처음 대화할 담당 변경 뒤 ZIP 다운로드와 그 내용(자동 인계 OFF·웹 기록 없음), 받은 ZIP의 `node workflow.mjs start --dry-run`(단순 시작), 자동 인계·웹 기록이 켜진 저장 구성에서도 1단계 ZIP, 가로 넘침 없음, 새로고침 뒤 입력 유지. 실제 AI 모델이나 CLI 창은 실행하지 않습니다.
+
+Playwright는 루트가 아닌 `e2e/`에만 정확한 버전(1.56.1, Chromium 141)으로 고정되어 있어 루트 `npm ci`와 Cloudflare 빌드에는 영향이 없습니다. 처음 한 번 `e2e/` 의존성과 그 버전에 맞는 Chromium을 설치합니다.
+
+```sh
+npm ci --prefix e2e                                         # e2e/ 의존성만 설치(브라우저는 받지 않음)
+npx --prefix e2e playwright install --only-shell chromium   # 처음 한 번: 맞는 headless Chromium 설치
+npm run test:e2e                                            # 빌드 후 브라우저 E2E
+```
+
+- 같은 버전의 브라우저가 이미 있으면 설치 대신 그 폴더를 `PLAYWRIGHT_BROWSERS_PATH`로 지정합니다(예: Chromium revision 1194가 있는 `/opt/pw-browsers`).
+- Linux에서 브라우저 실행 라이브러리가 없으면 설치 명령에 `--with-deps`를 더합니다(apt를 쓰므로 root 또는 sudo 필요).
+- 실패한 시험은 `e2e/test-results/`에 스크린샷(`.png`)과 콘솔·요청 기록(`.json`)을 남깁니다(Git 제외). 다음 실행 시작 때 지워집니다.
+- `dist/`가 이미 최신이면 `npm --prefix e2e test`로 시험만 실행할 수 있습니다.
+- Windows PowerShell에서도 같은 명령이지만 Windows에서는 아직 실행해 보지 않았습니다.
+
+### main 병합 전 확인 (작업 규칙)
+
+Cloudflare 빌드는 `npm test && npm run build`만 실행하므로 **브라우저 E2E가 실패해도 배포는 막히지 않습니다**. GitHub Actions의 E2E는 main push 뒤 Cloudflare 배포와 따로 돌기 때문에 배포를 막지 못하고, 실패하면 이미 배포된 뒤입니다. 그래서 main에 병합·push하기 전에 로컬에서 다음 두 명령이 모두 통과해야 합니다. 화면(`web/`)을 바꾸지 않은 변경도 같습니다.
+
+```sh
+npm test
+npm run test:e2e
+```
+
+push 뒤 GitHub Actions의 `Browser E2E (Chromium)`가 실패하면 원인을 고치거나 되돌리는 커밋을 바로 push해 다시 배포합니다. 배포 차단 범위와 Cloudflare 빌드에 E2E를 넣지 않은 이유는 [배포 가이드](docs/DEPLOYMENT.md#배포를-막는-시험의-범위)에 있습니다.
+
+### 2단계 기록 서버
 
 2단계 기록 서버를 로컬에서 띄울 때(기본 `http://127.0.0.1:4173`). 이 서버도 같은 `web/` 화면을 제공하므로 스위치가 꺼져 있으면 화면에는 생성기만 보이고, 기록 API는 그대로 동작합니다.
 
@@ -87,7 +119,7 @@ Cloudflare 대시보드에서 Worker `ai-workflow-studio`의 빌드 설정값:
 | Root directory | `/` (저장소 최상위) |
 | Node.js 버전 | 최상위 `.node-version`(`22`) |
 
-Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트와 빌드만 확인하며 배포하지 않습니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
+Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트·빌드(job `test`)와, 그 뒤 브라우저 E2E(job `e2e`, 실패 시 스크린샷 업로드)를 확인하며 배포하지 않습니다. **브라우저 E2E는 Cloudflare 빌드 명령에 들어 있지 않으므로 E2E 실패는 배포를 막지 않습니다.** 위 [병합 전 확인](#main-병합-전-확인-작업-규칙)을 지킵니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
 
 ## 문서
 

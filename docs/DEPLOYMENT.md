@@ -14,7 +14,7 @@
 
 배포 흐름은 다음과 같습니다. 대시보드에 넣는 명령 전체는 [README의 배포 절](../README.md#배포)에 있습니다.
 
-1. `main`에 push하면 Workers Builds가 Build command `npm test && npm run build`를 실행합니다. **테스트가 하나라도 실패하면 빌드가 실패하고 배포하지 않습니다.**
+1. `main`에 push하면 Workers Builds가 Build command `npm test && npm run build`를 실행합니다. **테스트가 하나라도 실패하면 빌드가 실패하고 배포하지 않습니다.** 브라우저 E2E(`e2e/`)는 이 명령에 없으므로 배포를 막지 않습니다([아래](#배포를-막는-시험의-범위)).
 2. 빌드가 성공하면 Deploy command `npx wrangler@4 deploy`가 `dist/`를 올립니다.
 3. `main` 이외 브랜치 빌드를 켠 경우에는 `npx wrangler@4 versions upload`로 버전만 올리고 production 배포는 하지 않습니다.
 
@@ -26,6 +26,27 @@ npx wrangler@4 deploy --dry-run
 ```
 
 1단계 화면에는 작업 현황 메뉴와 웹 기록 옵션이 없고(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE = false`), 생성기는 API를 호출하지 않으며 ZIP에 기록 설정을 넣지 않습니다. 자동 인계 편집기와 자동 작업 전용 파일 수정 권한 설정도 숨겨져 있고 ZIP은 자동 인계가 꺼진 상태로 만들어집니다(`AUTO_HANDOFF_AVAILABLE = false`). 그래서 ZIP의 `start`는 담당별 새 창에서 공식 CLI를 여는 단순 시작을 씁니다.
+
+### 배포를 막는 시험의 범위
+
+2026-10-15(⑥) 기준입니다. 배포를 실제로 막는 것은 Cloudflare 빌드 명령 안의 `npm test`와 `npm run build`뿐입니다. 브라우저 E2E는 배포를 막지 않습니다.
+
+| 확인 | 실행 시점 | 배포를 막나 |
+| --- | --- | --- |
+| `npm test`(Node 내장 모듈, 418개) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
+| `npm run build`(정적 export) | 같은 Build command | **예** |
+| GitHub Actions job `test`(`npm test`·`npm run build`) | 모든 브랜치 push·PR | 아니오 — Cloudflare 빌드와 따로, 동시에 실행 |
+| GitHub Actions job `e2e`(브라우저 E2E, `test` 성공 뒤) | 모든 브랜치 push·PR | 아니오 — main에서는 배포와 동시 또는 배포 뒤에 끝남 |
+| 로컬 `npm run test:e2e` | main 병합·push 전([README의 작업 규칙](../README.md#main-병합-전-확인-작업-규칙)) | 규칙으로만 지킴 |
+
+**Cloudflare 빌드에 E2E를 넣지 않은 이유.** 근거는 Cloudflare 공식 문서 원문(`cloudflare/cloudflare-docs` 저장소 `e416090`, 2026-10-15의 `src/content/docs/workers/ci-cd/builds/build-image.mdx`·`limits-and-pricing.mdx`·`build-caching.mdx`)과 이 저장소의 Playwright 1.56.1 출력입니다. Cloudflare 빌드에서 실제로 시도하지는 않았습니다(대시보드 설정 변경은 사용자 몫이고 이 작업에서는 배포하지 않음).
+
+1. **Chromium 실행 라이브러리:** 빌드 이미지는 Ubuntu 24.04(x86_64)이고 문서에 apt 사전 설치 패키지 26개(curl·git·build-essential·libgbm1·libvips-dev 등)가 있습니다. Playwright 1.56.1의 headless shell 실행 파일(`headless_shell.real`)이 직접 링크하는 라이브러리 가운데 `libatk-1.0`·`libatk-bridge-2.0`·`libatspi`·`libXcomposite`·`libXdamage`·`libXfixes`·`libXrandr`·`libxkbcommon`·`libasound`는 이 26개 패키지와 그 의존성을 Ubuntu 24.04 저장소(noble main·universe)로 모의 설치(`apt-get -s install`)해도 깔리지 않습니다(추천 패키지 포함도 같음). `libnss3`·`libnspr4`·`libgbm1`·`libX11`·`libxcb` 등은 `libvips-dev` 의존성으로 함께 깔립니다. 실제 이미지에 문서에 없는 패키지가 더 있을 수 있어 확정은 아니지만, 빌드 명령에서 apt(root·sudo)를 쓸 수 있는지도 문서에 없어 `--with-deps`가 동작한다고 볼 근거가 없습니다. 판단: 별도 설치 없이는 headless Chromium이 실행되지 않을 가능성이 높습니다.
+2. **브라우저 내려받기:** 문서에 금지 조항은 없지만, 빌드 캐시는 패키지 관리자 캐시(`.npm` 등)와 지정 프레임워크 폴더만 저장하고 Playwright 브라우저 폴더는 대상이 아닙니다. 그래서 배포할 때마다 headless shell(이 컨테이너에서 풀린 크기 약 323MB)을 다시 받아야 하고, 그 다운로드·apt 실패도 배포 실패가 됩니다.
+3. **한도:** 빌드 제한 시간 20분, 메모리 8GB, 디스크 20GB, 무료 요금제 월 3,000분입니다. E2E 자체(약 6초)는 한도에 문제가 없지만 설치 시간이 매 배포에 더해집니다.
+4. **루트 의존성 0:** 넣으려면 Build command를 `npm test && npm run build && npm ci --prefix e2e && npx --prefix e2e playwright install ... && npm --prefix e2e test`처럼 바꿔야 하므로, 의존성 없는 가벼운 빌드라는 지금의 전제가 깨집니다.
+
+결론: 기본값대로 Cloudflare 빌드에는 넣지 않습니다. 대신 (1) main 병합·push 전 로컬 `npm test`·`npm run test:e2e` 통과를 작업 규칙으로 두고(README), (2) push 뒤 GitHub Actions `e2e`가 실패하면 수정 또는 되돌림 커밋을 바로 push해 다시 배포합니다. E2E가 배포를 **실제로** 막게 하려면 배포 흐름을 바꾸는 사용자 결정이 필요합니다. 후보는 GitHub 브랜치 보호로 main 직접 push를 막고 PR의 필수 검사(`test`·`e2e`)를 통과해야 병합되게 하는 방법(지금의 “로컬 병합 뒤 main push” 흐름이 PR 흐름으로 바뀜)과, Workers Builds의 자동 배포 대신 GitHub Actions `e2e` 성공 뒤 Deploy Hook으로 빌드를 시작하는 방법입니다. 후자는 Deploy Hook URL을 저장소 비밀값으로 두어야 하고, 위 문서 범위에서는 main 자동 빌드만 끄는 설정이 보이지 않아(저장소 연결 해제나 production branch 변경 필요) 더 큰 변경입니다. 이 작업에서는 어느 쪽도 설정하지 않았습니다.
 
 ### 다른 정적 호스팅
 

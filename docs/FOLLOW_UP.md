@@ -1,6 +1,6 @@
 # 후행 작업 기록
 
-2026-10-15 1·2·3단계 기준으로 다시 정리했습니다. 2026-10-14(직접 통신 리뷰 전 수정 요청)와 2026-10-15(작업 현황 시험용 기록 점검)의 기록은 줄이지 않고 해당 단계 아래로 옮겼습니다. 같은 날 사용자 결정에 따라 프리셋 내용은 보류하고 자동 인계를 2단계로 옮겼습니다(③, 아래 2단계 절). 이어서 1단계 `start`를 단순 경로로 바꾸는 A안을 구현했고(④), 1단계 ZIP에서 사용자가 보는 문구를 전수 점검해 정리했습니다(⑤). 둘 다 아래 1단계 절에 있습니다.
+2026-10-15 1·2·3단계 기준으로 다시 정리했습니다. 2026-10-14(직접 통신 리뷰 전 수정 요청)와 2026-10-15(작업 현황 시험용 기록 점검)의 기록은 줄이지 않고 해당 단계 아래로 옮겼습니다. 같은 날 사용자 결정에 따라 프리셋 내용은 보류하고 자동 인계를 2단계로 옮겼습니다(③, 아래 2단계 절). 이어서 1단계 `start`를 단순 경로로 바꾸는 A안을 구현했고(④), 1단계 ZIP에서 사용자가 보는 문구를 전수 점검해 정리했고(⑤), 화면 확인을 브라우저 E2E 시험과 GitHub Actions job으로 옮겼습니다(⑥). 모두 아래 1단계 절에 있습니다.
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
@@ -64,6 +64,20 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
 - **해결로 옮긴 항목:** 아래 2단계 절에 있던 “기록 OFF ZIP의 `sync` 안내 — 검토”. 1단계 ZIP은 위 안내로 바뀌었고, 자동 인계나 웹 기록이 켜진 2단계 ZIP의 문구는 그대로입니다(2단계 화면에는 그 선택이 있음).
 - **그대로 둔 것(판단):** 에이전트에게 주는 금지 문구(“run/resume 호출은 하지 마세요”, “run 명령을 호출하지 마세요”)는 가드라서 유지했습니다. 영어로만 나오지만 1단계 동작에 맞는 안내(Linux에서 start 거부, CLI·Windows Terminal을 못 찾음, 창 도우미 오류, 모델 선택 취소, context 오류, doctor 개별 검사)는 바꾸지 않았습니다. 그중 `simple-start.mjs`의 문구는 2단계 ZIP과 같은 파일이라 바꾸면 2단계 ZIP도 달라집니다. 첫 프롬프트의 “Do not switch models during startup or workflow stages”, START 기본 담당 5번의 “구성 해시는 그대로 유지합니다”도 그대로입니다. 1단계 `workflow.mjs` 소스에는 실행되지 않는 2단계 분기(옛 sync 문구, native 경로의 “Configure its stages in the web builder”)가 남아 있습니다.
 - **2단계에서 함께 고칠 것:** 스위치를 켠 뒤에도 모든 방식이 꺼지고 웹 기록이 없는 구성은 `isStageOnePackage`에 따라 “2단계 예정 기능” 문구를 받습니다. `AUTO_HANDOFF_AVAILABLE`·`WEB_RECORDS_AVAILABLE`을 켤 때 이 판별과 문구, `tests/mvp1-zip-text.test.mjs`를 같이 고칩니다. 2단계 ZIP 고정값(같은 시험의 `STAGE_TWO_DIGESTS`)은 의도한 2단계 변경 때만 갱신합니다.
+
+### 브라우저 E2E·GitHub CI 연동 — 완료(⑥, 2026-10-15), GitHub Actions 실제 실행과 배포 차단 방식 결정 남음
+
+브랜치 `feature/ci-e2e`(main `9263861`에서 시작), 로컬 커밋까지입니다. 시험 목록·수치·회귀 주입 결과는 [MVP_STATUS.md](MVP_STATUS.md)의 ⑥에, 배포 차단 범위와 근거는 [배포 가이드](DEPLOYMENT.md#배포를-막는-시험의-범위)에 있습니다.
+
+- **한 일:** `e2e/` 별도 패키지(Playwright 1.56.1 정확한 버전 고정, `node --test`)에 데스크톱 1440px·모바일 390px 각 5개, 모두 10개의 브라우저 E2E를 두고 루트 `npm run test:e2e`로 실행합니다. 루트 의존성은 0 그대로이고 루트 `npm test`(= Cloudflare 빌드)에는 넣지 않았습니다. GitHub Actions에 `test` 뒤에 도는 job `e2e`를 더했고 실패하면 스크린샷·페이지 기록을 artifact로 올립니다.
+- **작업 규칙(새로 둠):** Cloudflare 빌드는 브라우저 E2E를 실행하지 않으므로, main에 병합·push하기 전에 로컬에서 `npm test`와 `npm run test:e2e`가 모두 통과해야 합니다([README](../README.md#main-병합-전-확인-작업-규칙)). push 뒤 GitHub Actions `e2e`가 실패하면 이미 배포된 뒤이므로 수정 또는 되돌림 커밋을 바로 push합니다.
+- **남은 일:**
+  1. push 뒤 GitHub Actions에서 두 job의 첫 실행 확인: `e2e` job의 `playwright install --with-deps --only-shell chromium`(apt·다운로드) 소요 시간과 성공, 시험 10/10, 실패 시 artifact 업로드(일부러 실패시키는 확인은 별도 브랜치에서).
+  2. **배포 차단 방식 결정(사용자):** 지금은 규칙으로만 지킵니다. E2E가 배포를 실제로 막게 하려면 (가) GitHub 브랜치 보호로 main 직접 push를 막고 PR 필수 검사(`test`·`e2e`)를 통과해야 병합되게 하거나(지금의 “로컬 병합 뒤 main push” 흐름이 PR 흐름으로 바뀜), (나) Workers Builds 자동 배포 대신 GitHub Actions `e2e` 성공 뒤 Deploy Hook으로 빌드를 시작해야 합니다(저장소 비밀값과 대시보드 변경 필요, Workers Builds 문서에서 main 자동 빌드만 끄는 설정은 찾지 못함). Cloudflare 빌드 명령에 E2E를 넣는 방식은 권하지 않습니다(배포 가이드의 근거 4가지).
+  3. Windows·macOS에서 로컬 E2E 실행 미확인(Linux 컨테이너에서만 실행).
+  4. CI 캐시 없음: 느리면 `~/.cache/ms-playwright`를 Playwright 버전 키로 캐시하는 방안을 검토합니다(`--with-deps`의 apt 설치는 캐시되지 않음).
+  5. E2E가 다루지 않는 화면 동작: 구성 백업·불러오기, 지침 파일 불러오기, “내용 보기” 미리보기, 작업 방식 추가·복제·삭제, 시작 명령 복사, 검증 오류 표시. 이 중 백업·불러오기·미리보기는 `tests/mvp1-scope.test.mjs`가 가짜 DOM으로 확인합니다. 필요하면 E2E에 더합니다.
+  6. Playwright를 올릴 때는 `e2e/package.json`·`e2e/package-lock.json`을 함께 바꾸고, 이 작업 환경처럼 미리 설치된 브라우저를 쓰는 곳은 그 revision(현재 1194)과 맞는지 확인합니다.
 
 ### (이력) `start`가 문서를 넣는 방식과 1단계 위험 — ③ 조사
 

@@ -4,7 +4,7 @@
 
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
-1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨고, ⑤에서 1단계 ZIP의 사용자 대상 문구를 정리했습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
+1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨고, ⑤에서 1단계 ZIP의 사용자 대상 문구를 정리했습니다. ⑥에서 수동으로 하던 화면 확인을 브라우저 E2E 시험과 GitHub Actions job으로 옮겼습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
 
 **① 구조 정리** (main `e4bd504`): 예전 Sites·Next 테스트 배포 경로와 미사용 의존성을 삭제하고, `mvp/` 아래 코드를 저장소 최상위 `web/`·`server/`·`scripts/`·`tests/`·`docs/`로 옮겼습니다. Workers 정적 자산 배포 설정 `wrangler.jsonc`, 의존성 0의 `package-lock.json`, `.node-version`(`22`)을 추가하고 Wrangler는 `npx wrangler@4`로 고정했습니다.
 
@@ -75,6 +75,44 @@
 - `npm run build` 공개 자산 28개(변화 없음), `npx wrangler@4 deploy --dry-run` 종료 코드 0. 깨끗한 복제본을 임시 일반 사용자와 최소 환경(`env -i`, HOME·PATH만)으로 실행해도 `npm ci` 0, 같은 시험 수치, 빌드 28개였습니다(사용자는 확인 후 삭제).
 - ZIP 대조(main과 이 브랜치의 생성 결과, 파일별·ZIP 전체 SHA-256): 2단계 구성 6종(자동 인계 ON, ON+HTTPS 기록, OFF+HTTPS 기록, OFF+MCP 기록, ON·OFF 혼합, B 단독 ON)은 모든 파일과 ZIP 전체가 같습니다. 1단계 구성 3종은 파일 수가 같고 추가·삭제가 없으며, `README-workflow.md`·`workflow.mjs`·`.workflow/lib/doctor.mjs`와 작업 방식별 `WORKFLOW.md`·`A.md`·`B.md`·`START-A.md`·`START-B.md`만 바뀌었습니다(작업 방식 2개 구성 28개 중 13개, 1개 구성 22개 중 8개). `COMMON.md`·`PROJECT_CONTEXT.md`·`project.json`·`.gitignore`와 `.workflow/lib/`의 나머지 모듈 10개는 같습니다.
 - 1단계 ZIP 3종을 공백·한글·작은따옴표가 든 경로에 풀어 도움말 5종, `start --dry-run`(다른 방식 포함), `start`, `doctor`·`doctor --json`·잘못된 옵션, `context --agent A|B`, `status`·`sync`(실행 ID·옵션 포함), `connect` 3종, `run` 3종(`--dry-run`·`--detach` 포함), `resume` 3종, 알 수 없는 명령을 실행했습니다(구성당 28~29개). 실행 뒤 파일 해시·수정 시각이 모두 같고 새 파일이 없습니다(main은 `run --detach`·`resume --detach`가 `.workflow/runtime/detached/`에 로그 2개를 만듦). 2단계 ZIP 2종에서 안전한 명령 18개(도움말·dry-run·doctor·context·status·sync)의 출력과 종료 코드는 main과 같습니다.
+
+**⑥ 브라우저 E2E와 GitHub CI 연동** (브랜치 `feature/ci-e2e`, main `9263861`에서 시작, 로컬 커밋까지): ②~⑤에서 에이전트가 전역 Playwright로 그때그때 확인하던 화면 동작을 저장소의 자동 시험으로 옮겼습니다. 제품 코드(`web/`·`scripts/`·`server/`)와 루트 시험은 바꾸지 않았습니다. 역할 분담: E2E는 "브라우저에서 받은 ZIP = 패키지 코드 출력"이라는 연결과 구조적 단언(`reporting` 없음, 자동 인계 꺼짐, 입력값 반영, 받은 ZIP의 `start --dry-run`이 simple)을 확인하고, ZIP 문서 문구 자체의 정확성은 루트 단위 시험(`tests/mvp1-zip-text.test.mjs`의 `STAGE_TWO_DIGESTS` 등)이 확인합니다. E2E의 기대값도 같은 패키지 코드로 만들기 때문에 문구만 바뀐 회귀는 E2E가 아니라 단위 시험이 잡습니다.
+
+- **분리된 E2E 패키지 `e2e/`:** 루트 `package.json`의 의존성 0(Cloudflare 빌드가 가벼운 조건)을 지키려고 Playwright는 `e2e/package.json`의 devDependency로만 두고 정확한 버전 1.56.1(Chromium 141.0.7390.37, revision 1194)을 `e2e/package-lock.json`으로 고정했습니다. 이 버전은 설치 스크립트가 없어 `npm ci --prefix e2e`가 브라우저를 받지 않습니다. 루트에는 `npm run test:e2e`(빌드 → `npm --prefix e2e test`) 스크립트만 더했고 루트 `npm test`(= Cloudflare 빌드)에는 넣지 않았습니다.
+- **시험(`e2e/generator.test.mjs`, `node --test`):** `dist/`를 Node 내장 `http`의 임시 정적 서버(127.0.0.1 무작위 포트, 모든 요청 경로 기록)로 띄우고 headless Chromium 데스크톱 1440px·모바일 390px(모바일 에뮬레이션)에서 각 5개, 모두 10개입니다. 시험마다 새 브라우저 문맥(빈 `localStorage`)을 씁니다.
+  1. 로드: 생성기 표시, 2단계 영역 11곳(작업 현황 메뉴·웹 기록 로그인·웹 기록 옵션·작업 현황 패널·자동 인계 영역·요약·안내 등)과 파일 수정 권한 선택 숨김, 모든 `details`를 연 뒤에도 같고 접힘 제목은 “모델 설정”, 가로 넘침 없음.
+  2. `#records` 직접 진입: 생성기 유지, 주소에서 해시 제거, 새로고침 뒤에도 같음.
+  3. 사용법 대화상자: 열림, `node workflow.mjs start` 안내, 작업 현황·웹 기록·자동 인계·대시보드 문구 없음, 닫기 버튼과 Esc로 닫힘.
+  4. 입력 흐름: 작업 방식 이름·프로젝트 이름·컨텍스트·작업 순서·A/B 맡을 일과 지침 입력, A를 Codex·B를 Claude로 바꾸고 처음 대화할 담당을 B로 변경 → “다운로드 준비 완료” → ZIP 다운로드. 받은 ZIP을 중앙 디렉터리·CRC-32까지 검사해 읽고, 파일 목록과 모든 내용이 브라우저 저장 구성으로 패키지 코드가 만든 결과(1단계 다운로드 규칙)와 같은지, `project.json`에 `reporting`이 없고 모든 작업 방식의 자동 인계가 기본 꺼짐인지, 입력값이 들어갔는지 확인합니다. ZIP을 공백·한글이 든 임시 경로에 풀어 `node workflow.mjs start --dry-run`이 종료 코드 0, `startMode: "simple"`, `bindingChecks` 없음, A=codex·B=claude, 기본 담당 B, 첫 프롬프트에 `context --agent` 지시임을 확인합니다. 새로고침 뒤 모든 입력·CLI·처음 대화할 담당이 그대로입니다.
+  5. 자동 인계 ON·웹 기록 ON 저장 구성(+예전 웹 기록 선택값)을 `localStorage`에 넣고 새로고침: 2단계 영역은 계속 숨김, 받은 ZIP은 1단계(위와 같은 검사), 두 작업 방식 모두 `start --dry-run`이 simple, 다운로드 뒤에도 브라우저 저장 구성의 웹 기록·자동 인계 설정은 그대로입니다.
+  - 모든 시험 끝에 콘솔 오류·잡히지 않은 오류 0, 실패 요청·400 이상 응답 0(Chromium이 스스로 요청하는 `/favicon.ico` 404만 예외), `/api` 요청 0, 다른 출처 요청 0을 확인하고, 마지막에 정적 서버 로그에서도 `/api` 요청 0을 확인합니다. 실패하면 `e2e/test-results/`에 전체 화면 스크린샷과 콘솔·요청 기록 JSON을 남깁니다.
+  - 가로 넘침은 설정한 화면 너비와 비교합니다. 처음에는 `window.innerWidth`와 비교했는데, 모바일 에뮬레이션에서는 내용이 넘치면 Chromium이 `innerWidth`를 넓혀(390 → 501) 회귀를 놓치는 것을 회귀 주입으로 발견해 고쳤습니다.
+- **GitHub Actions:** `.github/workflows/ci.yml`에 job `e2e`(`needs: test`, 제한 20분)를 더했습니다. checkout v7(`persist-credentials: false`) → setup-node v7(`.node-version`) → `npm run build` → `npm ci --prefix e2e` → `npx --prefix e2e playwright install --with-deps --only-shell chromium` → `npm --prefix e2e test` → 실패 시 `actions/upload-artifact@v7`로 `e2e/test-results/`를 14일 보관. 권한은 `contents: read` 그대로이고 비밀값·배포가 없습니다. 브라우저·npm 캐시는 넣지 않았습니다.
+- **Cloudflare 배포 차단:** E2E는 Cloudflare 빌드에 넣지 않았습니다. 빌드 이미지에 headless Chromium이 링크하는 라이브러리 일부가 없을 가능성이 높고 apt 사용 가능 여부가 문서에 없으며, 브라우저 폴더는 빌드 캐시 대상이 아니기 때문입니다. 대신 main 병합 전 로컬 `npm run test:e2e`를 [README의 작업 규칙](../README.md#main-병합-전-확인-작업-규칙)으로 두었습니다. 근거와 E2E가 배포를 실제로 막게 하는 선택지는 [배포 가이드](DEPLOYMENT.md#배포를-막는-시험의-범위)에 있습니다.
+
+**⑥ 시험 수치** (Linux 컨테이너, Node 22.22.0, npm 10.9.4, Playwright 1.56.1, 컨테이너에 미리 설치된 Chromium headless shell revision 1194를 `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`로 사용 — `playwright install`은 실행하지 않음). 근거 구분: 자동 시험, 로컬 headless 브라우저 자동 시험, 생성 ZIP의 dry-run입니다. **실제 모델 실행, GitHub Actions에서의 실제 실행, Cloudflare 빌드, 배포 주소 접속은 하지 않았습니다.**
+
+- 루트: `npm ci` 종료 코드 0(의존성 0 그대로), `npm test` **418개 중 413 통과·5 skip·실패 0**(⑤와 같음, 루트 시험 변경 없음), `npm run build` 공개 자산 28개(변화 없음, `dist/`가 main 생성 결과와 같음), `npx wrangler@4 deploy --dry-run` 종료 코드 0(wrangler 4.151.0, 자산 디렉터리 29개 항목을 읽음 — main 생성 결과도 29개).
+- E2E: `npm ci --prefix e2e` 종료 코드 0(playwright·playwright-core 2개, 브라우저 다운로드 없음), `npm run test:e2e` **10개 중 10 통과**, 약 6초. `npm --prefix e2e test`를 5번 반복해도 모두 10/10(5.7~6.2초).
+- 회귀 주입(제품 코드를 잠시 고쳐 `npm run test:e2e` 실행 → 되돌림, 최종 시험 기준). 모두 해당 시험이 실패했고 되돌린 뒤 `web/` diff는 0입니다.
+
+  | 주입한 회귀 | 실패한 시험(10개 중) | 첫 실패 메시지 |
+  | --- | --- | --- |
+  | 웹 기록 옵션 숨김 해제(`index.html`) | 6(두 화면 × 로드·`#records`·저장 구성) | `#records-option must stay hidden` |
+  | ZIP에 `reporting` 유지(`export-config.mjs`) | 2(두 화면 × 저장 구성) | `project.json carries no web-records settings` |
+  | ZIP에 자동 인계 유지(`export-config.mjs`) | 2(같음) | `build-review: automatic handoff off` |
+  | `#records` 해시 유지(`app.mjs`) | 2 | `the #records hash is removed` |
+  | 시작 시 `/api/projects` 요청(`app.mjs`) | 10, 그리고 서버 로그 확인 1 | `/api requests` |
+  | 시작 시 `console.error`(`app.mjs`) | 10 | `console errors` |
+  | 500px 이하에서 내보내기 패널 최소 너비 480px(`style.css`) | 모바일 3, 데스크톱 0 | `horizontal overflow beyond 390px`(사용법 시험은 버튼 클릭 시간 초과) |
+  | 브라우저 저장 키 변경(`app.mjs`) | 2(입력 흐름) | `the page saved the configuration in this browser` |
+  | 사용법에 “웹 기록” 문구(`index.html`) | 2 | 금지 문구 정규식 일치 |
+  | CLI 선택 무시(`app.mjs`) | 2(입력 흐름) | ZIP의 담당별 CLI 불일치 |
+  | `AUTO_HANDOFF_AVAILABLE = true`(`features.mjs`) | 6 | `#handoff-summary must stay hidden` |
+
+  ZIP 파일 목록·내용 비교는 기대값도 같은 `configurationForDownload`로 만들기 때문에 `reporting`·자동 인계 유출을 혼자서는 잡지 못합니다. 이 둘은 별도 단언(`reporting` 없음, 자동 인계 기본 꺼짐)이 잡는 것을 확인했습니다.
+- 깨끗한 복제본(이 브랜치 HEAD)을 임시 일반 사용자와 최소 환경(`env -i`, HOME·PATH만)으로 실행: 루트 `npm ci` 0, `npm test` 418개 중 413 통과·5 skip·실패 0, `npm run build` 28개로 위와 같고, 루트 `npm ci`는 `e2e/node_modules`를 만들지 않았습니다(Cloudflare 빌드와 같은 조건에서 E2E 추가의 영향 없음). 같은 사용자로 `npm ci --prefix e2e`(이 작업 환경의 프록시 CA·주소만 추가 지정) 0, `npm run test:e2e` 10/10, 실행 뒤 `git status` 깨끗함. `dist/` 없이 E2E만 실행하면 10개 모두 cancelled·종료 코드 1이고 “`npm run build`를 먼저 실행하라”는 안내가 나옵니다. 임시 사용자는 확인 뒤 삭제했습니다.
+- CI: YAML 파싱 확인(Python `yaml.safe_load`). 액션 태그와 입력은 공식 저장소에서 확인했습니다 — `actions/checkout` v7(`3d3c42e`, node24, `persist-credentials`), `actions/setup-node` v7(`949feb2`, node24, `node-version-file`), `actions/upload-artifact` v7 = v7.0.2(`cf430e0`, 2026-10-07, node24, 입력 `name`·`path`·`if-no-files-found`·`retention-days`; v8 태그 없음). `npx --prefix e2e playwright install --dry-run --only-shell chromium`은 headless shell과 ffmpeg만 받는 것으로 표시했습니다. ubuntu-latest에서의 apt 설치·다운로드 시간과 실패 시 업로드는 push 전이라 확인하지 않았습니다.
 
 ## 2026-10-15 — (이력) 작업 현황 시험용 기록 점검·테스트 전용 CI — 구조 정리 전
 

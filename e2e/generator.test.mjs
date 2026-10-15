@@ -1,0 +1,285 @@
+// Browser end-to-end tests of the stage-1 generator page as deployed: the built dist/ on a
+// static server, opened in headless Chromium at desktop (1440px) and mobile (390px) widths.
+// They cover the flow a user takes on the site (fill in, change the CLIs, download the ZIP,
+// reload) and the stage-1 scope (stage-2 areas hidden, no API calls, stage-1 ZIP), then run
+// the downloaded ZIP's `start --dry-run`. No AI model or real CLI window is involved.
+// Run from the repository root: npm run test:e2e (builds dist/ first).
+import {after, before, describe, test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {chromium} from 'playwright';
+import {createDefaults, buildPackageFiles} from '../web/package.mjs';
+import {createDisabledHandoff} from '../web/handoff-model.mjs';
+import {configurationForDownload} from '../web/export-config.mjs';
+import {startStaticServer, readZip, extractTo, observe, saveFailureEvidence, resultsRoot} from './support.mjs';
+
+const KEY = 'workflow-studio.config.v2', OPT_IN = 'workflow-studio.web-records-optin';
+const reporting = {enabled:true, projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d', siteUrl:'https://records.example', transport:'https', apiUrl:'https://records.example/api'};
+const viewports = {
+  desktop:{viewport:{width:1440, height:900}},
+  mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
+};
+// Stage-2 areas that the stage-1 page keeps in its markup but never shows (web/features.mjs).
+const STAGE_TWO_HIDDEN = ['#view-tabs', '#view-records', '#web-signin', '#records-option', '#include-web-records', '#records-panel', '#handoff-pane', '#handoff-enabled', '#add-stage', '#handoff-summary', '#workflow-steps-handoff-help'];
+
+let server, browser;
+before(async () => {
+  // Evidence from an earlier run must not be mistaken for this one.
+  await rm(resultsRoot, {recursive:true, force:true});
+  server = await startStaticServer();
+  browser = await chromium.launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+  // The server's own log: nothing on the static site asked for an API route.
+  assert.deepEqual(server?.requests.filter(item => item.path.startsWith('/api')) ?? [], [], 'static server saw /api requests');
+});
+
+/** One fresh browser context per test (empty localStorage). On failure the screenshot and
+ * page log go to e2e/test-results/ before the error is rethrown. */
+async function withPage(t, options, body) {
+  const context = await browser.newContext({...options, acceptDownloads:true});
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const observer = observe(page, server.origin);
+  const temporary = [];
+  const tempDir = async prefix => { const dir = await mkdtemp(path.join(os.tmpdir(), prefix)); temporary.push(dir); return dir; };
+  try {
+    await body({page, observer, tempDir});
+  } catch (error) {
+    const saved = await saveFailureEvidence(t.fullName ?? t.name, page, observer, error).catch(saveError => ['evidence not saved: ' + saveError.message]);
+    t.diagnostic('failure evidence: ' + saved.join(', '));
+    throw error;
+  } finally {
+    await context.close();
+    for (const dir of temporary) await rm(dir, {recursive:true, force:true});
+  }
+}
+
+/** Opens the generator and waits until app.mjs has rendered the file tree. */
+async function openGenerator(page, hash = '') {
+  await page.goto(server.origin + '/' + hash);
+  await waitForRender(page);
+}
+async function waitForRender(page) {
+  await page.waitForFunction(() => /개 파일$/.test(document.querySelector('#file-count')?.textContent ?? ''));
+}
+
+function assertCleanRun(observer) {
+  assert.deepEqual(observer.apiRequests(), [], '/api requests');
+  assert.deepEqual(observer.foreignRequests(), [], 'requests to another origin');
+  assert.deepEqual(observer.failures(), [], 'failed requests or error responses');
+  assert.deepEqual(observer.log.errors, [], 'uncaught page errors');
+  assert.deepEqual(observer.consoleErrors(), [], 'console errors');
+}
+
+async function assertStageTwoHidden(page) {
+  for (const selector of STAGE_TWO_HIDDEN) assert.equal(await page.locator(selector).isVisible(), false, selector + ' must stay hidden');
+  // Each agent's automatic-work file edit mode is stage 2 as well.
+  assert.equal(await page.locator('[data-agent-field="editMode"]').count(), 0, 'file edit mode selects');
+}
+
+async function openAllDetails(page) {
+  await page.evaluate(() => { for (const item of document.querySelectorAll('details')) if (!item.closest('[hidden]')) item.open = true; });
+}
+
+// Measured against the configured width: with mobile emulation Chromium widens the layout
+// viewport (innerWidth) to fit content that overflows, so innerWidth alone hides the problem.
+async function assertNoHorizontalOverflow(page, label) {
+  const width = page.viewportSize().width;
+  const sizes = await page.evaluate(() => ({
+    client:document.documentElement.clientWidth, inner:window.innerWidth, document:document.documentElement.scrollWidth, body:document.body.scrollWidth,
+    wide:[...document.querySelectorAll('body *')].filter(item => { const box = item.getBoundingClientRect(); return box.width > 0 && box.right > document.documentElement.clientWidth + 1 && getComputedStyle(item).position !== 'fixed'; }).slice(0, 5).map(item => item.id || item.className || item.tagName),
+  }));
+  assert.ok(sizes.client <= width && sizes.inner <= width && sizes.document <= width && sizes.body <= width, `${label}: horizontal overflow beyond ${width}px ${JSON.stringify(sizes)}`);
+}
+
+/** Clicks ZIP 다운로드 and returns the suggested name and the entries of the downloaded file. */
+async function downloadZip(page, tempDir) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download-zip').click()]);
+  assert.equal(await download.failure(), null);
+  const file = path.join(await tempDir('workflow-e2e-download-'), download.suggestedFilename());
+  await download.saveAs(file);
+  return {name:download.suggestedFilename(), files:readZip(await readFile(file))};
+}
+
+/** The ZIP must be exactly what the packaging code builds from the stored configuration under
+ * the stage-1 download rules (no web records, automatic handoff off), and stage-1 in content. */
+function assertStageOneZip(files, stored) {
+  const expected = buildPackageFiles(configurationForDownload(stored));
+  assert.deepEqual([...files.keys()].sort(), expected.map(file => file.path).sort(), 'ZIP file list');
+  for (const file of expected) assert.equal(files.get(file.path).toString('utf8'), file.content, file.path);
+  const project = JSON.parse(files.get('.workflow/project.json').toString('utf8'));
+  assert.equal(Object.hasOwn(project, 'reporting'), false, 'project.json carries no web-records settings');
+  for (const workflow of project.workflows) assert.deepEqual(workflow.handoff, createDisabledHandoff(), workflow.id + ': automatic handoff off');
+  const readme = files.get('README-workflow.md').toString('utf8');
+  assert.match(readme, /자동 인계와 작업 현황\(웹 기록\)은 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다/);
+  assert.doesNotMatch(readme, /웹 기록은 선택하지 않았습니다/);
+  return project;
+}
+
+/** Unpacks the ZIP into a path with a space and Korean text and runs its start dry run. */
+async function dryRunStart(files, tempDir, workflowId) {
+  const root = path.join(await tempDir('workflow-e2e-zip-'), '작업 폴더', 'proj');
+  await extractTo(root, files);
+  const result = spawnSync(process.execPath, ['workflow.mjs', 'start', '--dry-run', ...(workflowId ? ['--workflow', workflowId] : [])], {cwd:root, encoding:'utf8', timeout:30000, stdio:['ignore', 'pipe', 'pipe']});
+  assert.equal(result.status, 0, `start --dry-run exit code\n${result.stderr}${result.stdout}`);
+  const plan = JSON.parse(result.stdout);
+  assert.equal(plan.startMode, 'simple');
+  assert.equal(Object.hasOwn(plan, 'bindingChecks'), false);
+  for (const item of plan.plans) for (const token of ['--session-id', '--settings', '--remote', 'resume']) assert.ok(!item.args.includes(token), item.agent + ' ' + token);
+  return plan;
+}
+
+for (const [label, options] of Object.entries(viewports)) {
+  describe(`${label} ${options.viewport.width}px`, () => {
+    test('loads with only the generator: stage-2 areas hidden, no console errors, failed requests or /api calls, no horizontal overflow', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        assert.match(await page.title(), /Workflow Studio/);
+        for (const selector of ['#builder-intro h1', '#builder-workspace', '#workflow-name', '#project-name', '#download-zip', '#guide-button', '#file-tree']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
+        await assertStageTwoHidden(page);
+        await assertNoHorizontalOverflow(page, 'first load');
+        await openAllDetails(page);
+        // With every visible section open: the model settings stay, permissions and handoff do not appear.
+        assert.deepEqual(await page.locator('details.agent-options > summary').allTextContents(), ['모델 설정', '모델 설정']);
+        assert.ok(await page.locator('#primary-agent').isVisible(), '처음 대화할 담당 visible');
+        for (const agent of ['A', 'B']) assert.ok(await page.locator(`[data-agent-id="${agent}"][data-agent-field="model"]`).isVisible(), agent + ' model visible');
+        await assertStageTwoHidden(page);
+        await assertNoHorizontalOverflow(page, 'all sections open');
+        // The observers saw the page's own module loads, so an empty error list means something.
+        for (const asset of ['/app.mjs', '/features.mjs', '/package.mjs']) {
+          assert.ok(observer.log.requests.some(item => item.url === server.origin + asset), 'browser request log has ' + asset);
+          assert.ok(server.requests.some(item => item.path === asset && item.status === 200), 'server log has ' + asset);
+        }
+        assertCleanRun(observer);
+      });
+    });
+
+    test('opening #records directly keeps the generator and removes the hash', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page, '#records');
+        assert.equal(await page.evaluate(() => location.hash), '', 'the #records hash is removed');
+        assert.equal(page.url(), server.origin + '/');
+        assert.ok(await page.locator('#builder-workspace').isVisible(), 'the generator stays');
+        await assertStageTwoHidden(page);
+        await page.reload();
+        await waitForRender(page);
+        assert.equal(page.url(), server.origin + '/');
+        assert.ok(await page.locator('#builder-workspace').isVisible());
+        assertCleanRun(observer);
+      });
+    });
+
+    test('the usage dialog opens with the stage-1 steps and closes', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        const dialog = page.locator('#guide-dialog');
+        await page.locator('#guide-button').click();
+        await dialog.waitFor({state:'visible'});
+        assert.equal(await dialog.evaluate(item => item.open), true);
+        const text = await dialog.innerText();
+        assert.match(text, /node workflow\.mjs start/);
+        assert.doesNotMatch(text, /작업 현황|웹 기록|자동 인계|대시보드/);
+        await dialog.locator('[data-close-dialog="guide-dialog"]').click();
+        await dialog.waitFor({state:'hidden'});
+        // Escape closes it as well.
+        await page.locator('#guide-button').click();
+        await dialog.waitFor({state:'visible'});
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        assertCleanRun(observer);
+      });
+    });
+
+    test('authored settings and CLI choices download a stage-1 ZIP that starts by the simple path and survive a reload', async t => {
+      await withPage(t, options, async ({page, observer, tempDir}) => {
+        await openGenerator(page);
+        const input = {workflow:`E2E 작업 방식 ${label}`, project:`e2e-${label}`, context:'브라우저 시험이 입력한 배경', steps:'B 설계 → A 구현 → 완료 보고'};
+        await page.locator('#workflow-name').fill(input.workflow);
+        await page.locator('#project-name').fill(input.project);
+        await page.locator('#project-context').fill(input.context);
+        await page.locator('#workflow-document > summary').click();
+        await page.locator('#workflow-steps').fill(input.steps);
+        const agents = {A:{role:'구현 담당', instructions:'A 지침: 구현하고 검증하세요.', cli:'codex'}, B:{role:'설계 담당', instructions:'B 지침: 설계를 정리하세요.', cli:'claude'}};
+        for (const [id, agent] of Object.entries(agents)) {
+          await page.locator(`#agent-document-${id} > summary`).click();
+          await page.locator(`[data-agent-id="${id}"][data-agent-field="role"]`).fill(agent.role);
+          await page.locator(`[data-agent-id="${id}"][data-agent-field="instructions"]`).fill(agent.instructions);
+          await page.locator(`select[data-agent-id="${id}"][data-agent-field="cli"]`).selectOption(agent.cli);
+        }
+        await page.locator('#execution-settings > summary').click();
+        await page.locator('#primary-agent').selectOption('B');
+        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
+        assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.project + '/');
+        await assertNoHorizontalOverflow(page, 'filled form');
+
+        const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
+        assert.ok(stored, 'the page saved the configuration in this browser');
+        const {name, files} = await downloadZip(page, tempDir);
+        assert.equal(name, `${input.project}-workflow.zip`);
+        const project = assertStageOneZip(files, stored);
+        const workflow = project.workflows.find(item => item.id === project.defaultWorkflowId);
+        assert.equal(project.project.name, input.project);
+        assert.equal(project.project.context, input.context);
+        assert.equal(workflow.name, input.workflow);
+        assert.equal(workflow.steps, input.steps);
+        assert.equal(workflow.primaryAgent, 'B');
+        assert.deepEqual(workflow.agents.map(agent => [agent.id, agent.cli, agent.role, agent.instructions]), Object.entries(agents).map(([id, agent]) => [id, agent.cli, agent.role, agent.instructions]));
+
+        const plan = await dryRunStart(files, tempDir);
+        assert.equal(plan.primaryAgent, 'B');
+        assert.deepEqual(plan.plans.map(item => [item.agent, item.cli]), [['A', 'codex'], ['B', 'claude']]);
+        for (const item of plan.plans) assert.match(item.prompt, new RegExp(`node workflow\\.mjs context --agent ${item.agent}`));
+
+        // The browser copy brings every field back after a reload.
+        await page.reload();
+        await waitForRender(page);
+        assert.equal(await page.locator('#workflow-name').inputValue(), input.workflow);
+        assert.equal(await page.locator('#project-name').inputValue(), input.project);
+        assert.equal(await page.locator('#project-context').inputValue(), input.context);
+        assert.equal(await page.locator('#workflow-steps').inputValue(), input.steps);
+        for (const [id, agent] of Object.entries(agents)) {
+          assert.equal(await page.locator(`select[data-agent-id="${id}"][data-agent-field="cli"]`).inputValue(), agent.cli);
+          assert.equal(await page.locator(`[data-agent-id="${id}"][data-agent-field="role"]`).inputValue(), agent.role);
+          assert.equal(await page.locator(`[data-agent-id="${id}"][data-agent-field="instructions"]`).inputValue(), agent.instructions);
+        }
+        assert.equal(await page.locator('#primary-agent').inputValue(), 'B');
+        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
+        assertCleanRun(observer);
+      });
+    });
+
+    test('a saved configuration with automatic handoff and web records on still gives the stage-1 page and ZIP', async t => {
+      await withPage(t, options, async ({page, observer, tempDir}) => {
+        const saved = {...createDefaults(), reporting};
+        assert.ok(saved.workflows.every(workflow => workflow.handoff.enabled), 'fixture turns automatic handoff on');
+        await openGenerator(page);
+        await page.evaluate(([key, value, optIn]) => { localStorage.setItem(key, value); localStorage.setItem(optIn, 'true'); }, [KEY, JSON.stringify(saved), OPT_IN]);
+        await page.reload();
+        await waitForRender(page);
+        assert.equal(await page.locator('#workflow-name').inputValue(), saved.workflows[0].name);
+        await assertStageTwoHidden(page);
+        await openAllDetails(page);
+        await assertStageTwoHidden(page);
+
+        const {files} = await downloadZip(page, tempDir);
+        const project = assertStageOneZip(files, saved);
+        assert.deepEqual(project.workflows.map(workflow => workflow.id), saved.workflows.map(workflow => workflow.id));
+        for (const workflow of saved.workflows) {
+          const plan = await dryRunStart(files, tempDir, workflow.id);
+          assert.deepEqual(plan.plans.map(item => [item.agent, item.cli]), workflow.agents.map(agent => [agent.id, agent.cli]));
+        }
+        // Downloading does not rewrite the browser copy: the stage-2 settings stay for later.
+        const after = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
+        assert.deepEqual(after.reporting, reporting);
+        assert.ok(after.workflows.every(workflow => workflow.handoff.enabled));
+        assertCleanRun(observer);
+      });
+    });
+  });
+}

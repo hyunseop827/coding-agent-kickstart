@@ -1,0 +1,16 @@
+{
+  "name": "workflow-studio-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Browser end-to-end tests for the static generator in ../dist. Kept apart so the root package stays dependency-free for Cloudflare Workers Builds.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-reporter=spec \"*.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}

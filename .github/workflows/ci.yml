@@ -30,3 +30,36 @@ jobs:
         run: npm test
       - name: Check static export
         run: npm run build
+
+  # Browser E2E of the built generator (headless Chromium, 1440px and 390px).
+  # Playwright lives only in e2e/ (exact version in e2e/package-lock.json), so the root
+  # package and the Cloudflare build stay dependency-free. Not part of the Cloudflare build.
+  e2e:
+    name: Browser E2E (Chromium)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Build static site
+        run: npm run build
+      - name: Install E2E package
+        run: npm ci --prefix e2e
+      # Headless shell only (the tests run headless), with its system libraries via apt.
+      - name: Install Chromium for the pinned Playwright
+        run: npx --prefix e2e playwright install --with-deps --only-shell chromium
+      - name: Run browser E2E
+        run: npm --prefix e2e test
+      - name: Upload failure screenshots and page logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-evidence
+          path: e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
