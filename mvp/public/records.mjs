@@ -12,7 +12,7 @@ export async function api(path,options={}) {
   const response=await fetch(path,{...options,signal:controller.signal,cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',...options.headers}}).catch(error=>{
     // Browsers report an unreachable server as an English TypeError such as "Failed to fetch".
     if(timedOut||error?.name==='AbortError')throw error;
-    throw Object.assign(new Error('기록 서버에 연결할 수 없어요. 연결이 돌아오면 자동으로 다시 시도합니다.'),{network:true});
+    throw Object.assign(new Error('기록 서버에 연결할 수 없어요. 연결 상태를 확인한 뒤 다시 시도해주세요.'),{network:true});
   });
   const body=await response.json().catch(()=>({error:'서버 응답을 읽을 수 없어요.'}));
   if(!response.ok){
