@@ -255,7 +255,7 @@ export async function inspectSavedSessionBindings({root,config,workflow}){
   return checks;
 }
 
-export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCommands={codex:resolveCodexCommand,claude:resolveClaudeCommand},platform=process.platform,nodeVersion=process.versions.node,environment=childEnvironment(),checkTerminal=terminalAvailable}){
+export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCommands,platform=process.platform,nodeVersion=process.versions.node,environment=childEnvironment(),checkTerminal=terminalAvailable}){
   const report={schemaVersion:1,command:'doctor',scope:'read_only_preparation',ok:false,exitCode:1,workflowId:null,defaultWorkflowId:null,startMode:null,modelExecutionTested:false,nativeSessionTested:false,reporting:{selected:false,connectionRequiredByDefault:false,connectionTested:false},checks:[],notice:'Preparation checks do not prove model access, native session delivery, permission approval, or feature-test success. No session, login, installation, or workflow write is requested.'};
   const add=(id,status,code,message,detail={})=>report.checks.push({id,status,code,message,...detail});
   add('node',Number(nodeVersion.split('.')[0])>=20?'pass':'fail','NODE_VERSION','Node.js 20 or newer is required.',{version:/^\d+\.\d+\.\d+$/.test(nodeVersion)?nodeVersion:null});
@@ -287,9 +287,16 @@ export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCom
   if(report.reporting.selected)report.reporting.transport=config.reporting.transport||'managed-mcp';
   add('reporting','info',report.reporting.selected?'OPTIONAL_REPORTING_SELECTED':'OPTIONAL_REPORTING_OFF',report.reporting.selected?'Optional web records are selected. Connection credentials and server access were not tested; selected reporting must pass its preflight before workflow execution.':'Web records are off. The website only generates the ZIP; web login, a reporting server, and a connection key are not required.');
   if(nativeStart)report.checks.push(...await inspectSavedSessionBindings({root,config,workflow}));
+  // Resolve each CLI exactly as start will: simple start also follows Windows npm launchers.
+  let resolvers=resolveCommands;
+  if(!resolvers&&!nativeStart){
+    try{const simple=await import('./simple-start.mjs');resolvers={codex:()=>simple.resolveCliCommand('codex'),claude:()=>simple.resolveCliCommand('claude')};}
+    catch{add('start.helper','fail','START_HELPER_MISSING','The start helper .workflow/lib/simple-start.mjs is missing or invalid. Restore the generated ZIP.');}
+  }
+  resolvers??={codex:resolveCodexCommand,claude:resolveClaudeCommand};
   for(const cli of [...new Set(report.assignments.map(agent=>agent.cli))]){
-    let command;try{command=await resolveCommands[cli]();}catch{}
-    if(!command){add(cli+'.command','fail','CLI_NOT_FOUND','Official '+cli+' executable was not resolved on PATH'+(cli==='claude'?' or in its official install location':'')+'. Install it separately; doctor does not install or log in.',{cli,resolved:false});continue;}
+    let command,reason;try{command=await resolvers[cli]();}catch(error){if(!nativeStart&&error?.code==='SIMPLE_START_CLI_NOT_FOUND'&&Array.isArray(error.wrappers)&&error.wrappers.length&&error.wrappers.every(item=>typeof item==='string'))reason='Found only '+cli+'.cmd on PATH ('+error.wrappers.join(', ')+') and could not locate the official executable it starts. Reinstall it with its official installer or npm; doctor does not install or log in.';}
+    if(!command){add(cli+'.command','fail','CLI_NOT_FOUND',reason||'Official '+cli+' executable was not resolved on PATH'+(cli==='claude'?' or in its official install location':'')+'. Install it separately; doctor does not install or log in.',{cli,resolved:false});continue;}
     add(cli+'.command','pass','CLI_RESOLVED','CLI command resolved; only version and authentication-status commands are requested.',{cli,resolved:true});
     const invoke=args=>executeReadOnly(command,args,{root,runProcess,environment});
     if(!nativeStart){
@@ -323,7 +330,9 @@ export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCom
 }
 
 export function formatDoctorReport(report){
-  return ['Workflow doctor: '+(report.ok?'preparation checks passed':'preparation incomplete'),...(report.workflowId?['Workflow: '+report.workflowId+' (default: '+report.defaultWorkflowId+')']:[]),...(report.startMode?['Start: '+(report.startMode==='simple'?'simple (official CLI in a new terminal window with a first prompt)':'native session binding for automatic handoff')]:[]),...report.checks.map(check=>'['+check.status.toUpperCase()+'] '+check.id+': '+check.message+(check.version?' Version: '+check.version:'')),report.notice,'Exit status: '+report.exitCode+' (0 preparation checks passed; 1 failed or unconfirmed; 2 invalid options)'].join('\n');
+  // A warning (for example an unconfirmable status in simple mode) does not fail the exit status, so say it here.
+  const warnings=report.checks.filter(check=>check.status==='warning').length;
+  return ['Workflow doctor: '+(!report.ok?'preparation incomplete':warnings?'preparation checks passed with '+warnings+' warning(s) / 준비 확인 통과, 경고 '+warnings+'개: WARNING 항목을 확인하세요':'preparation checks passed'),...(report.workflowId?['Workflow: '+report.workflowId+' (default: '+report.defaultWorkflowId+')']:[]),...(report.startMode?['Start: '+(report.startMode==='simple'?'simple (official CLI in a new terminal window with a first prompt)':'native session binding for automatic handoff')]:[]),...report.checks.map(check=>'['+check.status.toUpperCase()+'] '+check.id+': '+check.message+(check.version?' Version: '+check.version:'')),report.notice,'Exit status: '+report.exitCode+' (0 no failed check, warnings may remain; 1 a check failed, including a required check that could not be confirmed; 2 invalid options)'].join('\n');
 }
 `+'\n'+normalizeConfig.toString()+'\n'+validateConfig.toString()+'\n';
 }

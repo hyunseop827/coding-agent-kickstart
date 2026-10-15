@@ -107,7 +107,7 @@ node workflow.mjs doctor
 node workflow.mjs doctor --workflow ${id} --json
 \`\`\`
 
-doctor는 설정·문서·OS·Node·터미널과 선택한 CLI의 명령·버전·공식 로그인 상태를 확인합니다. CLI 버전은 참고 정보로만 표시합니다. 세션 시작·로그인·설치·프로젝트 파일 변경을 요청하지 않고 계정 정보·토큰·CLI 출력 원문을 표시하지 않습니다. 외부 상태 명령은 각각 10초와 64 KiB 출력 제한을 적용합니다. 종료 코드 0은 필수 준비 항목 확인, 1은 실패 또는 미확인, 2는 옵션 오류입니다. 진단 통과는 실제 AI 작업, 권한 승인, 창 열기 성공을 뜻하지 않습니다.
+doctor는 설정·문서·OS·Node·터미널과 선택한 CLI의 명령·버전·공식 로그인 상태를 확인합니다. CLI 버전은 참고 정보로만 표시합니다. 세션 시작·로그인·설치·프로젝트 파일 변경을 요청하지 않고 계정 정보·토큰·CLI 출력 원문을 표시하지 않습니다. 외부 상태 명령은 각각 10초와 64 KiB 출력 제한을 적용합니다. 종료 코드 0은 실패 항목 없음, 1은 실패 항목 있음, 2는 옵션 오류입니다. 로그인 상태처럼 확인하지 못한 항목은 실패가 아니라 WARNING으로 남으며, 이때 요약에 “경고”가 표시되니 해당 항목을 직접 확인하세요. 진단 통과는 실제 AI 작업, 권한 승인, 창 열기 성공을 뜻하지 않습니다.
 
 준비 후 공통 시작 명령을 실행하세요. node는 설치된 Node.js 런타임, workflow.mjs는 이 ZIP에 포함된 진입 파일, start는 준비 동작입니다. 사용자가 별도의 스크립트를 만들 필요는 없습니다. doctor와 context는 점검·문서 읽기용 보조 명령이며 별도로 시작해야 하는 프로그램이 아닙니다.
 
@@ -177,7 +177,7 @@ node workflow.mjs doctor
 node workflow.mjs doctor --workflow ${config.defaultWorkflowId} --json
 \`\`\`
 
-doctor는 설정·문서·OS·Node·터미널과 선택한 CLI의 명령·지원 버전·공식 로그인 상태를 확인합니다. 세션 시작·로그인·설치·프로젝트 파일 변경을 요청하지 않고 계정 정보·토큰·CLI 출력 원문을 표시하지 않습니다. 외부 상태 명령은 각각 10초와 64 KiB 출력 제한을 적용합니다. 종료 코드 0은 필수 준비 항목 확인, 1은 실패 또는 미확인, 2는 옵션 오류입니다. 진단 통과는 실제 AI 작업, 권한 승인, 창의 응답·인계·질문·재개 시험 성공을 뜻하지 않습니다. 선택한 웹 기록 연결도 여기서는 검사하지 않습니다.
+doctor는 설정·문서·OS·Node·터미널과 선택한 CLI의 명령·지원 버전·공식 로그인 상태를 확인합니다. 세션 시작·로그인·설치·프로젝트 파일 변경을 요청하지 않고 계정 정보·토큰·CLI 출력 원문을 표시하지 않습니다. 외부 상태 명령은 각각 10초와 64 KiB 출력 제한을 적용합니다. 종료 코드 0은 실패 항목 없음(경고가 남을 수 있음), 1은 실패 항목 있음, 2는 옵션 오류입니다. 자동 인계를 켠 방식은 확인하지 못한 필수 항목도 실패로 보고, 자동 인계를 끈 방식은 WARNING으로 남깁니다. 진단 통과는 실제 AI 작업, 권한 승인, 창의 응답·인계·질문·재개 시험 성공을 뜻하지 않습니다. 선택한 웹 기록 연결도 여기서는 검사하지 않습니다.
 
 준비 후 공통 시작 명령을 실행하세요. node는 설치된 Node.js 런타임, workflow.mjs는 이 ZIP에 포함된 진입 파일, start는 준비 동작입니다. 사용자가 별도의 스크립트를 만들 필요는 없습니다. doctor와 context는 점검·문서 읽기용 보조 명령이며 별도로 시작해야 하는 프로그램이 아닙니다.
 
@@ -281,7 +281,7 @@ Codex에서 run/resume/sync 실행기는 기존 공식 CLI의 로컬 제어 소�
 function workflowDocument(workflow) {
   const handoff = workflow.handoff;
   const stageLines = handoff.stages.map(stage=>`- ${stage.id} (${stage.name}): ${stage.agent} 담당 / 완료 → ${stage.done} / 수정 필요 → ${stage.revise}\n  단계 지침: ${stage.instructions}`).join('\n');
-  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role} / 기본 모델: ${agent.model || 'CLI 기본값'}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 프로젝트 문맥\n\nproject.json.project.context는 ZIP 생성 당시의 초기 설명입니다. 기본 담당이 사용자와 확인해 .workflow/PROJECT_CONTEXT.md를 보충했다면 그 문서를 현재 문맥으로 사용하세요. 초기 설명이 비어 있다는 이유로 이미 확인한 프로젝트 소개를 반복하지 마세요. 실제 프로젝트 지침·사용자 요청과 충돌하는 내용은 임의로 확정하지 않습니다. 새 run은 시작 시 이 문서를 스냅샷으로 읽어 각 담당에게 전달하고, resume은 해당 실행에 저장된 문맥을 유지합니다. 단계 수행 중 문서만 바꿔 기존 실행의 범위를 변경하지 마세요.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\n${handoff.enabled?'Claude·Codex 단계는 시작한 공식 CLI 대화에 연결합니다. 각 담당은 자기 단계와 전달받은 인계만 수행합니다. 실제 CLI·OS별 검증 상태는 검증 기록을 확인하세요.':'자동 인계가 꺼져 있어 start는 담당별 새 터미널 창에서 공식 CLI를 열고 첫 지시로 문서를 읽게 할 뿐입니다. 각 담당에게는 사용자가 그 담당의 창에서 직접 요청하며, 위 작업 방식 설명은 담당들이 참고하는 지침입니다.'}\n`;
+  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role} / 기본 모델: ${agent.model || 'CLI 기본값'}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 프로젝트 문맥\n\nproject.json.project.context는 ZIP 생성 당시의 초기 설명입니다. 기본 담당이 사용자와 확인해 .workflow/PROJECT_CONTEXT.md를 보충했다면 그 문서를 현재 문맥으로 사용하세요. 초기 설명이 비어 있다는 이유로 이미 확인한 프로젝트 소개를 반복하지 마세요. 실제 프로젝트 지침·사용자 요청과 충돌하는 내용은 임의로 확정하지 않습니다. 새 run은 시작 시 이 문서를 스냅샷으로 읽어 각 담당에게 전달하고, resume은 해당 실행에 저장된 문맥을 유지합니다. 단계 수행 중 문서만 바꿔 기존 실행의 범위를 변경하지 마세요.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n${handoff.enabled?'$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\nClaude·Codex 단계는 시작한 공식 CLI 대화에 연결합니다. 각 담당은 자기 단계와 전달받은 인계만 수행합니다. 실제 CLI·OS별 검증 상태는 검증 기록을 확인하세요.':'자동 인계가 꺼져 있어 start는 담당별 새 터미널 창에서 공식 CLI를 열고 첫 지시로 문서를 읽게 할 뿐입니다. 각 담당에게는 사용자가 그 담당의 창에서 직접 요청하며, 위 작업 방식 설명은 담당들이 참고하는 지침입니다.'}\n`;
 }
 
 export function buildPackageFiles(input) {

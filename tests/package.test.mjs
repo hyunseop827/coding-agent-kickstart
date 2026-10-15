@@ -279,11 +279,15 @@ test('stage-1 ZIP documents describe simple start without version pins or the ha
   }
   const workflow=file('.workflow/workflows/build-review/WORKFLOW.md');
   assert.match(workflow,/사용자가 그 담당의 창에서 직접 요청/);assert.doesNotMatch(workflow,/시작한 공식 CLI 대화에 연결/);
+  // Stage-graph terms and the hidden editor belong to automatic handoff only.
+  for(const name of config.workflows.map(item=>`.workflow/workflows/${item.id}/WORKFLOW.md`)){const text=file(name);assert.doesNotMatch(text,/\$finish|\$pause|needs_input|웹에서 둘을 함께 확인/,name);assert.match(text,/사용: 아니오/);}
+  assert.match(readme,/종료 코드 0은 실패 항목 없음, 1은 실패 항목 있음, 2는 옵션 오류입니다/);assert.doesNotMatch(readme,/실패 또는 미확인/);
   // A ZIP with automatic handoff on (stage 2) keeps the native guide and notes the simple start of its off workflows.
   const stage2=buildPackageFiles(createDefaults()),stage2Readme=stage2.find(item=>item.path==='README-workflow.md').content;
   assert.match(stage2Readme,/Claude native 연결의 허용 버전은 공식 2\.1\.296·2\.1\.299/);
   assert.match(stage2Readme,/자동 인계를 끈 작업 방식은 아래의 native 연결 없이 담당별 새 창에서 공식 CLI를 대화형으로 열고/);
   assert.match(stage2.find(item=>item.path.endsWith('build-review/WORKFLOW.md')).content,/시작한 공식 CLI 대화에 연결/);
+  assert.match(stage2.find(item=>item.path.endsWith('build-review/WORKFLOW.md')).content,/\$finish는 실행 완료, \$pause는 대기를 뜻합니다/);
 });
 test('generated launcher help describes simple start and keeps --detach to automatic handoff',async()=>{
   const temp=await mkdtemp(path.join(os.tmpdir(),'workflow-launch-help-'));

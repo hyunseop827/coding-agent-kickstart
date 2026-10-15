@@ -322,6 +322,15 @@ test('simple start doctor shows any CLI version as reference and checks authenti
   assert.deepEqual(await treeSnapshot(root),before);
 });
 
+test('simple start doctor names a Windows npm launcher found without its executable',async t=>{
+  const {root,module}=await fixture(t,simpleConfig());
+  const lone=Object.assign(new Error(SECRET),{code:'SIMPLE_START_CLI_NOT_FOUND',wrappers:['C:\\Users\\me\\AppData\\Roaming\\npm']});
+  const report=await module.runDoctor({root,...dependencies({resolvers:{claude:async()=>{throw lone;},codex:async()=>{throw new Error(SECRET);}}})});
+  const claude=report.checks.find(item=>item.id==='claude.command'),codex=report.checks.find(item=>item.id==='codex.command');
+  assert.equal(claude.status,'fail');assert.equal(claude.message,'Found only claude.cmd on PATH (C:\\Users\\me\\AppData\\Roaming\\npm) and could not locate the official executable it starts. Reinstall it with its official installer or npm; doctor does not install or log in.');
+  assert.match(codex.message,/^Official codex executable was not resolved on PATH\./);assert.doesNotMatch(JSON.stringify(report),/fixture-secret/);
+});
+
 test('simple start doctor warns on an unreadable version or login status and fails a missing login',async t=>{
   const {root,module}=await fixture(t,simpleConfig());
   const malformed=dependencies({versions:{claude:'not-a-version'}}),unreadable=await module.runDoctor({root,...malformed});
@@ -370,9 +379,13 @@ test('simple start doctor skips native-only checks and treats a saved project ed
   assert.equal(nativeReport.checks.find(item=>item.id==='os.live_test').code,'MACOS_WINDOW_GUARD_UNIMPLEMENTED');
 });
 
-test('generated simple start doctor reports an older official CLI version without failing it',async t=>{
-  const {root,cli}=await fixture(t,simpleConfig(),{fakeProviders:true});const before=await treeSnapshot(root);
-  const result=cli(['doctor','--json'],{DOCTOR_FIXTURE_CASE:'old'});
+test('generated simple start doctor resolves CLIs like start and reports an older official CLI version without failing it',{skip:process.platform==='win32'&&'POSIX PATH wrapper'},async t=>{
+  const {root,cli}=await fixture(t,simpleConfig(),{fakeProviders:true});
+  // Simple mode resolves Claude with the start helper's resolver (PATH), not the native module's (forbidden here).
+  const bin=path.join(root,'..',path.basename(root)+'-bin');await mkdir(bin);t.after(()=>rm(bin,{recursive:true,force:true}));
+  await writeFile(path.join(bin,'claude'),'#!/bin/sh\nexec "'+process.execPath+'" "'+path.join(root,'fake-cli.mjs')+'" claude "$@"\n',{mode:0o755});
+  const before=await treeSnapshot(root);
+  const result=cli(['doctor','--json'],{DOCTOR_FIXTURE_CASE:'old',DOCTOR_FORBID_CLAUDE:'1',PATH:bin+path.delimiter+process.env.PATH});
   const report=JSON.parse(result.stdout);assert.equal(report.startMode,'simple');
   assert.deepEqual(report.checks.filter(item=>/\.(version|auth)$/.test(item.id)).map(item=>[item.id,item.status,item.version??item.loggedIn]),[['claude.version','info','2.1.295'],['claude.auth','pass',true],['codex.version','info','0.161.0'],['codex.auth','pass',true]]);
   assert.equal(result.status,report.checks.some(item=>item.status==='fail')?1:0);
@@ -512,8 +525,29 @@ test('federated auth status is skipped instead of exchanging a possibly single-u
 
 test('human diagnostics and package instructions distinguish preparation from model success',async t=>{
   const {module,root}=await fixture(t);const report=await module.runDoctor({root,...dependencies()});
-  const text=module.formatDoctorReport(report);assert.match(text,/preparation checks passed/);assert.match(text,/do not prove model access/);assert.match(text,/0 preparation checks passed; 1 failed or unconfirmed; 2 invalid options/);
+  const text=module.formatDoctorReport(report);assert.match(text,/^Workflow doctor: preparation checks passed$/m);assert.match(text,/do not prove model access/);
+  assert.match(text,/Exit status: 0 \(0 no failed check, warnings may remain; 1 a check failed, including a required check that could not be confirmed; 2 invalid options\)/);
   const readme=await readFile(path.join(root,'README-workflow.md'),'utf8');assert.match(readme,/node workflow\.mjs doctor --workflow/);assert.match(readme,/defaultWorkflowId를 바꾸지 않습니다/);assert.match(readme,/실제 AI 작업/);
+  assert.match(readme,/종료 코드 0은 실패 항목 없음\(경고가 남을 수 있음\), 1은 실패 항목 있음/);assert.doesNotMatch(readme,/1은 실패 또는 미확인/);
+});
+
+test('doctor summary says when it passed with warnings, matching the exit status legend and the stage-1 guide',async t=>{
+  const {module,root}=await fixture(t,simpleConfig());
+  const failing=dependencies({failures:{codex:{status:null,error:Object.assign(new Error(SECRET),{code:'ETIMEDOUT'})}}});
+  const report=await module.runDoctor({root,...failing});
+  assert.equal(report.ok,true);assert.equal(report.exitCode,0);
+  assert.deepEqual(report.checks.filter(item=>item.status==='warning').map(item=>item.id),['codex.version','codex.auth']);
+  const text=module.formatDoctorReport(report);
+  assert.match(text,/^Workflow doctor: preparation checks passed with 2 warning\(s\) \/ 준비 확인 통과, 경고 2개: WARNING 항목을 확인하세요$/m);
+  assert.match(text,/\[WARNING\] codex\.auth: /);assert.match(text,/Exit status: 0 \(0 no failed check, warnings may remain;/);
+  assert.doesNotMatch(text,/fixture-secret/);
+  const clean=module.formatDoctorReport(await module.runDoctor({root,...dependencies()}));
+  assert.match(clean,/^Workflow doctor: preparation checks passed$/m);assert.doesNotMatch(clean,/warning\(s\)|경고/);
+  const failed=module.formatDoctorReport(await module.runDoctor({root,...dependencies({auth:{claude:false}})}));
+  assert.match(failed,/^Workflow doctor: preparation incomplete$/m);assert.match(failed,/Exit status: 1 /);
+  const readme=await readFile(path.join(root,'README-workflow.md'),'utf8');
+  assert.match(readme,/종료 코드 0은 실패 항목 없음, 1은 실패 항목 있음, 2는 옵션 오류입니다\. 로그인 상태처럼 확인하지 못한 항목은 실패가 아니라 WARNING으로 남으며, 이때 요약에 “경고”가 표시되니/);
+  assert.doesNotMatch(readme,/1은 실패 또는 미확인/);
 });
 
 test('context generated CLI prints assigned UTF-8 docs as ASCII JSON for every provider pairing and primary',async t=>{
