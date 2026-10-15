@@ -1,9 +1,10 @@
-// Helpers for the browser end-to-end tests: a throwaway static server for ../dist,
-// a strict ZIP reader, page observers and failure evidence. Node built-ins only;
+// Helpers for the browser end-to-end tests: a throwaway static server for ../dist that sends
+// the same response headers as the host (dist/_headers), a strict ZIP reader, page observers
+// (including Content-Security-Policy violations) and failure evidence. Node built-ins only;
 // the browser itself comes from the pinned `playwright` package of this folder.
 import http from 'node:http';
 import {createReadStream} from 'node:fs';
-import {mkdir, stat, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
 import {crc32, inflateRawSync} from 'node:zlib';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -18,19 +19,61 @@ const contentTypes = {
   '.png':'image/png', '.ico':'image/x-icon', '.woff2':'font/woff2', '.woff':'font/woff', '.ttf':'font/ttf',
 };
 
-/** Serves dist/ the way a static host does (`/` → index.html, 404 otherwise) on a random
- * loopback port and records every request path, so a test can prove the page asked for no API. */
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Parses a Cloudflare `_headers` file (developers.cloudflare.com/workers/static-assets/headers/)
+ * for the part of the format this site uses: `#` comments, a path pattern with at most one `*`
+ * splat, then indented `Name: value` lines. Absolute URLs, `:placeholders` and `! Name` detach
+ * lines are refused, so the test server never quietly differs from the host. */
+export function parseHeaderRules(text) {
+  const rules = [];
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
+    const where = `_headers line ${index + 1}`;
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!/^\s/.test(line)) {
+      const pattern = line.trim();
+      if (!pattern.startsWith('/') || /:[A-Za-z]/.test(pattern) || pattern.split('*').length > 2) throw new Error(`${where}: the E2E server supports only path patterns with at most one * splat, not ${JSON.stringify(pattern)}`);
+      rules.push({pattern, match:new RegExp('^' + pattern.split('*').map(escapeRegExp).join('.*') + '$'), headers:[]});
+      continue;
+    }
+    const header = /^\s+([A-Za-z0-9-]+):[ \t]*(\S.*)$/.exec(line);
+    if (!header || !rules.length) throw new Error(`${where}: expected an indented "Name: value" line under a path, not ${JSON.stringify(line)}`);
+    rules.at(-1).headers.push([header[1], header[2].trim()]);
+  }
+  return rules;
+}
+
+/** The headers the host adds for a path: every matching rule applies and a name given more than
+ * once is joined with ", " (the documented behaviour). Names are lower-case, like Node's. */
+export function headersFor(rules, pathname) {
+  const result = {};
+  for (const rule of rules) if (rule.match.test(pathname)) for (const [name, value] of rule.headers) {
+    const key = name.toLowerCase();
+    result[key] = Object.hasOwn(result, key) ? result[key] + ', ' + value : value;
+  }
+  return result;
+}
+
+/** Serves dist/ the way the static host does (`/` → index.html, 404 otherwise) on a random
+ * loopback port and records every request path, so a test can prove the page asked for no API.
+ * Like Cloudflare Workers Static Assets, it adds the dist/_headers rules to every response
+ * (404s included, as wrangler's local server does) and never serves _headers or _redirects. */
 export async function startStaticServer(root = distRoot) {
   try { if (!(await stat(path.join(root, 'index.html'))).isFile()) throw new Error(); }
   catch { throw new Error(`${path.join(root, 'index.html')} is missing. Run \`npm run build\` at the repository root first (npm run test:e2e does both).`); }
+  let rules;
+  try { rules = parseHeaderRules(await readFile(path.join(root, '_headers'), 'utf8')); }
+  catch (error) { throw error.code === 'ENOENT' ? new Error(`${path.join(root, '_headers')} is missing. Run \`npm run build\` at the repository root first (npm run test:e2e does both).`) : error; }
   const requests = [];
   const server = http.createServer((request, response) => {
     let pathname;
     try { pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname); } catch { pathname = null; }
     const record = {method:request.method, path:pathname ?? request.url, status:0};
     requests.push(record);
-    const send = (status, headers = {}) => { record.status = status; response.writeHead(status, {'cache-control':'no-store', ...headers}); };
+    const send = (status, headers = {}) => { record.status = status; response.writeHead(status, {'cache-control':'no-store', ...(pathname ? headersFor(rules, pathname) : {}), ...headers}); };
     if (!pathname || !['GET', 'HEAD'].includes(request.method)) { send(pathname ? 405 : 400); response.end(); return; }
+    // The host reads these as rules and does not publish them.
+    if (['/_headers', '/_redirects'].includes(pathname)) { send(404, {'content-type':'text/plain; charset=utf-8'}); response.end('Not found'); return; }
     const target = path.resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
     if (target !== root && !target.startsWith(root + path.sep)) { send(404); response.end(); return; }
     stat(target).then(info => {
@@ -42,7 +85,7 @@ export async function startStaticServer(root = distRoot) {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const {port} = server.address();
   return {
-    origin:`http://127.0.0.1:${port}`, requests,
+    origin:`http://127.0.0.1:${port}`, requests, rules,
     close:() => new Promise(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };
 }
@@ -87,17 +130,28 @@ export async function extractTo(root, files) {
 }
 
 /** Collects what a page did: console errors, uncaught errors, failed or error responses,
- * every requested URL and API-looking requests. */
-export function observe(page, origin) {
-  const log = {console:[], errors:[], failed:[], requests:[]};
+ * every requested URL, API-looking requests and Content-Security-Policy violations. Chromium
+ * also logs a violation as a console error; the `securitypolicyviolation` event is kept as
+ * well so the evidence names the directive and the blocked resource. Call before page.goto. */
+export async function observe(page, origin) {
+  const log = {console:[], errors:[], failed:[], requests:[], csp:[]};
   page.on('console', message => log.console.push({type:message.type(), text:message.text(), location:message.location()?.url}));
   page.on('pageerror', error => log.errors.push(String(error?.stack || error)));
   page.on('request', request => log.requests.push({method:request.method(), url:request.url()}));
   page.on('requestfailed', request => log.failed.push({url:request.url(), failure:request.failure()?.errorText}));
   page.on('response', response => { if (response.status() >= 400) log.failed.push({url:response.url(), status:response.status()}); });
+  // A binding and an init script are added through the DevTools protocol, outside the page's CSP.
+  await page.exposeFunction('__e2eReportCspViolation', violation => log.csp.push(violation));
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', event => window.__e2eReportCspViolation({
+    directive:event.effectiveDirective, blocked:event.blockedURI, source:event.sourceFile, line:event.lineNumber, sample:event.sample, disposition:event.disposition,
+  })));
   return {
     log,
     consoleErrors:() => log.console.filter(item => item.type === 'error'),
+    cspViolations:() => log.csp,
+    // Chromium reports a header it could not apply (an unknown Permissions-Policy feature, a
+    // malformed policy) as a console warning, not an error.
+    headerWarnings:() => log.console.filter(item => /Permissions-Policy|Content[- ]Security[- ]Policy|Cross-Origin-(?:Opener|Resource)-Policy|Referrer[- ]Policy|X-Frame-Options/i.test(item.text)),
     // No exception for /favicon.ico: index.html names an empty icon, so the browser does not ask for one.
     failures:() => log.failed,
     apiRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).pathname.startsWith('/api')),

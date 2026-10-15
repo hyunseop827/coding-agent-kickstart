@@ -2,11 +2,14 @@
 // static server, opened in headless Chromium at desktop (1440px) and mobile (390px) widths.
 // They cover the flow a user takes on the site (fill in, change the CLIs, download the ZIP,
 // reload) and the stage-1 scope (stage-2 areas hidden, no API calls, stage-1 ZIP), then run
-// the downloaded ZIP's `start --dry-run`. No AI model or real CLI window is involved.
+// the downloaded ZIP's `start --dry-run`. The server sends the site's security headers
+// (dist/_headers), so a Content-Security-Policy violation fails a test. No AI model or real
+// CLI window is involved.
 // Run from the repository root: npm run test:e2e (builds dist/ first).
 import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import http from 'node:http';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +17,7 @@ import {chromium} from 'playwright';
 import {createDefaults, buildPackageFiles} from '../web/package.mjs';
 import {createDisabledHandoff} from '../web/handoff-model.mjs';
 import {configurationForDownload} from '../web/export-config.mjs';
-import {startStaticServer, readZip, extractTo, observe, saveFailureEvidence, resultsRoot} from './support.mjs';
+import {startStaticServer, headersFor, readZip, extractTo, observe, saveFailureEvidence, resultsRoot} from './support.mjs';
 
 const KEY = 'workflow-studio.config.v2', OPT_IN = 'workflow-studio.web-records-optin';
 const reporting = {enabled:true, projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d', siteUrl:'https://records.example', transport:'https', apiUrl:'https://records.example/api'};
@@ -46,7 +49,7 @@ async function withPage(t, options, body) {
   const context = await browser.newContext({...options, acceptDownloads:true});
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
-  const observer = observe(page, server.origin);
+  const observer = await observe(page, server.origin);
   const temporary = [];
   const tempDir = async prefix => { const dir = await mkdtemp(path.join(os.tmpdir(), prefix)); temporary.push(dir); return dir; };
   try {
@@ -75,6 +78,8 @@ function assertCleanRun(observer) {
   assert.deepEqual(observer.foreignRequests(), [], 'requests to another origin');
   assert.deepEqual(observer.failures(), [], 'failed requests or error responses');
   assert.deepEqual(observer.log.errors, [], 'uncaught page errors');
+  assert.deepEqual(observer.cspViolations(), [], 'Content-Security-Policy violations (dist/_headers)');
+  assert.deepEqual(observer.headerWarnings(), [], 'console messages about the response headers');
   assert.deepEqual(observer.consoleErrors(), [], 'console errors');
 }
 
@@ -289,3 +294,40 @@ for (const [label, options] of Object.entries(viewports)) {
     });
   });
 }
+
+describe('response headers (dist/_headers)', () => {
+  test('the page and the files it loads carry the dist/_headers values and run under them without a violation', async t => {
+    await withPage(t, viewports.desktop, async ({page, observer}) => {
+      const responses = new Map();
+      page.on('response', response => responses.set(new URL(response.url()).pathname, response));
+      await openGenerator(page);
+      await page.evaluate(() => document.fonts.ready);
+      const expected = headersFor(server.rules, '/');
+      for (const name of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy']) assert.ok(expected[name], name + ' comes from dist/_headers');
+      for (const pathname of ['/', '/app.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
+        assert.ok(responses.has(pathname), pathname + ' was loaded');
+        const headers = await responses.get(pathname).allHeaders();
+        for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);
+      }
+      assertCleanRun(observer);
+    });
+  });
+
+  test('another origin cannot show the page in a frame (frame-ancestors, X-Frame-Options)', async t => {
+    // A second loopback server on another port is another origin.
+    const framer = http.createServer((request, response) => { response.writeHead(200, {'content-type':'text/html; charset=utf-8'}); response.end(`<!doctype html><title>framer</title><iframe src="${server.origin}/"></iframe>`); });
+    await new Promise((resolve, reject) => { framer.once('error', reject); framer.listen(0, '127.0.0.1', resolve); });
+    t.after(() => new Promise(resolve => { framer.closeAllConnections?.(); framer.close(() => resolve()); }));
+    await withPage(t, viewports.desktop, async ({page, observer}) => {
+      const requested = server.requests.length;
+      await page.goto(`http://127.0.0.1:${framer.address().port}/`);
+      await page.waitForLoadState('load');
+      const frame = page.frames().find(item => item !== page.mainFrame());
+      assert.ok(frame, 'the framing page has its iframe');
+      assert.ok(server.requests.slice(requested).some(item => item.path === '/' && item.status === 200), 'the frame asked the site for the page');
+      assert.equal(frame.url(), 'chrome-error://chromewebdata/', 'Chromium refused to render the page in the frame');
+      assert.equal(await frame.locator('#builder-workspace').count(), 0);
+      assert.ok(observer.consoleErrors().some(item => item.text.includes("frame-ancestors 'none'")), 'Chromium names frame-ancestors as the reason');
+    });
+  });
+});
