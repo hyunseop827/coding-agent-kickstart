@@ -87,7 +87,7 @@ npm run serve:records
 npx wrangler@4 d1 create workflow-studio-portable --binding DB --config server/wrangler.portable.jsonc
 ```
 
-`--binding DB`는 Wrangler가 설정 파일에 항목을 추가하도록 제안할 때 기존 바인딩 이름 `DB`를 쓰게 합니다(기본값을 받아들이면 다른 이름의 바인딩이 하나 더 생길 수 있음). 설정 파일의 `d1_databases`에는 `DB` 항목이 하나만 있어야 하며, 반환된 실제 DB ID를 그 항목의 `REPLACE_WITH_YOUR_D1_DATABASE_ID`에 넣습니다. 원하는 Worker 이름도 이 파일에서 설정합니다. 이후:
+`--binding DB`를 주면 Wrangler가 묻지 않고 설정 파일의 기존 `DB` 항목에 새 DB ID를 써 넣습니다(붙이지 않고 대화형 기본값을 받으면 다른 이름의 바인딩이 하나 더 생길 수 있음). 실행 후 `d1_databases`에 `DB` 항목이 하나만 있고 `REPLACE_WITH_YOUR_D1_DATABASE_ID`가 실제 ID로 바뀌었는지 확인합니다. 원하는 Worker 이름도 이 파일에서 설정합니다. 이후:
 
 ```sh
 npx wrangler@4 d1 migrations apply DB --remote --config server/wrangler.portable.jsonc

@@ -144,7 +144,8 @@ test('a saved configuration and opt-in with web records produce a local ZIP that
   assert.equal(saved.workflows[0].agents[1].cli, 'claude');
   assert.equal(page.element('#include-web-records').hiddenWrites.length, 0);
   assert.deepEqual(page.requests, []);
-  // The browser copy is not rewritten; its stage-2 reporting details stay available.
+  // Downloading does not rewrite the browser copy; its stage-2 reporting details stay available.
+  // (Re-importing a backup made from this page replaces the copy and drops them.)
   assert.deepEqual(JSON.parse(page.storage.get(KEY)), config);
   assert.equal(page.storage.get(OPT_IN), 'true');
   // The JSON backup made from this page carries no reporting either.
