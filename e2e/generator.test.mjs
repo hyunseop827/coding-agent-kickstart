@@ -273,6 +273,65 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
+    test('an incomplete form lists what is missing and moves through the fields in screen order; the ZIP button keeps focus and names the next step', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        const errors = () => page.locator('#validation-errors li').allTextContents();
+        // 내용 보기 is not a dead button: like ZIP 다운로드 it lists what is missing.
+        assert.equal(await page.locator('#preview-package').isDisabled(), false);
+        await page.locator('#preview-package').click();
+        assert.equal(await page.locator('#preview-dialog').isVisible(), false);
+        assert.equal((await errors()).length, 5);
+        assert.equal(await focusedField(page), 'workflow-name', '01 작업 방식 이름 comes first');
+        // Typing that changes nothing in the list leaves the alert region alone (no repeated
+        // announcement); so does the save status once it says 저장됨.
+        await page.locator('#project-context').fill('배경');
+        await page.evaluate(() => { window.e2eFirstError = document.querySelector('#validation-errors li'); window.e2eSaveText = document.querySelector('#save-state').firstChild; });
+        await page.locator('#project-context').fill('배경 설명');
+        assert.equal(await page.evaluate(() => window.e2eFirstError.isConnected), true, 'missing-input list was rebuilt without a change');
+        assert.equal(await page.evaluate(() => document.querySelector('#save-state').firstChild === window.e2eSaveText), true, 'save status text was rewritten');
+        const steps = [
+          ['#workflow-name', 'project-name', '작업 방식'], ['#project-name', 'workflow-steps', `ux-${label}`], ['#workflow-steps', 'A:role', 'A 구현 → B 리뷰'],
+          ['[data-agent-id="A"][data-agent-field="role"]', 'A:instructions', 'A 역할'], ['[data-agent-id="A"][data-agent-field="instructions"]', 'B:role', 'A 지침'],
+          ['[data-agent-id="B"][data-agent-field="role"]', 'B:instructions', 'B 역할'],
+        ];
+        for (const [selector, next, value] of steps) {
+          await page.locator(selector).fill(value);
+          await page.locator('#download-zip').click();
+          assert.equal(await focusedField(page), next, `after ${selector} the next missing field is focused (its section opens)`);
+        }
+        assert.deepEqual(await errors(), ['작업 방식: B의 맡을 일과 지침을 입력해주세요.']);
+        await page.locator('[data-agent-id="B"][data-agent-field="instructions"]').fill('B 지침');
+        assert.equal(await page.locator('#validation-errors').isVisible(), false);
+        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
+        // By keyboard: Enter on ZIP 다운로드 downloads, focus stays on the button, the toast names the next step.
+        await page.locator('#download-zip').focus();
+        const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+        assert.equal(await download.failure(), null);
+        assert.equal(download.suggestedFilename(), `ux-${label}-workflow.zip`);
+        assert.equal(await focusedField(page), 'download-zip', 'focus stays on ZIP 다운로드');
+        assert.match(await page.locator('#toast').textContent(), /프로젝트 폴더에 풀고.*node workflow\.mjs start/);
+        assert.match(await page.locator('.launch-panel h3').textContent(), /ZIP을 프로젝트 폴더에 풀고/);
+        assertCleanRun(observer);
+      });
+    });
+
+    test('the empty preset list and an unreadable backup file explain themselves in Korean', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        await page.locator('input[name="workflow-source"][value="preset"]').check();
+        assert.match(await page.locator('#preset-empty').textContent(), /프리셋이 아직 없습니다\. 직접 작성을 선택/);
+        assert.equal(await page.locator('#download-zip').isDisabled(), true);
+        await page.locator('input[name="workflow-source"][value="custom"]').check();
+        const before = await page.evaluate(key => localStorage.getItem(key), KEY);
+        await page.locator('#config-file').setInputFiles({name:'broken.json', mimeType:'application/json', buffer:Buffer.from('not json')});
+        await page.locator('#toast').waitFor({state:'visible'});
+        assert.equal(await page.locator('#toast').textContent(), '불러올 수 없어요: JSON 형식이 아닙니다. 구성 백업으로 저장한 .json 파일을 선택해주세요.');
+        assert.equal(await page.evaluate(key => localStorage.getItem(key), KEY), before, 'the saved configuration is unchanged');
+        assertCleanRun(observer);
+      });
+    });
+
     test('authored settings and CLI choices download a stage-1 ZIP that starts by the simple path and survive a reload', async t => {
       await withPage(t, options, async ({page, observer, tempDir}) => {
         await openGenerator(page);

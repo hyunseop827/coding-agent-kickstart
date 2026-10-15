@@ -35,7 +35,7 @@
             <label><input type="radio" name="workflow-source" value="custom" checked>직접 작성</label>
             <label><input type="radio" name="workflow-source" value="preset">프리셋 선택</label>
           </fieldset>
-          <div id="preset-empty" class="empty-preset" role="status" hidden>등록된 프리셋이 없습니다.</div>
+          <div id="preset-empty" class="empty-preset" role="status" hidden>등록된 프리셋이 아직 없습니다. 직접 작성을 선택해 작업 방식을 만드세요.</div>
           <div id="custom-workflow-fields">
             <label class="field">작업 방식 이름<input data-workflow="name" id="workflow-name" maxlength="100" placeholder="예: 구현과 리뷰" autocomplete="off"></label>
             <details class="saved-workflows"><summary>저장된 작업 방식 <span id="workflow-count">1</span></summary>
@@ -87,7 +87,7 @@
           <p id="save-state" class="save-state" role="status">이 브라우저에 자동 저장</p>
           <details class="records-option" id="records-option" hidden><summary>웹 기록 연결 <span class="optional">점검 예정</span></summary><label class="optional-records"><input id="include-web-records" type="checkbox">웹 기록 함께 사용</label><p class="field-help">별도 기록 서버가 필요합니다. 현재 동작 점검은 후행 작업으로 남겨두었습니다.</p></details>
         </section>
-        <section class="launch-panel"><h3>압축을 풀고 실행하세요.</h3><div class="command"><span aria-hidden="true">$</span><code>node workflow.mjs start</code><button id="copy-command" aria-label="시작 명령 복사">복사</button></div><p>Node.js 20+ · 선택한 CLI 설치 및 로그인 필요</p></section>
+        <section class="launch-panel"><h3>ZIP을 프로젝트 폴더에 풀고, 그 폴더에서 실행하세요.</h3><div class="command"><span aria-hidden="true">$</span><code>node workflow.mjs start</code><button id="copy-command" aria-label="시작 명령 복사">복사</button></div><p>Node.js 20+ · 선택한 CLI 설치 및 로그인 필요</p></section>
       </aside>
     </section>
     <section id="records-panel" class="records-panel" hidden aria-label="A와 B 작업 기록">
