@@ -1,5 +1,5 @@
 // Cloudflare Workers: static assets only (no Worker script, no bindings).
-// `npm run build` writes the web generator to ./dist; `npx wrangler deploy` uploads it.
+// `npm run build` writes the web generator to ./dist; `npx wrangler@4 deploy` uploads it.
 // The stage-2 records server keeps its own config in server/wrangler.portable.jsonc.
 {
   "name": "ai-workflow-studio",
