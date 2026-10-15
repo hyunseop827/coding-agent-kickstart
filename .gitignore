@@ -1,0 +1,32 @@
+# dependencies
+/node_modules
+
+# build output (npm run build → dist/)
+/dist/
+/.dist-export.lock
+
+# Cloudflare Wrangler local state and dry-run output
+.wrangler/
+
+# stage-2 records server: local DB and private deployment settings
+/.portable/
+
+# env files and local secrets
+.env*
+.dev.vars*
+*.pem
+
+# local verification evidence (kept on this machine only)
+artifacts/
+test-results/
+/coverage
+
+# checkout-local tool state; never publish
+/.agents/
+/.codex/
+/outputs/
+/work/
+
+# misc
+.DS_Store
+*.log

@@ -14,9 +14,6 @@ jobs:
     name: Test (Node 22)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: mvp
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,4 +28,4 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Check static export
-        run: node scripts/export-static.mjs
+        run: npm run build
