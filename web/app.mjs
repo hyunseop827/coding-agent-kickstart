@@ -2,7 +2,7 @@ import {validateConfig, buildPackageFiles, listPackagePaths, createZip} from './
 import {createBuilderDefaults, createBlankWorkflow, restoreBuilderConfig} from './builder-state.mjs';
 import {initializeRecords, ensureReportingProject} from './records.mjs';
 import {configurationForDownload} from './export-config.mjs';
-import {WEB_RECORDS_AVAILABLE} from './features.mjs';
+import {WEB_RECORDS_AVAILABLE, AUTO_HANDOFF_AVAILABLE} from './features.mjs';
 
 const KEY = 'workflow-studio.config.v2';
 const LEGACY_KEY = 'workflow-studio.config.v1';
@@ -346,6 +346,8 @@ $('#preview-package').addEventListener('click', () => {
   show(0); $('#preview-dialog').showModal();
 });
 render();
+// Stage 1 keeps the automatic handoff area and its field help hidden (features.mjs).
+if(AUTO_HANDOFF_AVAILABLE){$('#handoff-pane').hidden=false;$('#handoff-summary').hidden=false;$('#workflow-steps-handoff-help').hidden=false;}
 if(WEB_RECORDS_AVAILABLE){
   $('#view-tabs').hidden=false;$('#records-option').hidden=false;
   records=initializeRecords({getConfig:()=>config});
@@ -360,6 +362,6 @@ if(WEB_RECORDS_AVAILABLE){
   // An old dashboard link opens the generator; drop the hash so reloads stay here too.
   history.replaceState(null,'',location.pathname+location.search);
 }
-if (migrated) { save(); toast('기존 지침을 보존했어요. 세부 실행 설정에서 단계를 지정하세요.'); }
+if (migrated) { save(); toast(AUTO_HANDOFF_AVAILABLE ? '기존 지침을 보존했어요. 세부 실행 설정에서 단계를 지정하세요.' : '기존 지침을 보존했어요.'); }
 if (loadError) toast('저장된 구성을 읽지 못했어요. 빈 작성 화면으로 열었어요.');
 if (storageError) toast('브라우저 저장이 불가능해요. 구성 백업을 사용하세요.');

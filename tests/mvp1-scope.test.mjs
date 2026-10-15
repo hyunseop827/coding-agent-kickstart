@@ -2,11 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createDefaults, normalizeConfig, buildPackageFiles} from '../web/package.mjs';
-import {WEB_RECORDS_AVAILABLE} from '../web/features.mjs';
+import {createDisabledHandoff} from '../web/handoff-model.mjs';
+// Namespace imports: a missing stage switch or export fails its own assertions only.
+import * as features from '../web/features.mjs';
+
+const {WEB_RECORDS_AVAILABLE} = features;
 
 // Stage 1 (MVP) scope of the generator page: the stage-2 "작업 현황" dashboard and
 // the "웹 기록" option stay in the code but are not offered, and a ZIP never carries
 // reporting settings even when an older saved configuration or backup selected them.
+// Automatic handoff is stage 2 as well: its editor is hidden.
 // The page script runs against a minimal in-memory DOM; no server or browser is used.
 
 const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
@@ -112,7 +117,9 @@ function expectLocalPackage(files, config) {
   assert.match(files.get('README-workflow.md'), /웹 기록은 선택하지 않았습니다/);
   return saved;
 }
-function customised() {
+// createDefaults() turns automatic handoff on; the web-records cases use it switched off
+// so that they compare only reporting. The handoff cases below keep the stage graph.
+function customised({handoff = false} = {}) {
   const config = createDefaults();
   config.project = {name:'stage-one', context:'사용자가 작성한 배경'};
   config.workflows[0].agents[0].model = 'fixture-model-a';
@@ -120,7 +127,16 @@ function customised() {
   config.workflows[0].agents[1].instructions = 'B가 직접 작성한 지침';
   config.workflows[0].commonInstructions = '사용자가 작성한 공통 지침';
   config.defaultWorkflowId = 'design-build';
+  if (handoff) {
+    config.workflows[0].handoff.maxTransitions = 7;
+    config.workflows[0].handoff.stages[1].instructions = '사용자가 작성한 리뷰 단계 지침';
+  } else for (const workflow of config.workflows) workflow.handoff = createDisabledHandoff();
   return config;
+}
+function elementsWithin(root) {
+  const found = [];
+  for (const child of root.children ?? []) if (child instanceof FakeElement) found.push(child, ...elementsWithin(child));
+  return found;
 }
 
 test('opening #records directly stays on the generator, removes the hash and makes no record-server request', async t => {
@@ -173,4 +189,33 @@ test('an ordinary configuration downloads the same local ZIP as before', async t
   const config = customised();
   const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
   expectLocalPackage(await downloadedZip(page), config);
+});
+
+test('the automatic handoff area and its field help ship hidden while the other execution settings stay', () => {
+  assert.equal(features.AUTO_HANDOFF_AVAILABLE, false, 'the stage-2 switch in web/features.mjs stays off in stage 1');
+  for (const id of ['handoff-pane', 'handoff-summary', 'workflow-steps-handoff-help']) assert.match(openingTag(new RegExp(`(<[a-z]+\\b[^>]*\\sid="${id}"[^>]*>)`)), /\shidden[\s>]/, id + ' must start hidden');
+  // "처음 대화할 담당" stays in the visible "세부 실행 설정"; the checkbox and stage editor sit in the hidden pane.
+  assert.doesNotMatch(openingTag(/(<details\b[^>]*id="execution-settings"[^>]*>)/), /\shidden[\s>]/);
+  const at = id => html.indexOf(`id="${id}"`), paneEnd = html.indexOf('</details>', at('handoff-pane'));
+  assert.ok(at('execution-settings') < at('primary-agent') && at('primary-agent') < at('handoff-pane'));
+  for (const id of ['handoff-enabled', 'handoff-off-note', 'handoff-editor', 'handoff-entry', 'handoff-max', 'handoff-timeout', 'stage-editors', 'add-stage']) assert.ok(at(id) > at('handoff-pane') && at(id) < paneEnd, id + ' must be inside the hidden pane');
+  // The user guide describes only the stage-1 flow.
+  const guide = openingTag(/(<dialog id="guide-dialog">[\s\S]*?<\/dialog>)/);
+  assert.doesNotMatch(guide, /자동 인계|단계를 추가/);
+});
+
+test('the page never reveals the handoff area and still renders the model and permission settings', async t => {
+  const config = customised({handoff:true});
+  config.defaultWorkflowId = 'build-review'; // open the workflow whose A has a saved model
+  const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
+  for (const selector of ['#handoff-pane', '#handoff-summary', '#workflow-steps-handoff-help']) assert.equal(page.element(selector).hiddenWrites.includes(false), false, selector + ' must stay hidden');
+  assert.equal(page.element('#execution-settings').hiddenWrites.includes(true), false);
+  const fields = elementsWithin(page.element('#agent-editors')).filter(item => item.dataset.agentField);
+  for (const agent of ['A', 'B']) for (const field of ['enabled', 'role', 'cli', 'instructions', 'model', 'editMode']) {
+    const control = fields.find(item => item.dataset.agentId === agent && item.dataset.agentField === field);
+    assert.ok(control && !control.isHidden && !control.disabled, `${agent} ${field} must stay editable`);
+  }
+  assert.equal(fields.find(item => item.dataset.agentId === 'A' && item.dataset.agentField === 'model').value, 'fixture-model-a');
+  assert.deepEqual(page.element('#primary-agent').children.map(option => option.value), ['A', 'B']);
+  assert.deepEqual(page.requests, []);
 });
