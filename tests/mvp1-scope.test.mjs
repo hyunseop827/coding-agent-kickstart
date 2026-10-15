@@ -119,7 +119,9 @@ function expectLocalPackage(files, config) {
   const saved = JSON.parse(files.get('.workflow/project.json'));
   assert.equal(Object.hasOwn(saved, 'reporting'), false);
   assert.deepEqual(saved, local);
-  assert.match(files.get('README-workflow.md'), /웹 기록은 선택하지 않았습니다/);
+  // Web records are named once as a stage-2 feature, not as an option left unselected (tests/mvp1-zip-text.test.mjs).
+  assert.match(files.get('README-workflow.md'), /자동 인계와 작업 현황\(웹 기록\)은 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다/);
+  assert.doesNotMatch(files.get('README-workflow.md'), /웹 기록은 선택하지 않았습니다/);
   return saved;
 }
 // createDefaults() turns automatic handoff on; the web-records cases use it switched off
@@ -150,7 +152,7 @@ function expectHandoffOffPackage(files, config) {
   for (const workflow of saved.workflows) assert.deepEqual(workflow.handoff, createDisabledHandoff());
   for (const [path, content] of files) {
     if (/\/START-[AB]\.md$/.test(path)) { assert.match(content, /자동 인계가 꺼져 있습니다/, path); assert.doesNotMatch(content, /run --request-file|--detach/, path); }
-    if (path.endsWith('/WORKFLOW.md')) { assert.match(content, /사용: 아니오/, path); assert.match(content, /실행 단계가 설정되지 않았습니다/, path); }
+    if (path.endsWith('/WORKFLOW.md')) { assert.match(content, /자동 인계는 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다/, path); assert.doesNotMatch(content, /실행 단계가 설정되지 않았습니다|최대 단계 실행 횟수/, path); }
   }
   return saved;
 }

@@ -61,6 +61,44 @@ async function tree(root) {
 }
 const run = (root, args) => spawnSync(process.execPath, [path.join(root, 'workflow.mjs'), ...args], {cwd:root, encoding:'utf8', timeout:25000});
 
+// Stage-2 wording that a stage-1 document must not contain. Guards such as "run/resume 호출은 하지 마세요" stay.
+const STAGE_TWO_DOCUMENT_TEXT = [
+  /단계 편집기/, /웹에서 (?:실행 )?단계/, /웹 기록(?:을|이) (?:명시적으로 )?선택/, /웹 기록은 선택하지/, /작업 기록 → CLI 연결/,
+  /--detach/, /run --request-file/, /RUN_?ID/, /새 run은/, /resume은 해당 실행/, /실행기가 (?:그 문서|각 담당|단계)/,
+  /\.workflow\/runs\//, /이 실행기의 기록/, /자동 작업의 파일 수정 권한/, /명시적 자동 인계 설정/, /실행 단계가 설정되지/,
+  /최대 단계 실행 횟수/, /단계 제한 시간/, /v1 구성/, /\$finish|\$pause|needs_input/, /native/i, /app-server/, /자동 종료/,
+];
+
+for (const [name, configure] of Object.entries(STAGE_ONE)) {
+  test(`stage-1 ZIP documents (${name}) describe only the stage-1 flow`, async t => {
+    const config = configure();
+    assert.equal(config.reporting, undefined);
+    const {files} = await extract(t, config);
+    const documents = files.filter(file => file.path.endsWith('.md'));
+    assert.ok(documents.length >= 7);
+    for (const file of documents) for (const pattern of STAGE_TWO_DOCUMENT_TEXT) assert.doesNotMatch(file.content, pattern, file.path);
+    const readme = files.find(file => file.path === 'README-workflow.md').content;
+    assert.match(readme, /## 2단계 예정 기능\n\n자동 인계와 작업 현황\(웹 기록\)은 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다\./);
+    assert.match(readme, /웹 로그인·기록 서버·연결 키 없이/);
+    assert.match(readme, /2단계용 명령\(run·resume·status·sync·connect\)은 이 ZIP에서 실행해도 작업하지 않고 안내만 출력합니다/);
+    assert.match(readme, /start 뒤에는 각 담당의 창에 직접 요청합니다/);
+    for (const workflow of config.workflows) {
+      const base = `.workflow/workflows/${workflow.id}/`, text = file => files.find(item => item.path === base + file).content;
+      assert.match(text('WORKFLOW.md'), /## 자동 인계\n\n자동 인계는 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다\. start는 담당별 새 터미널 창에서/);
+      assert.match(text('WORKFLOW.md'), /각 담당은 새 작업을 받을 때 \.workflow\/PROJECT_CONTEXT\.md를 다시 읽습니다/);
+      for (const agent of workflow.agents) {
+        assert.match(text(agent.id + '.md'), /파일 수정·명령 실행 권한: 각 CLI의 기존 설정과 승인 절차를 따릅니다/);
+        const start = text('START-' + agent.id + '.md');
+        assert.match(start, /자동 인계가 꺼져 있습니다/);
+        assert.match(start, /기록이 없다는 이유만으로 신규 프로젝트로 단정하지/);
+        if (agent.id === workflow.primaryAgent) assert.match(start, /아직 요청이 없으면 다음 할 일을 물으세요\. 다른 담당은 새 작업을 받을 때 \.workflow\/PROJECT_CONTEXT\.md를 다시 읽습니다\./);
+      }
+    }
+    // The saved settings themselves are unchanged (for example an old edit mode), only described for stage 1.
+    assert.deepEqual(JSON.parse(files.find(file => file.path === '.workflow/project.json').content), config);
+  });
+}
+
 const HELP_STAGE_TWO = /--detach|--request-file|RUN_ID|--token-file|--client-id|Web reporting|start and run|native/;
 test('stage-1 workflow.mjs help lists the stage-1 commands and marks the stage-2 ones as unused', async t => {
   const {root} = await extract(t, STAGE_ONE.pair());
