@@ -18,7 +18,9 @@
  *   from an older saved configuration or JSON backup that selected them
  *   (export-config.mjs).
  *
- * Setting this to true in stage 2 restores the previous opt-in behaviour.
+ * Setting this to true in stage 2 restores the previous opt-in behaviour. A ZIP with
+ * web records and every handoff off still gets the stage-1 wording then (package.mjs
+ * isStageOnePackage, tests/mvp1-zip-text.test.mjs); revise it with the switch.
  */
 export const WEB_RECORDS_AVAILABLE = false;
 
@@ -42,6 +44,7 @@ export const WEB_RECORDS_AVAILABLE = false;
  *   content, not connection data or a secret, and stage 2 restores it as is.
  *
  * Setting this to true in stage 2 restores the editor and the edit-mode field
- * and exports the saved handoff settings unchanged.
+ * and exports the saved handoff settings unchanged. The stage-1 ZIP wording
+ * (package.mjs isStageOnePackage) is revised together with it.
  */
 export const AUTO_HANDOFF_AVAILABLE = false;

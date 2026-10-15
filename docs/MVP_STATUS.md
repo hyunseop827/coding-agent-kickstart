@@ -4,7 +4,7 @@
 
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
-1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
+1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨고, ⑤에서 1단계 ZIP의 사용자 대상 문구를 정리했습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
 
 **① 구조 정리** (main `e4bd504`): 예전 Sites·Next 테스트 배포 경로와 미사용 의존성을 삭제하고, `mvp/` 아래 코드를 저장소 최상위 `web/`·`server/`·`scripts/`·`tests/`·`docs/`로 옮겼습니다. Workers 정적 자산 배포 설정 `wrangler.jsonc`, 의존성 0의 `package-lock.json`, `.node-version`(`22`)을 추가하고 Wrangler는 `npx wrangler@4`로 고정했습니다.
 
@@ -66,6 +66,15 @@
 - **R3:** 안전 설명을 실제에 맞췄습니다. Windows는 이제 스크립트 원문에 경로가 없고, macOS는 `.command` 파일에 프로젝트·Node 경로가 POSIX 셸 인용으로 들어가며 AppleScript에는 인용한 `.command` 경로만 들어갑니다. 앞선 ④ 첫 커밋 메시지의 “PowerShell·AppleScript 원문에 경로·프롬프트 없음”은 당시 Node 경로와 macOS 경로에 대해 정확하지 않았습니다(커밋은 다시 쓰지 않음).
 - **R4:** 자동 인계가 꺼진 WORKFLOW.md에서 `$finish`/`$pause` 설명과 숨긴 편집기를 가리키는 “웹에서 둘을 함께 확인하세요” 문장을 뺐습니다(자동 인계를 켠 문서는 그대로).
 - 수치: `npm test` **411개 중 406 통과·5 skip·실패 0**(검토 전 406개 대비 5개 추가). skip은 Windows 전용 4개와, PATH에 `pwsh`가 없을 때의 PowerShell 사슬 시험 1개입니다. `pwsh`를 PATH에 넣으면 407 통과·4 skip입니다. 새로 추가하거나 기대값을 바꾼 시험 10개(simple-start 5, doctor 4, package 1)는 수정 전 코드에서 모두 실패했습니다(PowerShell 사슬 시험 포함). `npm run build` 28개, `wrangler@4 deploy --dry-run` 종료 코드 0. 1단계 ZIP의 main 대비 변경 파일 목록은 위와 같습니다(18개 동일·9개 변경·`simple-start.mjs` 추가). 자동 인계가 켜진 구성의 dry-run은 main과 같고 `startMode`만 더해졌습니다. 공백·한글·‘’·`$`·`;&`가 든 경로에서 생성 ZIP의 `doctor`(실제 Claude Code 2.1.300: 버전 INFO·인증 PASS)와 `start --dry-run` 뒤 28개 파일은 바뀌지 않았습니다.
+
+**⑤ 1단계 ZIP 사용자 문구 정리** (브랜치 `feature/mvp1-zip-docs`, main `128388a`에서 시작, 로컬 커밋까지): 대표 1단계 구성 3종(A/B 둘, 한 명만, 기본 담당 B)의 ZIP에서 모든 문서와 `workflow.mjs` 도움말·명령 출력·오류를 모아 분류하고, 2단계 기능을 현재 기능처럼 안내하거나 숨긴 화면(단계 편집기·웹 기록 선택·작업 현황)을 가리키는 문구를 고쳤습니다. 1단계 ZIP의 `run`·`resume`·`status`·`sync`·`connect`는 파일을 만들지 않고 영어·한국어 두 줄 안내만 출력하며 종료 코드는 이전 의미(`status`·`sync` 단독 0, 나머지 1)를 지킵니다. 도움말은 1단계 명령만 보이고, doctor·README-workflow.md·WORKFLOW.md·START·A/B.md는 자동 인계·웹 기록을 2단계 예정 기능으로만 적습니다. 자동 인계나 웹 기록이 켜진 2단계 구성의 ZIP은 바꾸지 않았습니다. 바꾼 문구·그대로 둔 문구와 판단은 [후행 작업](FOLLOW_UP.md)의 1단계 절에 있습니다.
+
+**⑤ 시험 수치** (Linux 컨테이너, Node 22.22.0). 근거 구분: 자동 시험, 생성 ZIP의 명령 실행과 파일 대조입니다. **실제 모델 실행, Windows·macOS 창 열기, 배포 주소 접속은 하지 않았습니다.** 컨테이너의 Claude Code 2.1.300에는 doctor가 요청하는 `--version`·`auth status`만 실행됐습니다.
+
+- 자동 시험: `npm ci` 종료 코드 0, `npm test` **418개 중 413 통과·5 skip·실패 0**(④ 411개 대비 새 `tests/mvp1-zip-text.test.mjs` 7개 추가, skip은 ④와 같은 Windows 전용·`pwsh` 없음). 새 시험 7개 중 6개는 main 코드에서 실패했고, 나머지 1개는 2단계 ZIP 불변 시험이라 main에서 통과하는 것이 맞습니다. 1단계 문서 문구를 고정하던 기존 시험 7개(`mvp1-scope` 6, `package` 1)는 기대값을 새 문구로 바꿨고, 문서 수정 전 코드에서 실패함을 확인했습니다.
+- `npm run build` 공개 자산 28개(변화 없음), `npx wrangler@4 deploy --dry-run` 종료 코드 0. 깨끗한 복제본을 임시 일반 사용자와 최소 환경(`env -i`, HOME·PATH만)으로 실행해도 `npm ci` 0, 같은 시험 수치, 빌드 28개였습니다(사용자는 확인 후 삭제).
+- ZIP 대조(main과 이 브랜치의 생성 결과, 파일별·ZIP 전체 SHA-256): 2단계 구성 6종(자동 인계 ON, ON+HTTPS 기록, OFF+HTTPS 기록, OFF+MCP 기록, ON·OFF 혼합, B 단독 ON)은 모든 파일과 ZIP 전체가 같습니다. 1단계 구성 3종은 파일 수가 같고 추가·삭제가 없으며, `README-workflow.md`·`workflow.mjs`·`.workflow/lib/doctor.mjs`와 작업 방식별 `WORKFLOW.md`·`A.md`·`B.md`·`START-A.md`·`START-B.md`만 바뀌었습니다(작업 방식 2개 구성 28개 중 13개, 1개 구성 22개 중 8개). `COMMON.md`·`PROJECT_CONTEXT.md`·`project.json`·`.gitignore`와 `.workflow/lib/`의 나머지 모듈 10개는 같습니다.
+- 1단계 ZIP 3종을 공백·한글·작은따옴표가 든 경로에 풀어 도움말 5종, `start --dry-run`(다른 방식 포함), `start`, `doctor`·`doctor --json`·잘못된 옵션, `context --agent A|B`, `status`·`sync`(실행 ID·옵션 포함), `connect` 3종, `run` 3종(`--dry-run`·`--detach` 포함), `resume` 3종, 알 수 없는 명령을 실행했습니다(구성당 28~29개). 실행 뒤 파일 해시·수정 시각이 모두 같고 새 파일이 없습니다(main은 `run --detach`·`resume --detach`가 `.workflow/runtime/detached/`에 로그 2개를 만듦). 2단계 ZIP 2종에서 안전한 명령 18개(도움말·dry-run·doctor·context·status·sync)의 출력과 종료 코드는 main과 같습니다.
 
 ## 2026-10-15 — (이력) 작업 현황 시험용 기록 점검·테스트 전용 CI — 구조 정리 전
 
