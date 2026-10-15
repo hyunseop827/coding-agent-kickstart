@@ -27,8 +27,15 @@ export const WEB_RECORDS_AVAILABLE = false;
  * The editor (web/app.mjs renderHandoff) and the ZIP runner
  * (handoff-model.mjs, handoff-runtime.mjs) stay in the code:
  * - the page hides the "자동 인계" area of "세부 실행 설정" (checkbox, stage
- *   editor, summary) and its field help; the other settings stay visible.
+ *   editor, summary) and its field help; the other settings stay visible;
+ * - the ZIP and its preview give every workflow the default disabled handoff,
+ *   even when a saved configuration or restored JSON backup turned it on
+ *   (export-config.mjs);
+ * - unlike web records, the browser copy and the JSON configuration backup keep
+ *   the user's own handoff settings, stage graph included: it is authored work
+ *   content, not connection data or a secret, and stage 2 restores it as is.
  *
- * Setting this to true in stage 2 restores the editor.
+ * Setting this to true in stage 2 restores the editor and exports the saved
+ * handoff settings unchanged.
  */
 export const AUTO_HANDOFF_AVAILABLE = false;

@@ -1,7 +1,7 @@
 import {validateConfig, buildPackageFiles, listPackagePaths, createZip} from './package.mjs';
 import {createBuilderDefaults, createBlankWorkflow, restoreBuilderConfig} from './builder-state.mjs';
 import {initializeRecords, ensureReportingProject} from './records.mjs';
-import {configurationForDownload} from './export-config.mjs';
+import {configurationForDownload, configurationForBackup} from './export-config.mjs';
 import {WEB_RECORDS_AVAILABLE, AUTO_HANDOFF_AVAILABLE} from './features.mjs';
 
 const KEY = 'workflow-studio.config.v2';
@@ -33,7 +33,10 @@ let packageFiles = [];
 let webRecordsSelected=false,records;
 // Stage 1 ignores an opt-in stored by an earlier version of this page (features.mjs).
 if(WEB_RECORDS_AVAILABLE)try{webRecordsSelected=localStorage.getItem('workflow-studio.web-records-optin')==='true';}catch{}
+// The ZIP and preview follow the stage switches; the backup keeps the user's own
+// automatic handoff settings even while that editor is hidden (features.mjs).
 const downloadConfig=()=>configurationForDownload(config,{includeWebRecords:webRecordsSelected});
+const backupConfig=()=>configurationForBackup(config,{includeWebRecords:webRecordsSelected});
 
 function active() { return config.workflows.find(item => item.id === activeId) || config.workflows[0]; }
 function toast(message) {
@@ -302,7 +305,7 @@ $('#download-zip').addEventListener('click', async () => {
 });
 const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 $('#export-config').addEventListener('click', () => {
-  const backup = JSON.stringify(downloadConfig(), null, 2);
+  const backup = JSON.stringify(backupConfig(), null, 2);
   if (new Blob([backup]).size > MAX_CONFIG_BYTES) { toast('구성 백업은 16MB까지 지원해요. 지침이나 작업 방식 수를 줄여주세요.'); return; }
   download(backup, `${safeFilename(config.project.name)}-config.json`, 'application/json');
 });
