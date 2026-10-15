@@ -283,13 +283,33 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#preview-dialog').isVisible(), false);
         assert.equal((await errors()).length, 5);
         assert.equal(await focusedField(page), 'workflow-name', '01 작업 방식 이름 comes first');
-        // Typing that changes nothing in the list leaves the alert region alone (no repeated
-        // announcement); so does the save status once it says 저장됨.
+        // Typing that changes nothing in the list leaves the list alone; so does the save status
+        // (a live region) once it says 저장됨.
         await page.locator('#project-context').fill('배경');
         await page.evaluate(() => { window.e2eFirstError = document.querySelector('#validation-errors li'); window.e2eSaveText = document.querySelector('#save-state').firstChild; });
         await page.locator('#project-context').fill('배경 설명');
         assert.equal(await page.evaluate(() => window.e2eFirstError.isConnected), true, 'missing-input list was rebuilt without a change');
         assert.equal(await page.evaluate(() => document.querySelector('#save-state').firstChild === window.e2eSaveText), true, 'save status text was rewritten');
+        // The screen-reader alert changes only when ZIP 다운로드 or 내용 보기 is pressed, never while
+        // typing, although the messages carry the workflow name and the visible list follows each letter.
+        await page.evaluate(() => {
+          window.e2eAlertChanges = 0;
+          const inAlert = item => (item.nodeType === 1 ? item : item.parentElement)?.closest('[role="alert"]');
+          new MutationObserver(records => { window.e2eAlertChanges += records.filter(record => inAlert(record.target)).length; }).observe(document.body, {childList:true, subtree:true, characterData:true});
+        });
+        const alertChanges = () => page.evaluate(() => window.e2eAlertChanges);
+        const alertText = () => page.evaluate(() => [...document.querySelectorAll('[role="alert"]')].map(item => item.textContent).join('\n'));
+        await page.locator('#workflow-name').pressSequentially('abcdef');
+        const whileTyping = await alertChanges();
+        assert.ok(whileTyping <= 1, `the alert region changed ${whileTyping} times while six letters were typed`);
+        assert.deepEqual(await errors(), ['프로젝트 이름을 입력해주세요.', 'abcdef: 작업 순서와 인계 조건을 입력해주세요.', 'abcdef: A의 맡을 일과 지침을 입력해주세요.', 'abcdef: B의 맡을 일과 지침을 입력해주세요.'], 'the visible list follows the typing');
+        // Each press announces the list again, also when nothing changed since the last press.
+        for (const press of [1, 2]) {
+          const before = await alertChanges();
+          await page.locator('#download-zip').click();
+          assert.ok(await alertChanges() > before, `press ${press} of ZIP 다운로드 announces the missing inputs`);
+          assert.match(await alertText(), /abcdef: 작업 순서와 인계 조건을 입력해주세요\./);
+        }
         const steps = [
           ['#workflow-name', 'project-name', '작업 방식'], ['#project-name', 'workflow-steps', `ux-${label}`], ['#workflow-steps', 'A:role', 'A 구현 → B 리뷰'],
           ['[data-agent-id="A"][data-agent-field="role"]', 'A:instructions', 'A 역할'], ['[data-agent-id="A"][data-agent-field="instructions"]', 'B:role', 'A 지침'],

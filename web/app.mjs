@@ -208,10 +208,12 @@ function renderExport() {
   try { const current = downloadConfig(); errors = validateConfig(current); const paths = listPackagePaths(current); renderFileTree(paths); $('#file-count').textContent = paths.length + '개 파일'; }
   catch (error) { errors = [error.message]; }
   const custom = sourceMode === 'custom'; $('#draft-state').textContent = !custom ? '프리셋 미선택' : errors.length ? '작성 중' : '다운로드 준비 완료';
-  // The list is an alert region: rebuild it only when its text changes, not on every keystroke.
+  // The visible list follows every keystroke (its messages carry the workflow name). It is not a live
+  // region: #validation-alert announces the list only when a button asks for it (showMissing).
   const box = $('#validation-errors'), shown = showValidation && custom ? errors.slice(0,6).map(String) : [];
   box.hidden = !shown.length;
   if (shown.join('\n') !== shownErrors) { shownErrors = shown.join('\n'); box.replaceChildren(); if (shown.length) { const list = node('ul'); for (const error of shown) list.append(node('li', '', error)); box.append(list); } }
+  if (!shown.length && $('#validation-alert').firstChild) $('#validation-alert').replaceChildren();
   // Both stay enabled while the form is incomplete: a click lists what is missing (showMissing).
   $('#download-zip').disabled = !custom; $('#preview-package').disabled = !custom;
 }
@@ -231,7 +233,10 @@ function showMissing() {
   let errors;
   try { errors = validateConfig(downloadConfig()); } catch (error) { errors = [error.message]; }
   if (!errors.length) return false;
-  showValidation = true; renderExport(); focusIncomplete(); return true;
+  showValidation = true; renderExport();
+  // A new node each time, so a second press in the same state is announced again.
+  $('#validation-alert').replaceChildren(node('span', '', `입력이 필요한 항목 ${errors.length}개: ${errors.slice(0,6).join(' ')}`));
+  focusIncomplete(); return true;
 }
 function render() { renderLibrary(); renderEditor(); renderExport(); }
 function update() { save(); renderLibrary(); renderExport(); }
