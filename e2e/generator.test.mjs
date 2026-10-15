@@ -35,8 +35,9 @@ before(async () => {
 after(async () => {
   await browser?.close();
   await server?.close();
-  // The server's own log: nothing on the static site asked for an API route.
+  // The server's own log: nothing on the static site asked for an API route or a favicon file.
   assert.deepEqual(server?.requests.filter(item => item.path.startsWith('/api')) ?? [], [], 'static server saw /api requests');
+  assert.deepEqual(server?.requests.filter(item => item.path === '/favicon.ico') ?? [], [], 'static server saw /favicon.ico requests');
 });
 
 /** One fresh browser context per test (empty localStorage). On failure the screenshot and
@@ -141,6 +142,11 @@ for (const [label, options] of Object.entries(viewports)) {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         assert.match(await page.title(), /Workflow Studio/);
+        // Page metadata, and the empty icon that keeps the browser from asking for /favicon.ico.
+        assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
+        assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*node workflow\.mjs start[\s\S]*가제/);
+        assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark');
+        assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
         for (const selector of ['#builder-intro h1', '#builder-workspace', '#workflow-name', '#project-name', '#download-zip', '#guide-button', '#file-tree']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
         await assertStageTwoHidden(page);
         await assertNoHorizontalOverflow(page, 'first load');

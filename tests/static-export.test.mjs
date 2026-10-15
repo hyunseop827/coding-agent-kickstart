@@ -85,7 +85,8 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port+'/workflow-studio/';
   const html=await(await fetch(base)).text();
-  const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]);
+  // The empty data: icon is not a request; every file the page loads is relative.
+  const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>url!=='data:,');
   assert.ok(assets.includes('./app.mjs'));
   for(const asset of assets){assert.ok(asset.startsWith('./'),'browser assets must use relative URLs');const response=await fetch(new URL(asset,base));assert.equal(response.status,200,asset);}
   assert.equal(await readFile(path.join(built.outputDir,'index.html'),'utf8'),await readFile(path.join(root,'web','index.html'),'utf8'));

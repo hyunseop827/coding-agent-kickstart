@@ -95,12 +95,11 @@ export function observe(page, origin) {
   page.on('request', request => log.requests.push({method:request.method(), url:request.url()}));
   page.on('requestfailed', request => log.failed.push({url:request.url(), failure:request.failure()?.errorText}));
   page.on('response', response => { if (response.status() >= 400) log.failed.push({url:response.url(), status:response.status()}); });
-  const isFavicon = url => new URL(url).pathname === '/favicon.ico';
   return {
     log,
     consoleErrors:() => log.console.filter(item => item.type === 'error'),
-    // Chromium asks for /favicon.ico on its own; dist/ has none, like the deployed site.
-    failures:() => log.failed.filter(item => !(item.status === 404 && isFavicon(item.url))),
+    // No exception for /favicon.ico: index.html names an empty icon, so the browser does not ask for one.
+    failures:() => log.failed,
     apiRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).pathname.startsWith('/api')),
     foreignRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).origin !== origin),
   };
