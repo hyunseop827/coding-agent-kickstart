@@ -9,8 +9,9 @@
 | 설정 파일 | 최상위 `wrangler.jsonc` (`assets.directory`: `./dist`) |
 | 배포 방식 | GitHub 연동 Workers Builds. `main` push 시 자동 빌드·배포 |
 | 첫 배포 | 2026-10-15 성공 |
+| 응답 헤더 | `npm run build`가 만드는 `dist/_headers`의 보안 헤더(⑦부터, [아래](#보안-헤더)) |
 
-근거 구분: 주소와 첫 배포 성공은 사용자가 브라우저와 Cloudflare 대시보드에서 확인한 것입니다. 이 저장소의 작업 환경은 프록시 때문에 `*.workers.dev`에 접속할 수 없어 배포 주소를 직접 확인하지 못했습니다. 이 환경에서는 로컬 빌드·`--dry-run`·로컬 브라우저까지만 확인합니다.
+근거 구분: 주소와 첫 배포 성공은 사용자가 브라우저와 Cloudflare 대시보드에서 확인한 것입니다. ⑥까지의 작업 환경은 프록시 때문에 `*.workers.dev`에 접속할 수 없어 배포 주소를 직접 확인하지 못했습니다. ⑦(2026-10-15) 작업 환경에서는 배포 주소에 읽기 요청(GET·HEAD)이 되어 배포된 `index.html`이 그때의 main과 같고 보안 헤더가 없음을 기록했습니다(아래). 배포·업로드는 하지 않고 로컬 빌드·`--dry-run`·로컬 브라우저까지만 확인합니다.
 
 배포 흐름은 다음과 같습니다. 대시보드에 넣는 명령 전체는 [README의 배포 절](../README.md#배포)에 있습니다.
 
@@ -29,11 +30,11 @@ npx wrangler@4 deploy --dry-run
 
 ### 배포를 막는 시험의 범위
 
-2026-10-15(⑥) 기준입니다. 배포를 실제로 막는 것은 Cloudflare 빌드 명령 안의 `npm test`와 `npm run build`뿐입니다. 브라우저 E2E는 배포를 막지 않습니다.
+2026-10-15(⑥) 기준이며 시험 수는 ⑦에서 갱신했습니다. 배포를 실제로 막는 것은 Cloudflare 빌드 명령 안의 `npm test`와 `npm run build`뿐입니다. 브라우저 E2E는 배포를 막지 않습니다.
 
 | 확인 | 실행 시점 | 배포를 막나 |
 | --- | --- | --- |
-| `npm test`(Node 내장 모듈, 418개) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
+| `npm test`(Node 내장 모듈, 421개 — `_headers` 값과 페이지의 CSP 적합성 포함) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
 | `npm run build`(정적 export) | 같은 Build command | **예** |
 | GitHub Actions job `test`(`npm test`·`npm run build`) | 모든 브랜치 push·PR | 아니오 — Cloudflare 빌드와 따로, 동시에 실행 |
 | GitHub Actions job `e2e`(브라우저 E2E, `test` 성공 뒤) | 모든 브랜치 push·PR | 아니오 — main에서는 배포와 동시 또는 배포 뒤에 끝남 |
@@ -47,6 +48,50 @@ npx wrangler@4 deploy --dry-run
 4. **루트 의존성 0:** 넣으려면 Build command를 `npm test && npm run build && npm ci --prefix e2e && npx --prefix e2e playwright install ... && npm --prefix e2e test`처럼 바꿔야 하므로, 의존성 없는 가벼운 빌드라는 지금의 전제가 깨집니다.
 
 결론: 기본값대로 Cloudflare 빌드에는 넣지 않습니다. 대신 (1) main 병합·push 전 로컬 `npm test`·`npm run test:e2e` 통과를 작업 규칙으로 두고(README), (2) push 뒤 GitHub Actions `e2e`가 실패하면 수정 또는 되돌림 커밋을 바로 push해 다시 배포합니다. E2E가 배포를 **실제로** 막게 하려면 배포 흐름을 바꾸는 사용자 결정이 필요합니다. 후보는 GitHub 브랜치 보호로 main 직접 push를 막고 PR의 필수 검사(`test`·`e2e`)를 통과해야 병합되게 하는 방법(지금의 “로컬 병합 뒤 main push” 흐름이 PR 흐름으로 바뀜)과, Workers Builds의 자동 배포 대신 GitHub Actions `e2e` 성공 뒤 Deploy Hook으로 빌드를 시작하는 방법입니다. 후자는 Deploy Hook URL을 저장소 비밀값으로 두어야 하고, 위 문서 범위에서는 main 자동 빌드만 끄는 설정이 보이지 않아(저장소 연결 해제나 production branch 변경 필요) 더 큰 변경입니다. 이 작업에서는 어느 쪽도 설정하지 않았습니다.
+
+### 보안 헤더
+
+2026-10-15(⑦)부터 `npm run build`가 `scripts/site-headers.mjs`의 값으로 `dist/_headers`를 만듭니다. Workers Static Assets는 자산 폴더 최상위의 `_headers`를 파일로 제공하지 않고 헤더 규칙으로 읽어 정적 자산 응답에 붙입니다(Cloudflare 공식 문서 원문 `cloudflare/cloudflare-docs` `b440299`, 2026-10-15의 `src/content/docs/workers/static-assets/headers.mdx`: 규칙 100개·한 줄 2,000자 한도, 같은 헤더가 두 규칙에 걸리면 쉼표로 이어 붙임, Worker 코드가 만든 응답에는 적용 안 됨).
+
+- **배포 묶음 확인:** `WRANGLER_LOG=debug npx wrangler@4 deploy --dry-run`(wrangler 4.151.0)은 자산 디렉터리 30개 항목을 읽고 `Ignoring asset: _headers`로 `_headers`를 업로드 자산에서 뺍니다. 같은 버전의 코드에서 `_headers` 내용은 배포 metadata의 `assetConfig._headers`로 보내는 것을 확인했습니다.
+- **로컬 적용 확인:** `npx wrangler@4 dev`(Miniflare, 로컬 전용·업로드 없음)로 `/`·`/app.mjs`·`/fonts/OFL.txt`에 7개 헤더가 모두 붙고, `/_headers`는 404(같은 헤더 포함), 없는 경로의 404에도 같은 헤더가 붙었습니다. 실제 배포 응답은 main에 병합·배포된 뒤 아래 방법으로 확인합니다.
+- **E2E:** `e2e/support.mjs`의 임시 서버가 `dist/_headers`를 읽어 같은 헤더를 붙이므로(404 포함, `_headers` 자체는 404), 모든 브라우저 시험이 실제 CSP 아래에서 돌고 CSP 위반·헤더 관련 콘솔 경고가 있으면 실패합니다.
+
+| 헤더 | 값 | 근거 |
+| --- | --- | --- |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` | 페이지가 쓰는 것만 엽니다: 같은 출처의 모듈 스크립트·CSS·글꼴, 빈 `data:` 아이콘. 인라인 스크립트·`style` 속성·이벤트 속성·`eval`·다른 출처 URL이 없습니다(`tests/static-export.test.mjs`가 `index.html`과 CSS를 검사). API 요청이 없으므로 `connect-src 'none'`. ZIP·JSON 다운로드(blob: 링크)는 fetch가 아니어서 허용 없이 동작합니다(E2E 확인). |
+| `X-Content-Type-Options` | `nosniff` | 선언한 `Content-Type`과 다르게 해석하지 않게 함 |
+| `X-Frame-Options` | `DENY` | `frame-ancestors`를 모르는 구형 브라우저용 클릭재킹 방지 |
+| `Referrer-Policy` | `no-referrer` | 외부 링크·요청이 없어 보낼 이유가 없음 |
+| `Permissions-Policy` | `accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()` | 쓰지 않는 기기 기능을 이 페이지와 그 안의 프레임에서 끔. Chromium 141이 모르는 이름(`bluetooth`)은 콘솔 경고를 내서 뺐습니다. 시작 명령 복사(클립보드 쓰기)는 막지 않습니다. |
+| `Cross-Origin-Opener-Policy` | `same-origin` | 다른 출처 창과 브라우징 문맥을 분리(이 페이지는 팝업을 쓰지 않음) |
+| `Cross-Origin-Resource-Policy` | `same-origin` | 다른 사이트가 이 사이트의 글꼴·스크립트를 가져다 쓰지 못하게 함 |
+
+**HSTS(`Strict-Transport-Security`)는 넣지 않았습니다.** `.dev` 최상위 도메인 전체가 Chromium HSTS preload 목록에 `force-https`·`include_subdomains`로 올라 있어(`chromium/chromium` main의 `net/http/transport_security_state_static.json`, 2026-10-15 확인) 브라우저는 `*.workers.dev`에 이미 HTTPS로만 접속합니다. 그리고 `_headers` 규칙은 이 Worker에 나중에 붙일 사용자 도메인에도 그대로 적용되므로, 긴 `max-age`의 HSTS를 여기서 보내면 그 도메인의 하위 도메인까지 HTTPS 강제가 걸릴 수 있습니다. 사용자 도메인을 붙일 때 그 도메인 쪽 설정(Cloudflare SSL/TLS의 HSTS)에서 정합니다.
+
+- `_headers`는 `web/`에 두지 않습니다. 2단계 기록 서버는 `web/`을 그대로 제공하므로 `server/serve-portable.mjs`에서는 공개 파일로 노출되고, `server/wrangler.portable.jsonc`(자산 `../web`)의 2단계 Worker에서는 그 정적 자산의 헤더가 바뀝니다. `npm run build`는 `web/`에 있는 `_headers`·`_redirects`·`_routes.json`을 거부합니다. 2단계 서버의 헤더는 지금처럼 서버 코드가 붙입니다.
+- 정적 사이트에서 `WEB_RECORDS_AVAILABLE`을 켜 `/api`를 부르게 되면 `connect-src`를 `'self'`로 바꿔야 합니다(E2E가 CSP 위반으로 알려 줌).
+- 헤더 값을 바꾸면 `scripts/site-headers.mjs`와 그 값을 고정한 `tests/static-export.test.mjs`를 함께 고칩니다.
+- 다른 정적 호스팅(GitHub Pages 등)은 `_headers`를 읽지 않고 일반 파일로 제공합니다(비밀 정보 없음). 그곳에서는 이 헤더가 적용되지 않습니다.
+
+**⑦ 이전 배포의 응답 헤더(비교용 기록).** 2026-10-15 22:46 UTC, ⑥까지 병합된 main(`b6ebee5`)이 배포된 상태에서 읽기 요청만 했습니다. 배포된 `/` 본문은 그때의 `web/index.html`과 같았습니다.
+
+| 경로 | 상태 | 응답 헤더(`date`·`cf-ray`·`report-to`·`nel`·`alt-svc` 제외) |
+| --- | --- | --- |
+| `/` | 200 | `content-type: text/html`, `cache-control: public, max-age=0, must-revalidate`, `cf-cache-status`, `server: cloudflare` — 보안 헤더 없음 |
+| `/app.mjs`·`/style.css` | 200 | `content-type`, `content-length`, `cache-control`, `etag`, `cf-cache-status`, `server` — 보안 헤더 없음 |
+| `/index.html` | 307 | `location: /` |
+| `/favicon.ico`·`/_headers`·없는 경로 | 404 | `content-length: 0`, `server: cloudflare` |
+
+**배포 뒤 확인.** main에 병합·배포된 뒤 다음을 실행합니다(Windows PowerShell 5.1에서는 `curl` 대신 `curl.exe`).
+
+```sh
+curl -sI https://ai-workflow-studio.hs827.workers.dev/
+curl -sI https://ai-workflow-studio.hs827.workers.dev/app.mjs
+curl -s -o /dev/null -w '%{http_code}\n' https://ai-workflow-studio.hs827.workers.dev/_headers
+```
+
+기대값: 앞의 두 응답에 위 표의 7개 헤더가 값까지 그대로 있고(HTTP/2에서는 이름이 소문자로 보임) `strict-transport-security`는 없습니다. 기존 `content-type`·`cache-control`·`etag`는 그대로입니다. 세 번째 명령은 `404`입니다(`_headers`가 파일로 제공되지 않음). 브라우저로 열었을 때 개발자 도구 콘솔에 CSP 오류가 없고 `/favicon.ico` 요청이 없어야 합니다. 헤더가 없으면 빌드 로그에서 `npm run build`가 `29 public files`를 출력했는지와 Deploy command가 최상위 `wrangler.jsonc`(자산 `./dist`)를 쓰는지 확인합니다.
 
 ### 다른 정적 호스팅
 
