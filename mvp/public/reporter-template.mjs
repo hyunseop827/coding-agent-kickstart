@@ -197,7 +197,9 @@ export function createRunReporter({root,config,callTool}={}) {
     catch(cause) {
       const code=typeof cause.code==='string'&&cause.code.startsWith('REPORTING_')?cause.code:'REPORTING_STORAGE_FAILED';
       const detail=code==='REPORTING_BAD_ACK'?'The web service did not return a complete acknowledgement.':code==='REPORTING_AUTH_REQUIRED'?'Connect this project first: use workflow.mjs connect --token-file FILE for HTTPS, or a registered OAuth client for OAuth MCP. See README-workflow.md.':code==='REPORTING_TRANSPORT_FAILED'?'The authenticated web call failed.':'Reporting could not be completed.';
-      const message=detail+' '+state.pending.length+' event(s) remain in '+file+'. Restore the connection and retry flush; do not start a duplicate workflow run.';
+      // This text can become a public run_failed message: name the outbox relative
+      // to the project folder. The absolute path stays in error.outboxPath only.
+      const message=detail+' '+state.pending.length+' event(s) remain in .workflow/reporting/outbox.json under the project folder. Restore the connection and retry flush; do not start a duplicate workflow run.';
       state.lastError={at:stamp(),code,message};
       // Never replace the only durable copy when saving an error also fails.
       let persistenceError;try{await atomicJSON(file,state);}catch(error){persistenceError=error;}

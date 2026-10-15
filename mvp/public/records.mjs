@@ -4,14 +4,20 @@ const labels = {run_started:'작업 시작',stage_started:'단계 시작',progre
 // Exact app ID returned by the official managed Site plugin metadata.
 const managedRecordApps = {'https://workflow-studio-mvp.gustjq2580.chatgpt.site':'asdk_app_sites_64daa61f2ae88191bd8a23a475201928'};
 const el=(tag,className,text)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
-async function api(path,options={}) {
+export async function api(path,options={}) {
   const controller=new AbortController();let timedOut=false;
   const abort=()=>controller.abort();options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
   const timer=setTimeout(()=>{timedOut=true;controller.abort();},20000);
   try {
-  const response=await fetch(path,{...options,signal:controller.signal,cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',...options.headers}});
+  const response=await fetch(path,{...options,signal:controller.signal,cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',...options.headers}}).catch(error=>{
+    // Browsers report an unreachable server as an English TypeError such as "Failed to fetch".
+    if(timedOut||error?.name==='AbortError')throw error;
+    throw Object.assign(new Error('기록 서버에 연결할 수 없어요. 연결 상태를 확인한 뒤 다시 시도해주세요.'),{network:true});
+  });
   const body=await response.json().catch(()=>({error:'서버 응답을 읽을 수 없어요.'}));
   if(!response.ok){
+    // A rejected login is a wrong secret, not an expired session.
+    if(path==='/api/auth/login'&&response.status===401)throw Object.assign(new Error('서버 관리자 암호가 맞지 않아요. 다시 확인해주세요.'),{status:401});
     if(response.status===401||body.error?.code==='IDENTITY_REQUIRED'){
       const login=document.querySelector('#web-signin');if(login){login.dataset.authenticated='false';login.hidden=false;}const signout=document.querySelector('#web-signout');if(signout)signout.hidden=true;
       throw Object.assign(new Error('상단의 웹 기록 로그인을 누른 뒤 다시 시도해주세요.'),{authRequired:true,status:response.status});

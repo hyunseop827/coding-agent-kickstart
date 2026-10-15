@@ -68,7 +68,8 @@ export function createDashboardController({request,onChange=()=>{},now=()=>Date.
         const page=await call(base+'/runs/'+encodeURIComponent(selected)+'/events?after='+state.cursor);if(!current())return;
         if((page.run?.id??page.run?.runId)!==selected)throw new Error('선택한 실행의 기록을 확인할 수 없어요.');
         const merged=mergeEventPage(state.events,page,state.cursor);
-        state={...state,run:page.run,events:merged.events,cursor:merged.cursor,catchingUp:merged.hasMore,lastUpdated:now()};publish();
+        // The run list refreshes every 60 seconds; keep the selected entry as fresh as its event page.
+        state={...state,run:page.run,runs:state.runs.map(run=>run.id===selected?page.run:run),events:merged.events,cursor:merged.cursor,catchingUp:merged.hasMore,lastUpdated:now()};publish();
         if(!merged.hasMore)break;
         await yieldControl();if(!current())return;
       }
@@ -84,7 +85,8 @@ export function createDashboardController({request,onChange=()=>{},now=()=>Date.
     flight=perform(token).catch(error=>{
       if(token!==generation||!active||error.name==='AbortError')return;
       if(error.authRequired||error.status===401){state.authRequired=true;state.error='웹 기록 로그인이 필요해요. 로그인 후 자동 갱신을 다시 시작합니다.';}
-      else {failures++;state.error=error.message||'기록 연결이 끊겼어요. 잠시 후 다시 시도합니다.';}
+      // Only this polling path retries by itself, so only it promises an automatic retry.
+      else {failures++;state.error=error.network?'기록 서버에 연결할 수 없어요. 연결이 돌아오면 자동으로 다시 시도합니다.':error.message||'기록 연결이 끊겼어요. 잠시 후 다시 시도합니다.';}
       publish();
     }).finally(()=>{
       controller?.abort();flight=null;controller=null;state.busy=false;publish();

@@ -68,9 +68,11 @@ Node.js + SQLite, Cloudflare Workers + D1, 테스트용 private Sites 경로를 
 
 ## 검증 상태
 
-최신 대시보드는 실제 로컬 브라우저에서 새 `#records` 로그인→질문→완료·읽음→새로고침, 390px 모바일 가로 넘침 없음·콘솔 오류 0을 확인했습니다. UI 회귀를 포함한 최종 전체는 **364/364, 실패·skip 0**이며 TypeScript·ESLint·diff 검사·정적 export 21개 파일도 통과했습니다. 백엔드 31개 시험과 독립 로컬 workerd D1의 최대 100개 이벤트 묶음·중복·마이그레이션 반복·읽음 보존도 확인했습니다. 상세 근거는 [MVP_STATUS.md](MVP_STATUS.md)를 따릅니다.
+2026-10-15 Linux 전체 시험은 374개 중 371 통과·3 skip(Windows 전용)·실패 0입니다. 같은 날 작업 현황을 시험용 기록으로 점검하고 표시·공개 범위 오류를 고쳤으며 결과와 미확인 범위는 [후행 작업 기록](FOLLOW_UP.md)에 있습니다. 사용자 보고는 미해결입니다.
 
-[로컬 브라우저 다운로드 ZIP](artifacts/dashboard-final-zip-proof.json)과 [Cloudflare 게시 주소의 다운로드 ZIP](artifacts/dashboard-remote-zip-proof.json)은 각각 27개 파일의 현재 생성 결과 바이트 일치·11개 모듈 문법·시작 dry-run을 통과했으며 실제 모델 작업을 다시 실행하지 않았습니다. 아래 네 조합·자동 종료 실제 CLI 결과는 이전 패키지의 별도 근거입니다. 개인 Worker와 D1의 게시·마이그레이션 적용 및 실제 원격 브라우저의 소유자 로그인을 완료했습니다. [원격 개발 검증](artifacts/remote-dashboard-acceptance-proof.json)에서는 실제 ZIP의 HTTPS 연결·질문/답변/완료 기록·알림 한 번·읽음 후 중복 보존, 100개 이벤트 재전송과 기록 키의 접근 제한·폐기를 확인했습니다. 이는 실제 모델 실행 없는 시험 기록입니다. 웹에서 보내는 후속 프롬프트·답변, Web Push와 macOS 실기는 미완료입니다.
+2026-10-14 당시 대시보드는 실제 로컬 브라우저에서 새 `#records` 로그인→질문→완료·읽음→새로고침, 390px 모바일 가로 넘침 없음·콘솔 오류 0을 확인했습니다. 당시 UI 회귀를 포함한 최종 전체는 **364/364, 실패·skip 0**이었고 TypeScript·ESLint·diff 검사·정적 export 21개 파일도 통과했습니다. 백엔드 31개 시험과 독립 로컬 workerd D1의 최대 100개 이벤트 묶음·중복·마이그레이션 반복·읽음 보존도 확인했습니다. 상세 근거는 [MVP_STATUS.md](MVP_STATUS.md)를 따릅니다.
+
+[로컬 브라우저 다운로드 ZIP](artifacts/dashboard-final-zip-proof.json)과 [Cloudflare 게시 주소의 다운로드 ZIP](artifacts/dashboard-remote-zip-proof.json)은 각각 27개 파일의 당시 생성 결과 바이트 일치·11개 모듈 문법·시작 dry-run을 통과했으며 실제 모델 작업을 다시 실행하지 않았습니다. 아래 네 조합·자동 종료 실제 CLI 결과는 이전 패키지의 별도 근거입니다. 개인 Worker와 D1의 게시·마이그레이션 적용 및 실제 원격 브라우저의 소유자 로그인을 완료했습니다. [원격 개발 검증](artifacts/remote-dashboard-acceptance-proof.json)에서는 실제 ZIP의 HTTPS 연결·질문/답변/완료 기록·알림 한 번·읽음 후 중복 보존, 100개 이벤트 재전송과 기록 키의 접근 제한·폐기를 확인했습니다. 이는 실제 모델 실행 없는 시험 기록입니다. 웹에서 보내는 후속 프롬프트·답변, Web Push와 macOS 실기는 미완료입니다.
 
 2026-10-14에 Windows에서 공식 Claude Code `2.1.299`와 Codex 앱의 공식 CLI `0.162.0-alpha.17.2`를 사용하여 네 조합 모두 실제 작업을 완료했습니다. 모델 배정은 Claude/Claude=`sonnet`·`haiku`, Claude/Codex=`sonnet`·`gpt-6-sol`, Codex/Claude=`gpt-6.1-sol`·`haiku`, Codex/Codex=`gpt-6-sol`·`gpt-6-luna`입니다. 각 실행은 `done → needs_input → 답변 1회 → 같은 run 재개 → done`으로 끝났고 질문·완료 알림이 기본 담당에게 각각 도구 호출 0회로 전달됐습니다.
 
@@ -97,6 +99,8 @@ npm ci
 npm test
 npm run build:static
 ```
+
+저장소 루트의 테스트 전용 CI(`.github/workflows/ci.yml`)는 push·pull request마다 Node 22.x에서 의존성 설치 없이 `npm test`와 `node scripts/export-static.mjs`만 실행하며 배포·비밀값을 사용하지 않습니다.
 
 Sites 테스트 빌드는 `npm run build`, 로컬 개발은 `npm run dev`입니다. 최초 Sites 로컬 DB는 기존 `drizzle/0000_confused_havok.sql`로 준비합니다. Sites의 `.openai/hosting.json`과 소유자 전용 접근은 유지합니다.
 
