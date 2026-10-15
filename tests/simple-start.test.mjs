@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,readdir,stat,rm,chmod,symlink,realpath} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,stat,rm,chmod,symlink,link,realpath,access} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -15,8 +15,17 @@ import {createDisabledHandoff} from '../web/handoff-model.mjs';
 // window commands are recorded, and the fake CLI below only records its argv, cwd and env.
 
 const POSIX = process.platform !== 'win32';
-// A space, Korean text and quotes exercise every quoting layer (Windows paths cannot hold ").
-const PROJECT = POSIX ? '작업 폴더 \'q\' "d"' : '작업 폴더 \'q\'';
+// A space, Korean text, quotes (PowerShell also treats ‘ ’ ‚ ‛ as quotes) and shell metacharacters
+// exercise every layer. Windows file names cannot hold ".
+const PROJECT = (POSIX ? '작업 폴더 \'q\' "d"' : '작업 폴더 \'q\'') + ' ’s‘ ‚‛ $x `y` ;&';
+// windowsScript is fixed text plus two base64 strings; nothing else may reach PowerShell source.
+const FIXED_SCRIPT = '$ErrorActionPreference="Stop"; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); if ($env:TERM -eq "dumb") { Remove-Item Env:TERM }; '
+  + "$d='<b64>'; $n=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('<b64>')); "
+  + '$p=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($d))|ConvertFrom-Json; try { $Host.UI.RawUI.WindowTitle="Workflow Studio / "+$p.agent+" / "+$p.cli } catch {}; '
+  + "Set-Location -LiteralPath $p.cwd; & $n '.workflow/lib/simple-start.mjs' window $d; exit $LASTEXITCODE";
+const scriptShape = script => script.replace(/'[A-Za-z0-9+/]+={0,2}'/g, "'<b64>'");
+const scriptNode = script => Buffer.from(script.match(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/)[1], 'base64').toString('utf8');
+const HOSTILE_NODES = ['C:\\Users\\O’Brien\\nodejs\\node.exe', "C:\\it's\\node.exe", 'C:\\a‘b‚c‛d\\node.exe', 'C:\\$(calc)\\`n\\a;b&c|d\\node.exe', "/usr/bin/true’;Set-Content -LiteralPath injected.txt -Value pwned;& ’/opt/node/bin/node"];
 const PROMPT = 'Run this fixture prompt: 한글 \'single\' "double" \\ back\nsecond line $(not executed) `x`';
 const quoteSH = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const FAKE_CLI = String.raw`import {appendFileSync,existsSync} from 'node:fs';
@@ -149,10 +158,10 @@ test('Windows opens one new Windows Terminal window per agent with only base64 d
     assert.ok(call.args.every(arg => !arg.includes(';')), 'wt.exe treats ; as a command separator');
     assert.equal(call.options.windowsHide, false);
     const script = Buffer.from(call.args[8], 'base64').toString('utf16le');
-    // The project path and prompt never become PowerShell source.
-    assert.ok(!script.includes(root) && !script.includes('작업') && !script.includes('fixture prompt'), script);
-    assert.ok(script.includes('Set-Location -LiteralPath $p.cwd; '));
-    assert.ok(script.includes("& 'C:\\Program Files\\nodejs\\node.exe' '.workflow/lib/simple-start.mjs' window $d; exit $LASTEXITCODE"));
+    // No path or prompt is PowerShell source: the Node path is base64 data as well.
+    assert.equal(scriptShape(script), FIXED_SCRIPT);
+    assert.equal(scriptNode(script), 'C:\\Program Files\\nodejs\\node.exe');
+    assert.ok(!script.includes(root) && !script.includes('작업') && !script.includes('fixture prompt') && !script.includes('Program Files'), script);
     const data = script.match(/\$d='([A-Za-z0-9+/=]+)'; /)[1];
     assert.deepEqual(module.decodeLaunch(data), {agent: plan.agent, cli: plan.cli, cwd: root, executable: process.execPath, args: [fakeCli, plan.cli, ...(plan.model ? ['--model', plan.model] : []), plan.prompt]});
   }
@@ -273,9 +282,10 @@ test('the window helper ignores Ctrl+C itself so only the interactive CLI handle
 test('simple start never calls native session code, a startup lock or the CLI itself', async t => {
   const {module, root, log, base} = await fixture(t, stageOne(), {fakeNative: true});
   const before = await treeSnapshot(root);
-  const plans = [];
+  const plans = [], fakeClaude = async () => ({file: process.execPath, prefix: [path.join(base, 'tools', 'fake-cli.mjs'), 'claude']});
   for (const [agent, cli] of [['A', 'claude'], ['B', 'codex']]) {
-    const command = await module.resolveCliCommand(cli);
+    // Codex goes through the (fake) native resolver; nothing else of the native modules may run.
+    const command = await module.resolveCliCommand(cli, {resolvers: {claude: fakeClaude, codex: () => module.resolveCodexExecutable()}});
     plans.push({agent, cli, executable: command.file, prefix: command.prefix, model: null, prompt: PROMPT});
   }
   const {calls, runProcess} = recorder();
@@ -299,6 +309,93 @@ test('a missing CLI fails before any window without naming native-session versio
     assert.doesNotMatch(error.message, /\d+\.\d+\.\d+|2\.1\.29|0\.162/);
     assert.match(error.message, /node workflow\.mjs doctor\. No CLI windows were opened\./);
   }
+});
+
+test('hostile Node and project paths stay base64 data in the Windows PowerShell script', async t => {
+  const {module, root} = await fixture(t);
+  const cwd = POSIX ? '/tmp/x’;Set-Content -LiteralPath injected.txt -Value pwned;& ’ $(id) `id` \'q\' "d"' : 'C:\\x’;Set-Content -LiteralPath injected.txt;& ’ $(id) `id` \'q\'';
+  for (const projectRoot of [root, cwd]) for (const nodeExecutable of HOSTILE_NODES) {
+    const encoded = module.encodeLaunch({agent: 'A', cli: 'claude', cwd: projectRoot, executable: process.execPath, args: [PROMPT]});
+    const script = module.windowsScript({encoded, nodeExecutable});
+    assert.equal(scriptShape(script), FIXED_SCRIPT, nodeExecutable);
+    assert.equal(scriptNode(script), nodeExecutable);
+    assert.equal(module.decodeLaunch(script.match(/\$d='([A-Za-z0-9+/=]+)'; /)[1]).cwd, projectRoot);
+    for (const fragment of ['O’Brien', 'Set-Content', '‘', '’', '$(calc)', 'it\'s']) assert.ok(!script.includes(fragment), fragment);
+  }
+  for (const bad of ['', 'C:\\a\0b\\node.exe', 'x'.repeat(4097), null]) assert.throws(() => module.windowsScript({encoded: module.encodeLaunch({agent: 'A', cli: 'claude', cwd: root, executable: process.execPath, args: [PROMPT]}), nodeExecutable: bad}), {code: 'SIMPLE_START_NODE_INVALID'});
+});
+
+// Windows PowerShell on Windows, or PowerShell 7 (pwsh) on PATH elsewhere; otherwise skipped.
+async function findPowerShell() {
+  if (!POSIX) return path.join(process.env.SystemRoot || 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) { const file = path.join(directory, 'pwsh'); try { await access(file); return file; } catch {} }
+  return null;
+}
+const POWERSHELL_FOUND = await findPowerShell();
+test('PowerShell runs the window chain from hostile Node and project paths without breaking or injecting', {skip: !POWERSHELL_FOUND && 'no PowerShell (pwsh) on PATH'}, async t => {
+  const {module, root, fakeCli, log, base} = await fixture(t);
+  const nodes = [process.execPath];
+  for (const name of ['O’Brien', 'a‘b‚c‛d', "it's $x `y` ;&"]) {
+    const directory = path.join(base, 'nodes', name), file = path.join(directory, POSIX ? 'node' : 'node.exe');
+    await mkdir(directory, {recursive: true});
+    try { if (POSIX) await symlink(process.execPath, file); else await link(process.execPath, file); nodes.push(file); }
+    catch (error) { t.diagnostic('cannot link Node into ' + name + ': ' + error.code); }
+  }
+  const env = {...process.env, FAKE_CLI_LOG: log, FAKE_CLI_EXIT: '5', CLAUDECODE: '1', KEEP_ME: '1'};
+  const run = nodeExecutable => {
+    const encoded = module.encodeLaunch({agent: 'A', cli: 'claude', cwd: root, executable: process.execPath, args: [fakeCli, 'claude', '--model', 'm', PROMPT]});
+    const script = module.windowsScript({encoded, nodeExecutable});
+    return spawnSync(POWERSHELL_FOUND, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {cwd: base, encoding: 'utf8', timeout: 60000, env});
+  };
+  for (const [index, nodeExecutable] of nodes.entries()) {
+    const result = run(nodeExecutable);
+    assert.equal(result.status, 5, nodeExecutable + ' ' + result.stderr.slice(0, 400));
+    const entry = (await entries(log))[index];
+    assert.deepEqual(entry.args, ['--model', 'm', PROMPT]);
+    assert.equal(await realpath(entry.cwd), await realpath(root));
+    assert.deepEqual(entry.inherited, ['KEEP_ME']);
+  }
+  if (POSIX) {
+    // The reported injection shape: an existing program, then PowerShell commands after a typographic quote.
+    const result = run('/usr/bin/true’;Set-Content -LiteralPath injected.txt -Value pwned;& ’' + process.execPath);
+    assert.notEqual(result.status, 0, 'the whole text is one (missing) executable name');
+    assert.equal(await exists(path.join(root, 'injected.txt')), false);
+    assert.equal(await exists(path.join(base, 'injected.txt')), false);
+    assert.equal((await entries(log)).length, nodes.length);
+  }
+});
+
+test('Windows npm and installer layouts resolve to the real Claude Code executable, and a lone .cmd is reported as such', async t => {
+  const {module, base} = await fixture(t);
+  const home = path.join(base, 'home'), place = async (...parts) => { const file = path.join(base, ...parts); await mkdir(path.dirname(file), {recursive: true}); await writeFile(file, ''); return file; };
+  const npmBinary = await place('npm-current', 'claude.cmd') && await place('npm-current', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  await place('npm-both', 'claude.cmd'); const bothBinary = await place('npm-both', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'); await place('npm-both', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+  await place('npm-old', 'claude.cmd'); const oldEntry = await place('npm-old', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+  const native = await place('native', 'claude.exe');
+  await place('cmd-only', 'claude.cmd'); await mkdir(path.join(base, 'system32'));
+  const resolve = (dirs, options = {}) => module.resolveClaudeExecutable({searchPath: dirs.map(dir => path.join(base, dir)).join(';'), homeDirectory: home, platform: 'win32', execPath: '/fixture/node.exe', ...options});
+  assert.deepEqual(await resolve(['system32', 'npm-current']), {file: npmBinary, prefix: []});
+  assert.deepEqual(await resolve(['npm-both']), {file: bothBinary, prefix: []});
+  assert.deepEqual(await resolve(['npm-old']), {file: '/fixture/node.exe', prefix: [oldEntry]});
+  assert.deepEqual(await resolve(['native', 'npm-current']), {file: native, prefix: []});
+  await assert.rejects(resolve(['system32']), error => error.code === 'SIMPLE_START_CLI_NOT_FOUND' && /not found on PATH or in ~\/\.local\/bin/.test(error.message));
+  const installer = await place('home', '.local', 'bin', 'claude.exe');
+  assert.deepEqual(await resolve(['system32']), {file: installer, prefix: []}, 'official installer fallback');
+  assert.deepEqual(await resolve(['npm-current']), {file: npmBinary, prefix: []}, 'PATH comes before the installer');
+  await rm(installer);
+  // Only the npm launcher: say exactly that, without native-session versions.
+  for (const attempt of [() => resolve(['cmd-only']), () => module.resolveCliCommand('claude', {resolvers: {claude: () => resolve(['cmd-only'])}})]) {
+    await assert.rejects(attempt(), error => error.code === 'SIMPLE_START_CLI_NOT_FOUND' && error.message.startsWith('Found only claude.cmd on PATH (' + path.join(base, 'cmd-only') + ')')
+      && /bin\/claude\.exe or cli\.js/.test(error.message) && /node workflow\.mjs doctor\. No CLI windows were opened\./.test(error.message) && !/\d+\.\d+\.\d+/.test(error.message)
+      && JSON.stringify(error.wrappers) === JSON.stringify([path.join(base, 'cmd-only')]));
+  }
+  // Codex keeps its resolver (codex.cmd -> package executable or bin/codex.js); a lone codex.cmd is named too.
+  await place('codex-cmd', 'codex.cmd');
+  const codexCommand = {file: '/fixture/codex.exe', prefix: []};
+  assert.deepEqual(await module.resolveCodexExecutable({resolveNative: async () => codexCommand}), codexCommand);
+  await assert.rejects(module.resolveCodexExecutable({searchPath: path.join(base, 'codex-cmd'), platform: 'win32', resolveNative: async () => { throw new Error('Official Codex CLI 0.162.1 or newer'); }}),
+    error => error.code === 'SIMPLE_START_CLI_NOT_FOUND' && error.message.startsWith('Found only codex.cmd on PATH') && !/0\.162/.test(error.message));
+  await assert.rejects(module.resolveCodexExecutable({searchPath: '', platform: 'win32', resolveNative: async () => { throw new Error('0.162.1'); }}), error => /Codex CLI \(codex\) executable was not found on PATH\./.test(error.message));
 });
 
 test('generated stage-1 start --dry-run shows the simple plan with model choices and no native-session arguments', async t => {

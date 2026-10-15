@@ -1,11 +1,12 @@
 /** Stage-1 start, copied into each ZIP: one new terminal window per agent runs the official interactive CLI with its first prompt. */
 export function getSimpleStartSource() {
-  return String.raw`import {mkdir,writeFile,chmod,realpath} from 'node:fs/promises';
+  return String.raw`import {mkdir,writeFile,chmod,realpath,stat,access} from 'node:fs/promises';
+import {constants} from 'node:fs';
 import path from 'node:path';
+import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {spawn,spawnSync} from 'node:child_process';
 import {childEnvironment,resolveCodexCommand} from './native-codex.mjs';
-import {resolveClaudeCommand} from './native-claude.mjs';
 
 // Used when the selected workflow has automatic handoff off. Each window runs the official
 // CLI as a user would type it, plus one first prompt that asks it to read its documents.
@@ -17,7 +18,6 @@ export const MAX_LAUNCH_LENGTH=11000;
 const MODEL=/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/;
 const CLI_NAMES={claude:'Claude Code',codex:'Codex CLI'};
 const failure=(code,message)=>Object.assign(new Error(message),{code});
-const quotePS=value=>"'"+value.replaceAll("'","''")+"'";
 const quoteSH=value=>"'"+value.replaceAll("'","'\\''")+"'";
 const appleString=value=>'"'+value.replaceAll('\\','\\\\').replaceAll('"','\\"').replaceAll('\n','\\n').replaceAll('\r','\\r')+'"';
 const invalidLaunch=()=>failure('SIMPLE_START_LAUNCH_INVALID','Invalid start window data.');
@@ -31,12 +31,48 @@ export function cliArguments({prefix=[],model=null,prompt}){
   return [...prefix,...(model?['--model',model]:[]),prompt];
 }
 
-/** The provider modules' own errors name native-session versions; simple start requires none. */
-export async function resolveCliCommand(cli,{resolvers={claude:resolveClaudeCommand,codex:resolveCodexCommand}}={}){
+async function executableFile(file,platform){try{return (await stat(file)).isFile()&&(await access(file,platform==='win32'?constants.F_OK:constants.X_OK),true);}catch{return false;}}
+const pathEntries=(searchPath,platform)=>searchPath.split(platform==='win32'?';':':').filter(Boolean).map(entry=>entry.replace(/^"|"$/g,''));
+function notFound(cli,wrappers=[]){
+  // A Windows npm install puts only a .cmd launcher on PATH; say so instead of "not installed".
+  if(wrappers.length)return Object.assign(failure('SIMPLE_START_CLI_NOT_FOUND','Found only '+cli+'.cmd on PATH ('+wrappers.join(', ')+') and could not locate the official '+CLI_NAMES[cli]+' executable it starts ('+(cli==='claude'?'node_modules/@anthropic-ai/claude-code/bin/claude.exe or cli.js':'the @openai/codex package executable or bin/codex.js')+'). Reinstall it with its official installer or npm, then check with node workflow.mjs doctor. No CLI windows were opened.'),{wrappers:[...wrappers]});
+  return failure('SIMPLE_START_CLI_NOT_FOUND','The official '+CLI_NAMES[cli]+' ('+cli+') executable was not found on PATH'+(cli==='claude'?' or in ~/.local/bin':'')+'. Install it and sign in separately, then check with node workflow.mjs doctor. No CLI windows were opened.');
+}
+/** PATH first, then the official installer location. A Windows npm install (claude.cmd) starts
+ * node_modules/@anthropic-ai/claude-code/bin/claude.exe in current packages and cli.js with Node in older ones. */
+export async function resolveClaudeExecutable({searchPath=process.env.PATH||'',homeDirectory=homedir(),platform=process.platform,execPath=process.execPath}={}){
+  const wrappers=[];
+  for(const directory of pathEntries(searchPath,platform)){
+    const native=path.join(directory,platform==='win32'?'claude.exe':'claude');
+    if(await executableFile(native,platform))return {file:native,prefix:[]};
+    if(platform!=='win32'||!await executableFile(path.join(directory,'claude.cmd'),platform))continue;
+    wrappers.push(directory);
+    for(const modules of [path.join(directory,'node_modules'),path.resolve(directory,'..')]){
+      const pkg=path.join(modules,'@anthropic-ai','claude-code');
+      if(await executableFile(path.join(pkg,'bin','claude.exe'),platform))return {file:path.join(pkg,'bin','claude.exe'),prefix:[]};
+      if(await executableFile(path.join(pkg,'cli.js'),platform))return {file:execPath,prefix:[path.join(pkg,'cli.js')]};
+    }
+  }
+  const installed=path.join(homeDirectory,'.local','bin',platform==='win32'?'claude.exe':'claude');
+  if(await executableFile(installed,platform))return {file:installed,prefix:[]};
+  throw notFound('claude',wrappers);
+}
+/** The Codex resolver already follows codex.cmd to the npm package executable or bin/codex.js. */
+export async function resolveCodexExecutable({searchPath=process.env.PATH||'',platform=process.platform,resolveNative=resolveCodexCommand}={}){
+  try{return await resolveNative();}
+  catch{
+    const wrappers=[];
+    if(platform==='win32')for(const directory of pathEntries(searchPath,platform))if(await executableFile(path.join(directory,'codex.cmd'),platform))wrappers.push(directory);
+    throw notFound('codex',wrappers);
+  }
+}
+
+/** Shared by start and doctor in simple mode. Messages never name native-session versions. */
+export async function resolveCliCommand(cli,{resolvers={claude:resolveClaudeExecutable,codex:resolveCodexExecutable}}={}){
   if(!Object.hasOwn(CLI_NAMES,cli))throw failure('SIMPLE_START_CLI_INVALID','Unsupported agent CLI.');
-  let command;try{command=await resolvers[cli]();}catch{}
-  if(!command||typeof command.file!=='string'||!path.isAbsolute(command.file)||/\.(cmd|bat)$/i.test(command.file)||!Array.isArray(command.prefix)||command.prefix.some(value=>typeof value!=='string'))
-    throw failure('SIMPLE_START_CLI_NOT_FOUND','The official '+CLI_NAMES[cli]+' ('+cli+') executable was not found on PATH'+(cli==='claude'?' or in ~/.local/bin':'')+'. Install it and sign in separately, then check with node workflow.mjs doctor. No CLI windows were opened.');
+  let command;
+  try{command=await resolvers[cli]();}catch(error){if(error?.code==='SIMPLE_START_CLI_NOT_FOUND')throw error;}
+  if(!command||typeof command.file!=='string'||!path.isAbsolute(command.file)||/\.(cmd|bat)$/i.test(command.file)||!Array.isArray(command.prefix)||command.prefix.some(value=>typeof value!=='string'))throw notFound(cli);
   return {file:command.file,prefix:[...command.prefix]};
 }
 
@@ -47,7 +83,7 @@ function checkLaunch(value){
   if(!Array.isArray(value.args)||!value.args.length||value.args.length>64||value.args.some(item=>typeof item!=='string'||item.includes('\0')))throw invalidLaunch();
   return {agent:value.agent,cli:value.cli,cwd:value.cwd,executable:value.executable,args:[...value.args]};
 }
-/** Launch data travels as one base64 argument: no shell or AppleScript source is built from it. */
+/** Launch data travels as one base64 argument (only A-Z a-z 0-9 + / =): the paths and prompt it carries are never parsed as shell, PowerShell or AppleScript text. */
 export function encodeLaunch(value){
   const launch=checkLaunch(value),encoded=Buffer.from(JSON.stringify(launch),'utf8').toString('base64');
   if(encoded.length>MAX_LAUNCH_LENGTH)throw failure('SIMPLE_START_LAUNCH_TOO_LARGE','The start data for agent '+launch.agent+' is too long for a terminal command line. Move the project to a shorter folder path. No CLI windows were opened.');
@@ -60,17 +96,21 @@ export function decodeLaunch(encoded){
   return checkLaunch(value);
 }
 
-/** PowerShell only decodes the data, enters the project and starts Node; Node starts the CLI without a shell. */
+/** PowerShell only decodes the data, enters the project and starts Node; Node starts the CLI without a shell.
+ * The script is fixed text plus two base64 strings: no path or prompt is PowerShell source. Quoting would
+ * not be enough, because PowerShell also treats the typographic quotes U+2018-U+201B as single quotes. */
 export function windowsScript({encoded,nodeExecutable}){
   decodeLaunch(encoded);
-  if(typeof nodeExecutable!=='string'||!nodeExecutable||nodeExecutable.includes('\0'))throw failure('SIMPLE_START_NODE_INVALID','The Node.js executable path is invalid.');
+  if(typeof nodeExecutable!=='string'||!nodeExecutable||nodeExecutable.length>4096||nodeExecutable.includes('\0'))throw failure('SIMPLE_START_NODE_INVALID','The Node.js executable path is invalid.');
+  const node=Buffer.from(nodeExecutable,'utf8').toString('base64');
   return '$ErrorActionPreference="Stop"; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); '+
     'if ($env:TERM -eq "dumb") { Remove-Item Env:TERM }; '+
     "$d='"+encoded+"'; "+
+    "$n=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+node+"')); "+
     '$p=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($d))|ConvertFrom-Json; '+
     'try { $Host.UI.RawUI.WindowTitle="Workflow Studio / "+$p.agent+" / "+$p.cli } catch {}; '+
     'Set-Location -LiteralPath $p.cwd; '+
-    '& '+quotePS(nodeExecutable)+" '"+HELPER_PATH+"' window $d; "+
+    "& $n '"+HELPER_PATH+"' window $d; "+
     'exit $LASTEXITCODE';
 }
 export function windowsCommand({windowsTerminal,powershell,agent,encoded,nodeExecutable}){
@@ -117,7 +157,8 @@ export async function openSimpleWindows({root,plans,platform=process.platform,ru
     }
     return {windows:commands.length};
   }
-  // Terminal.app runs a file, so the project path and launch data never become AppleScript or shell source.
+  // Terminal.app runs a file. The .command file holds the project and Node paths single-quoted for the POSIX shell
+  // (cd, exec) and the launch data as base64; the AppleScript holds only the quoted, escaped .command path.
   const directory=path.join(root,'.workflow','runtime','start',runId);
   await mkdir(directory,{recursive:true,mode:0o700});
   for(const {plan,encoded} of launches){
