@@ -16,7 +16,11 @@ test('default static download strips an old reporting connection without changin
   assert.deepEqual(local.workflows,config.workflows);assert.deepEqual(config,original);
   const files=buildPackageFiles(local);assert.equal(JSON.parse(files.find(f=>f.path==='.workflow/project.json').content).reporting,undefined);
   assert.match(files.find(f=>f.path==='README-workflow.md').content,/웹 로그인·기록 서버·연결 키 없이/);
-  assert.deepEqual(configurationForDownload(config,{includeWebRecords:true}).reporting,config.reporting);
+  // Stage 1 (web/features.mjs) never exports reporting, even when it is requested.
+  assert.equal(configurationForDownload(config,{includeWebRecords:true}).reporting,undefined);
+  // The stage-2 path is kept: with the feature available, an explicit choice still includes it.
+  assert.deepEqual(configurationForDownload(config,{includeWebRecords:true,webRecordsAvailable:true}).reporting,config.reporting);
+  assert.equal(configurationForDownload(config,{webRecordsAvailable:true}).reporting,undefined);
 });
 
 test('defaults are valid and independent role/CLI assignments survive normalization',()=>{

@@ -31,7 +31,8 @@ let toastTimer;
 let importTarget;
 let packageFiles = [];
 let webRecordsSelected=false,records;
-try{webRecordsSelected=localStorage.getItem('workflow-studio.web-records-optin')==='true';}catch{}
+// Stage 1 ignores an opt-in stored by an earlier version of this page (features.mjs).
+if(WEB_RECORDS_AVAILABLE)try{webRecordsSelected=localStorage.getItem('workflow-studio.web-records-optin')==='true';}catch{}
 const downloadConfig=()=>configurationForDownload(config,{includeWebRecords:webRecordsSelected});
 
 function active() { return config.workflows.find(item => item.id === activeId) || config.workflows[0]; }

@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {createDefaults, normalizeConfig, buildPackageFiles} from '../web/package.mjs';
 import {WEB_RECORDS_AVAILABLE} from '../web/features.mjs';
 
 // Stage 1 (MVP) scope of the generator page: the stage-2 "작업 현황" dashboard and
-// the "웹 기록" option stay in the code but are not offered.
+// the "웹 기록" option stay in the code but are not offered, and a ZIP never carries
+// reporting settings even when an older saved configuration or backup selected them.
 // The page script runs against a minimal in-memory DOM; no server or browser is used.
 
 const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+const KEY = 'workflow-studio.config.v2', OPT_IN = 'workflow-studio.web-records-optin';
+const reporting = {enabled:true, projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d', siteUrl:'https://records.example', transport:'https', apiUrl:'https://records.example/api'};
 
 function openingTag(pattern) {
   const match = html.match(pattern);
@@ -81,6 +85,44 @@ async function openPage(t, {stored = {}, hash = ''} = {}) {
   return {element, downloads, requests, replaced, storage, location, fire};
 }
 
+function unzip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), decoder = new TextDecoder(), files = new Map();
+  for (let offset = 0; view.getUint32(offset, true) === 0x04034b50;) {
+    const size = view.getUint32(offset + 18, true), nameLength = view.getUint16(offset + 26, true), extraLength = view.getUint16(offset + 28, true);
+    const name = decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLength)), start = offset + 30 + nameLength + extraLength;
+    files.set(name, decoder.decode(bytes.subarray(start, start + size)));
+    offset = start + size;
+  }
+  return files;
+}
+async function downloadedZip(page) {
+  const before = page.downloads.length;
+  await page.fire('#download-zip', 'click');
+  assert.equal(page.downloads.length, before + 1, 'ZIP download was not produced');
+  return unzip(new Uint8Array(await page.downloads.at(-1).arrayBuffer()));
+}
+function expectLocalPackage(files, config) {
+  const local = normalizeConfig(config); delete local.reporting;
+  const expected = buildPackageFiles(local);
+  assert.deepEqual([...files.keys()], expected.map(file => file.path));
+  for (const file of expected) assert.equal(files.get(file.path), file.content, file.path);
+  const saved = JSON.parse(files.get('.workflow/project.json'));
+  assert.equal(Object.hasOwn(saved, 'reporting'), false);
+  assert.deepEqual(saved, local);
+  assert.match(files.get('README-workflow.md'), /웹 기록은 선택하지 않았습니다/);
+  return saved;
+}
+function customised() {
+  const config = createDefaults();
+  config.project = {name:'stage-one', context:'사용자가 작성한 배경'};
+  config.workflows[0].agents[0].model = 'fixture-model-a';
+  config.workflows[0].agents[1].cli = 'claude';
+  config.workflows[0].agents[1].instructions = 'B가 직접 작성한 지침';
+  config.workflows[0].commonInstructions = '사용자가 작성한 공통 지침';
+  config.defaultWorkflowId = 'design-build';
+  return config;
+}
+
 test('opening #records directly stays on the generator, removes the hash and makes no record-server request', async t => {
   const page = await openPage(t, {hash:'#records'});
   assert.equal(page.location.hash, '');
@@ -89,4 +131,45 @@ test('opening #records directly stays on the generator, removes the hash and mak
   assert.equal(page.element('#builder-workspace').hiddenWrites.includes(true), false, 'generator must stay visible');
   for (const selector of ['#view-tabs', '#view-records', '#records-option', '#web-signin']) assert.equal(page.element(selector).hiddenWrites.includes(false), false, selector + ' must stay hidden');
   assert.deepEqual(page.requests, [], 'the static generator never contacts a record server');
+});
+
+test('a saved configuration and opt-in with web records produce a local ZIP that keeps every other setting', async t => {
+  const config = {...customised(), reporting};
+  const stored = {[KEY]:JSON.stringify(config), [OPT_IN]:'true'};
+  const page = await openPage(t, {stored});
+  const saved = expectLocalPackage(await downloadedZip(page), config);
+  assert.equal(saved.project.context, '사용자가 작성한 배경');
+  assert.equal(saved.defaultWorkflowId, 'design-build');
+  assert.equal(saved.workflows[0].agents[0].model, 'fixture-model-a');
+  assert.equal(saved.workflows[0].agents[1].cli, 'claude');
+  assert.equal(page.element('#include-web-records').hiddenWrites.length, 0);
+  assert.deepEqual(page.requests, []);
+  // The browser copy is not rewritten; its stage-2 reporting details stay available.
+  assert.deepEqual(JSON.parse(page.storage.get(KEY)), config);
+  assert.equal(page.storage.get(OPT_IN), 'true');
+  // The JSON backup made from this page carries no reporting either.
+  await page.fire('#export-config', 'click');
+  const backup = JSON.parse(await page.downloads.at(-1).text());
+  assert.equal(Object.hasOwn(backup, 'reporting'), false);
+  assert.deepEqual(backup.workflows, normalizeConfig(config).workflows);
+});
+
+test('restoring a JSON backup that selected web records still produces a local ZIP', async t => {
+  // An earlier visit had also ticked "웹 기록 함께 사용" in this browser.
+  const page = await openPage(t, {stored:{[OPT_IN]:'true'}});
+  const backup = {...customised(), reporting};
+  backup.project.name = 'restored-project';
+  backup.workflows[1].agents[0].model = 'fixture-model-restored';
+  const text = JSON.stringify(backup);
+  await page.fire('#config-file', 'change', {target:{files:[{size:text.length, text:async () => text}], value:''}});
+  const saved = expectLocalPackage(await downloadedZip(page), backup);
+  assert.equal(saved.project.name, 'restored-project');
+  assert.equal(saved.workflows[1].agents[0].model, 'fixture-model-restored');
+  assert.deepEqual(page.requests, []);
+});
+
+test('an ordinary configuration downloads the same local ZIP as before', async t => {
+  const config = customised();
+  const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
+  expectLocalPackage(await downloadedZip(page), config);
 });

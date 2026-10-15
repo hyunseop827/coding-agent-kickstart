@@ -7,7 +7,9 @@
  * reporter templates and server/) but are switched off here:
  * - the page keeps the "작업 현황" menu, the "웹 기록 연결" option and the
  *   sign-in entry hidden, ignores a stored opt-in and leaves #records on the
- *   generator (app.mjs).
+ *   generator (app.mjs);
+ * - downloads never carry reporting settings, even from an older saved
+ *   configuration or JSON backup that selected them (export-config.mjs).
  *
  * Setting this to true in stage 2 restores the previous opt-in behaviour.
  */
