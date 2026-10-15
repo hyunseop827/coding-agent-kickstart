@@ -1,5 +1,7 @@
-/** Read-only preparation diagnostics, bundled with the same configuration validator as the builder. */
-export function getDoctorSource({normalizeConfig,validateConfig}) {
+/** Read-only preparation diagnostics, bundled with the same configuration validator as the builder.
+ * stageOne (web/package.mjs isStageOnePackage) only rewords four messages that would otherwise
+ * mention the stage graph, run or an "off" switch; check codes and the stage-2 source are unchanged. */
+export function getDoctorSource({normalizeConfig,validateConfig,stageOne=false}) {
   return String.raw`import {readFile,stat,access,open} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -270,9 +272,9 @@ export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCom
   if(platform==='darwin')add('os.live_test','warning',nativeStart?'MACOS_WINDOW_GUARD_UNIMPLEMENTED':'MACOS_START_UNVERIFIED',nativeStart?'macOS native startup and handoff have not been verified with real CLI windows. Native window-close monitoring is not implemented on macOS.':'macOS terminal startup has not been verified with real CLI windows. The first run may ask to allow Terminal automation.');
   report.workflowId=workflow.id;report.defaultWorkflowId=config.defaultWorkflowId;
   report.assignments=workflow.agents.filter(agent=>agent.enabled).map(agent=>({agent:agent.id,cli:agent.cli,primary:agent.id===workflow.primaryAgent}));
-  add('configuration','pass','CONFIG_VALID','Saved configuration, assignments, and explicit stage graph are valid.');
-  if(workflow.id!==config.defaultWorkflowId)add('workflow.selection','info','NONDEFAULT_WORKFLOW','Only the selected workflow is checked. defaultWorkflowId is unchanged; use the same --workflow ID for start and run.');
-  if(!nativeStart)add('workflow.handoff','info','HANDOFF_DISABLED','Automatic handoff is off for this workflow. start opens each enabled agent\'s official CLI in its own terminal window with a first prompt to read its documents; ask each agent directly in its window.');
+  add('configuration','pass','CONFIG_VALID','${stageOne?'Saved configuration and assignments are valid.':'Saved configuration, assignments, and explicit stage graph are valid.'}');
+  if(workflow.id!==config.defaultWorkflowId)add('workflow.selection','info','NONDEFAULT_WORKFLOW','Only the selected workflow is checked. defaultWorkflowId is unchanged; use the same --workflow ID for start${stageOne?'':' and run'}.');
+  if(!nativeStart)add('workflow.handoff','info','HANDOFF_DISABLED','${stageOne?'Automatic handoff is a stage-2 feature and is not used by this ZIP.':'Automatic handoff is off for this workflow.'} start opens each enabled agent\'s official CLI in its own terminal window with a first prompt to read its documents; ask each agent directly in its window.');
   if(workflow.agents.some(agent=>agent.enabled&&agent.editMode==='project')){
     if(nativeStart)add('workflow.permissions','fail','EDIT_MODE_UNSUPPORTED','Attached native sessions require configured permissions. Per-stage project permissions cannot be safely restored.');
     else add('workflow.permissions','info','EDIT_MODE_NOT_USED','The saved file edit mode applies only to automatic handoff. Simple start keeps each official CLI\'s own permission settings and approvals.');
@@ -285,7 +287,7 @@ export async function runDoctor({root,workflowId,runProcess=spawnSync,resolveCom
   add('terminal',terminal?'pass':'fail',terminal?'TERMINAL_FOUND':'TERMINAL_MISSING',terminal?'Required terminal application was found; no window was opened.':'Required terminal could not be confirmed. Windows needs Windows Terminal; macOS needs Terminal.app.');
   report.reporting.selected=config.reporting?.enabled===true;
   if(report.reporting.selected)report.reporting.transport=config.reporting.transport||'managed-mcp';
-  add('reporting','info',report.reporting.selected?'OPTIONAL_REPORTING_SELECTED':'OPTIONAL_REPORTING_OFF',report.reporting.selected?'Optional web records are selected. Connection credentials and server access were not tested; selected reporting must pass its preflight before workflow execution.':'Web records are off. The website only generates the ZIP; web login, a reporting server, and a connection key are not required.');
+  add('reporting','info',report.reporting.selected?'OPTIONAL_REPORTING_SELECTED':'OPTIONAL_REPORTING_OFF',report.reporting.selected?'Optional web records are selected. Connection credentials and server access were not tested; selected reporting must pass its preflight before workflow execution.':'${stageOne?'Web records are a stage-2 feature and are not used by this ZIP.':'Web records are off.'} The website only generates the ZIP; web login, a reporting server, and a connection key are not required.');
   if(nativeStart)report.checks.push(...await inspectSavedSessionBindings({root,config,workflow}));
   // Resolve each CLI exactly as start will: simple start also follows Windows npm launchers.
   let resolvers=resolveCommands;

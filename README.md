@@ -28,7 +28,7 @@
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 프리셋 보류. 자동 인계·작업 현황·웹 기록은 코드 보관, 1차 화면에서는 숨김 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
-2단계 코드(`web/records.mjs`·`dashboard-state.mjs`·`web-connection.mjs`, ZIP의 기록 전송 템플릿, `server/`)는 지우지 않고 보관합니다. 화면의 작업 현황 메뉴·웹 기록 옵션과 ZIP의 기록 설정은 `web/features.mjs`의 `WEB_RECORDS_AVAILABLE` 한 곳에서 꺼져 있으며, 2단계에서 `true`로 바꾸면 돌아옵니다. 자동 인계(단계 편집기와 ZIP의 `run`/`resume` 실행기)도 같은 파일의 `AUTO_HANDOFF_AVAILABLE`로 꺼져 있습니다. 화면에서 숨기고 ZIP에서는 꺼진 상태로 만들되, 브라우저 저장 구성과 구성 백업에는 사용자의 단계 설정이 남습니다. 같은 스위치로 자동 작업 전용인 담당별 파일 수정 권한 설정도 숨깁니다. ZIP의 `start`는 자동 인계가 켜진 작업 방식에서만 2단계용 native 연결(버전 확인·세션 기록)을 쓰고, 꺼진 방식은 위의 단순 시작을 씁니다. 남은 일은 [후행 작업](docs/FOLLOW_UP.md)에 단계별로 정리했습니다.
+2단계 코드(`web/records.mjs`·`dashboard-state.mjs`·`web-connection.mjs`, ZIP의 기록 전송 템플릿, `server/`)는 지우지 않고 보관합니다. 화면의 작업 현황 메뉴·웹 기록 옵션과 ZIP의 기록 설정은 `web/features.mjs`의 `WEB_RECORDS_AVAILABLE` 한 곳에서 꺼져 있으며, 2단계에서 `true`로 바꾸면 돌아옵니다. 자동 인계(단계 편집기와 ZIP의 `run`/`resume` 실행기)도 같은 파일의 `AUTO_HANDOFF_AVAILABLE`로 꺼져 있습니다. 화면에서 숨기고 ZIP에서는 꺼진 상태로 만들되, 브라우저 저장 구성과 구성 백업에는 사용자의 단계 설정이 남습니다. 같은 스위치로 자동 작업 전용인 담당별 파일 수정 권한 설정도 숨깁니다. ZIP의 `start`는 자동 인계가 켜진 작업 방식에서만 2단계용 native 연결(버전 확인·세션 기록)을 쓰고, 꺼진 방식은 위의 단순 시작을 씁니다. 모든 작업 방식의 자동 인계와 웹 기록이 꺼진 1단계 ZIP의 안내 문서와 `workflow.mjs`는 두 기능을 2단계 예정으로만 적고, 그 명령(`run`·`resume`·`status`·`sync`·`connect`)은 안내만 출력합니다. 남은 일은 [후행 작업](docs/FOLLOW_UP.md)에 단계별로 정리했습니다.
 
 ## 구조
 

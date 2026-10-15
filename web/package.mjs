@@ -89,6 +89,8 @@ function reportingGuideFor(config) {
 // Stage 1: every workflow has automatic handoff off, so start only opens each official CLI.
 function simpleStartReadme(config) {
   const id=config.defaultWorkflowId;
+  // Without web records this is a stage-1 ZIP (isStageOnePackage): automatic handoff and web records are named once as stage 2.
+  const stageOne=!config.reporting?.enabled;
   const recording=config.reporting?.enabled?`
 
 웹 기록을 명시적으로 선택한 구성은 자동 인계 실행(run)의 진행과 결과를 기록합니다. 자동 인계가 꺼진 이 구성의 start와 각 창의 대화는 웹으로 보내지 않습니다. ZIP에는 웹 계정 토큰이나 서비스 비밀키를 넣지 않습니다.`:'';
@@ -137,15 +139,17 @@ start는 각 담당의 첫 프롬프트로 \`node workflow.mjs context --agent A
 
 start 뒤에는 각 담당의 창에 직접 요청합니다. 한 담당이 다른 담당의 작업이 필요하다고 판단하면 다른 CLI를 직접 실행하지 않고 사용자에게 알리며, 사용자가 그 담당의 창에 요청을 전달합니다. 담당 사이의 자동 인계는 2단계 기능이라 이 ZIP에서는 꺼져 있습니다. 파일 수정·명령 실행 권한은 각 CLI의 기존 설정과 승인 절차를 따르며 실행기가 바꾸거나 우회하지 않습니다.
 
-작업 방식 설명(작업 순서)은 각 담당이 참고하는 지침으로 보존되며, 설명을 해석하여 단계를 자동 실행하지 않습니다. 기존 v1 구성은 원문을 보존하고 자동 인계가 꺼진 상태로 변환됩니다.
+${stageOne?'작업 방식 설명(작업 순서)은 각 담당이 참고하는 지침이며, 설명을 해석하여 단계를 자동 실행하지 않습니다.':'작업 방식 설명(작업 순서)은 각 담당이 참고하는 지침으로 보존되며, 설명을 해석하여 단계를 자동 실행하지 않습니다. 기존 v1 구성은 원문을 보존하고 자동 인계가 꺼진 상태로 변환됩니다.'}
 
 ## 이번 구현의 범위
 
 start는 창을 열고 첫 지시를 넘기는 동안만 실행됩니다. 각 창에는 공식 CLI와 그것을 실행하고 종료 코드를 돌려주는 작은 실행 도우미만 남습니다. 별도 설치하는 로컬 연결 앱이나 상주 서비스는 없으며 각 CLI의 로그인·권한 정책을 유지합니다.
 
-## 웹 작업 기록
+${stageOne?`## 2단계 예정 기능
 
-${config.reporting?.enabled?reportingGuideFor(config):'웹 기록은 선택하지 않았습니다. 이 ZIP은 웹 로그인·기록 서버·연결 키 없이 로컬 CLI에서 사용할 수 있습니다. 웹사이트는 설정과 문서의 다운로드만 제공하며 A/B 창은 프로젝트 안의 start가 엽니다.'}${recording}
+자동 인계와 작업 현황(웹 기록)은 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다. 이 ZIP은 웹 로그인·기록 서버·연결 키 없이 로컬에서 사용하며 웹으로 아무것도 보내지 않습니다. 웹사이트는 설정과 ZIP 다운로드만 제공합니다. workflow.mjs의 2단계용 명령(run·resume·status·sync·connect)은 이 ZIP에서 실행해도 작업하지 않고 안내만 출력합니다.`:`## 웹 작업 기록
+
+${reportingGuideFor(config)}${recording}`}
 
 ## 파일과 기록
 
@@ -243,7 +247,7 @@ ${reportingGuide}
 `;
 }
 
-function contextOnboardingInstructions(workflow,agent) {
+function contextOnboardingInstructions(workflow,agent,stageOne) {
   if(agent.id!==workflow.primaryAgent)return `프로젝트 설명의 빈 부분을 확인하고 기록하는 담당은 기본 대화 담당 ${workflow.primaryAgent}입니다. 준비 턴에는 같은 질문을 중복하거나 .workflow/PROJECT_CONTEXT.md를 수정하지 말고 기다리세요. ${workflow.handoff.enabled?'자동 인계로 자신의 단계를 받으면 해당 실행에 전달된 문서 스냅샷과 사용자 요청을 읽고 자기 단계만 수행하세요. resume에서는 이후 수정된 문서를 기존 실행의 문맥으로 바꾸지 마세요.':'자동 인계가 꺼져 있어 문맥 변경을 즉시 전달하는 실행 스냅샷이 없습니다. 사용자에게 새 작업을 받을 때마다 실제 .workflow/PROJECT_CONTEXT.md를 다시 읽어 기본 담당이 확인·저장한 최신 문맥과 사용자 요청을 적용하세요.'}\n`;
   return `프로젝트 설명 확인은 기본 대화 담당인 당신이 맡습니다. A/B 또는 Claude/Codex 이름에서 역할을 추론하지 않습니다.
 
@@ -252,7 +256,7 @@ function contextOnboardingInstructions(workflow,agent) {
 3. 처음 준비하는 턴에는 질문과 안내만 합니다. 아직 답하지 않은 내용을 추정하여 문서를 저장하거나 제품 구현·테스트·run/resume을 시작하지 마세요.
 4. 이후 사용자가 직접 명시하거나 요약에 동의해 확정한 내용은 .workflow/PROJECT_CONTEXT.md 한 파일에 기존 내용을 보존하며 UTF-8로 저장하세요. 사용자가 이미 명확히 답했다면 같은 확인을 다시 요구하지 마세요. 미확정 사항은 미확정으로 남기고 기존 내용과 충돌하면 먼저 확인하세요. 일반 프로젝트의 문서 형식을 따르며 새 프로젝트 템플릿이나 별도 파일들을 만들지 마세요. CLI의 파일 수정 권한을 따르고 저장이 거부되면 완료했다고 하지 말고 필요한 문맥 저장이 막혔다고 알리세요.
 5. 이 문맥 보충을 위해 .workflow/project.json의 project.context, defaultWorkflowId, 에이전트 배정이나 실행 설정을 수정하지 마세요. 구성 해시는 그대로 유지합니다. 저장 후 파일을 다시 읽어 확정 내용이 기록됐는지 확인하세요. 자동 인계가 꺼진 방식에서도 같은 문맥 확인·저장 규칙을 적용합니다.
-6. 문맥을 저장한 것만으로 개발 요청을 만든 것으로 보지 마세요. 구체적인 작업 요청이 이미 있으면 그 요청과 확인된 문맥으로 선택된 작업 방식을 따르고, 아직 요청이 없으면 다음 할 일을 물으세요. 새 run 전에 문맥 저장을 마치면 실행기가 그 문서를 모든 담당의 단계에 전달합니다. 진행 중인 실행의 문맥은 덮어쓰지 말고 질문·답변 재개 절차를 따르세요.
+6. 문맥을 저장한 것만으로 개발 요청을 만든 것으로 보지 마세요. 구체적인 작업 요청이 이미 있으면 그 요청과 확인된 문맥으로 선택된 작업 방식을 따르고, 아직 요청이 없으면 다음 할 일을 물으세요. ${stageOne?'다른 담당은 새 작업을 받을 때 .workflow/PROJECT_CONTEXT.md를 다시 읽습니다.':'새 run 전에 문맥 저장을 마치면 실행기가 그 문서를 모든 담당의 단계에 전달합니다. 진행 중인 실행의 문맥은 덮어쓰지 말고 질문·답변 재개 절차를 따르세요.'}
 `;
 }
 
@@ -278,10 +282,10 @@ Codex에서 run/resume/sync 실행기는 기존 공식 CLI의 로컬 제어 소�
 `;
 }
 
-function workflowDocument(workflow) {
+function workflowDocument(workflow,stageOne) {
   const handoff = workflow.handoff;
   const stageLines = handoff.stages.map(stage=>`- ${stage.id} (${stage.name}): ${stage.agent} 담당 / 완료 → ${stage.done} / 수정 필요 → ${stage.revise}\n  단계 지침: ${stage.instructions}`).join('\n');
-  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role} / 기본 모델: ${agent.model || 'CLI 기본값'}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 프로젝트 문맥\n\nproject.json.project.context는 ZIP 생성 당시의 초기 설명입니다. 기본 담당이 사용자와 확인해 .workflow/PROJECT_CONTEXT.md를 보충했다면 그 문서를 현재 문맥으로 사용하세요. 초기 설명이 비어 있다는 이유로 이미 확인한 프로젝트 소개를 반복하지 마세요. 실제 프로젝트 지침·사용자 요청과 충돌하는 내용은 임의로 확정하지 않습니다. 새 run은 시작 시 이 문서를 스냅샷으로 읽어 각 담당에게 전달하고, resume은 해당 실행에 저장된 문맥을 유지합니다. 단계 수행 중 문서만 바꿔 기존 실행의 범위를 변경하지 마세요.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n${handoff.enabled?'$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\nClaude·Codex 단계는 시작한 공식 CLI 대화에 연결합니다. 각 담당은 자기 단계와 전달받은 인계만 수행합니다. 실제 CLI·OS별 검증 상태는 검증 기록을 확인하세요.':'자동 인계가 꺼져 있어 start는 담당별 새 터미널 창에서 공식 CLI를 열고 첫 지시로 문서를 읽게 할 뿐입니다. 각 담당에게는 사용자가 그 담당의 창에서 직접 요청하며, 위 작업 방식 설명은 담당들이 참고하는 지침입니다.'}\n`;
+  return `# ${workflow.name}\n\n${workflow.description}\n\n## 작업 방식 설명\n\n${workflow.steps}\n\n## 배정\n\n${workflow.agents.map(agent=>`- ${agent.id}: ${agent.enabled?'사용':'비활성'} / ${agent.cli} / ${agent.role} / 기본 모델: ${agent.model || 'CLI 기본값'}`).join('\n')}\n\n기본 대화 담당: ${workflow.primaryAgent}\n\nA/B는 식별자이며 역할은 배정과 개별 지침을 따릅니다. 역할·CLI에서 실행 순서를 추정하지 않습니다.\n\n## 프로젝트 문맥\n\nproject.json.project.context는 ZIP 생성 당시의 초기 설명입니다. 기본 담당이 사용자와 확인해 .workflow/PROJECT_CONTEXT.md를 보충했다면 그 문서를 현재 문맥으로 사용하세요. 초기 설명이 비어 있다는 이유로 이미 확인한 프로젝트 소개를 반복하지 마세요. 실제 프로젝트 지침·사용자 요청과 충돌하는 내용은 임의로 확정하지 않습니다. ${stageOne?'각 담당은 새 작업을 받을 때 .workflow/PROJECT_CONTEXT.md를 다시 읽습니다.\n\n## 자동 인계\n\n자동 인계는 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다. start는 담당별 새 터미널 창에서 공식 CLI를 열고 첫 지시로 문서를 읽게 할 뿐입니다. 각 담당에게는 사용자가 그 담당의 창에서 직접 요청하며, 위 작업 방식 설명은 담당들이 참고하는 지침입니다.\n':`새 run은 시작 시 이 문서를 스냅샷으로 읽어 각 담당에게 전달하고, resume은 해당 실행에 저장된 문맥을 유지합니다. 단계 수행 중 문서만 바꿔 기존 실행의 범위를 변경하지 마세요.\n\n## 명시적 자동 인계 설정\n\n사용: ${handoff.enabled?'예':'아니오'}\n시작 단계: ${handoff.entryStageId || '미설정'}\n최대 단계 실행 횟수(첫 호출·재시도 포함): ${handoff.maxTransitions}\n단계 제한 시간: ${handoff.stageTimeoutSeconds}초\n\n${stageLines || '실행 단계가 설정되지 않았습니다.'}\n\n${handoff.enabled?'$finish는 실행 완료, $pause는 대기를 뜻합니다. 사용자 질문(needs_input)은 항상 멈추고 답변을 기다립니다. 자유 설명과 실행 그래프가 다르면 실행은 project.json의 명시적 설정을 따르므로 웹에서 둘을 함께 확인하세요.\n\nClaude·Codex 단계는 시작한 공식 CLI 대화에 연결합니다. 각 담당은 자기 단계와 전달받은 인계만 수행합니다. 실제 CLI·OS별 검증 상태는 검증 기록을 확인하세요.':'자동 인계가 꺼져 있어 start는 담당별 새 터미널 창에서 공식 CLI를 열고 첫 지시로 문서를 읽게 할 뿐입니다. 각 담당에게는 사용자가 그 담당의 창에서 직접 요청하며, 위 작업 방식 설명은 담당들이 참고하는 지침입니다.'}\n`}`;
 }
 
 export function buildPackageFiles(input) {
@@ -295,11 +299,19 @@ export function listPackagePaths(input) {
   return packageFileDefinitions(normalizeConfig(input)).map(file=>file.path);
 }
 
+/** A stage-1 ZIP: automatic handoff is off in every workflow and web records are not selected,
+ * which is what the stage-1 page always downloads (export-config.mjs). Its workflow.mjs and doctor
+ * describe only the stage-1 flow; any other configuration (stage 2) keeps them unchanged. */
+export function isStageOnePackage(config) {
+  return config.reporting?.enabled!==true&&config.workflows.every(workflow=>workflow.handoff?.enabled!==true);
+}
+
 function packageFileDefinitions(config) {
+  const stageOne=isStageOnePackage(config);
   const files=[
     {path:'README-workflow.md',content:packageReadme(config)},
-    {path:'workflow.mjs',content:getLauncherSource()},
-    {path:'.workflow/lib/doctor.mjs',content:getDoctorSource({normalizeConfig,validateConfig})},
+    {path:'workflow.mjs',content:getLauncherSource({stageOne})},
+    {path:'.workflow/lib/doctor.mjs',content:getDoctorSource({normalizeConfig,validateConfig,stageOne})},
     // Always included: any workflow with automatic handoff off starts through it.
     {path:'.workflow/lib/simple-start.mjs',content:getSimpleStartSource()},
     {path:'.workflow/lib/model.mjs',content:getHandoffModelSource()},
@@ -317,11 +329,11 @@ function packageFileDefinitions(config) {
   ];
   for(const w of config.workflows){
     const base=`.workflow/workflows/${w.id}/`;
-    files.push({path:base+'WORKFLOW.md',content:workflowDocument(w)});
+    files.push({path:base+'WORKFLOW.md',content:workflowDocument(w,stageOne)});
     files.push({path:base+'COMMON.md',content:`# ${w.name} — 공통 지침\n\n${w.commonInstructions}\n`});
     for(const a of w.agents){
-      files.push({path:base+a.id+'.md',content:`# 에이전트 ${a.id}\n\n사용: ${a.enabled?'예':'아니오'}\n맡을 일: ${a.role}\n사용 CLI: ${a.cli}\n웹에 저장한 기본 모델: ${a.model||'미지정 — CLI 기본 모델 유지'}\n모델 적용 순서: 시작할 때 선택한 모델 → 웹 저장값 → 공식 CLI 기본값. 저장된 이름은 계정 지원이나 실제 실행 모델의 확인을 뜻하지 않습니다.\n자동 작업의 파일 수정 권한: ${a.editMode==='project'?'파일 수정 허용 (project)':'CLI 기존 설정 (configured)'}\n\n## 개별 지침\n\n${a.instructions}\n`});
-      files.push({path:base+'START-'+a.id+'.md',content:`# 시작 안내 — ${a.id}\n\n당신은 프로젝트 ${config.project.name}의 에이전트 ${a.id}입니다. 현재 역할: ${a.role}. 사용할 CLI: ${a.cli}.\n\n## 지금은 준비 단계입니다\n\n1. 실제 프로젝트의 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md, CONVENTIONS.md가 있으면 읽고 적용되는 지침을 확인하세요. 관련된 하위 지침과 기존 작업 기록도 확인하세요.\n2. .workflow/PROJECT_CONTEXT.md, ${base}WORKFLOW.md, ${base}COMMON.md, ${base}${a.id}.md를 읽으세요. 다른 담당의 개별 지침을 자기 수행 규칙으로 적용하지 마세요.\n3. 파일과 Git 상태를 읽기만 하여 기록과 현재 상태를 비교하세요. .workflow/runs/에 기록이 있으면 확인하되 실행 중인 작업을 자동 재개하지 마세요. 이 실행기의 기록이 없다는 이유만으로 신규 프로젝트로 단정하지 말고 실제 파일·Git·기존 문서로 확인하세요. 확인하지 못한 구현·검증·브랜치 상태를 추정하지 마세요.\n4. ${a.id===w.primaryAgent?'당신은 기본 대화 담당입니다. 실제로 읽은 문서, 컨텍스트 작성 상태, 에이전트 배정, 확인한 진행 상황을 간단히 안내하세요. 아래 프로젝트 설명 확인 절차에 따라 빠진 필수 내용이 있으면 먼저 묻고, 설명이 충분하면 사용자에게 다음 할 일을 물으세요.':'당신은 이번 시작의 기본 대화 담당이 아닙니다. 문서 확인과 자신의 역할을 간단히 안내한 뒤 자신의 작업 요청을 기다리세요. 다음 할 일을 중복 질문하지 마세요.'}\n\n이 첫 요청은 초기 읽기와 안내만 허용합니다. 역할 지침에 구현·검토·검증 절차가 있어도 지금 실행하지 마세요. 구현, 파일 수정, 테스트, 독립 리뷰, 브랜치 생성, 새 작업 번호 발급, 이전 업무 자동 재개, run/resume 호출은 하지 마세요.\n\n## 프로젝트 설명 확인과 이후 답변\n\n${contextOnboardingInstructions(w,a)}\n## 이후 사용자가 작업을 요청하면\n\n${handoffInstructions(w)}`});
+      files.push({path:base+a.id+'.md',content:`# 에이전트 ${a.id}\n\n사용: ${a.enabled?'예':'아니오'}\n맡을 일: ${a.role}\n사용 CLI: ${a.cli}\n웹에 저장한 기본 모델: ${a.model||'미지정 — CLI 기본 모델 유지'}\n모델 적용 순서: 시작할 때 선택한 모델 → 웹 저장값 → 공식 CLI 기본값. 저장된 이름은 계정 지원이나 실제 실행 모델의 확인을 뜻하지 않습니다.\n${stageOne?'파일 수정·명령 실행 권한: 각 CLI의 기존 설정과 승인 절차를 따릅니다.':`자동 작업의 파일 수정 권한: ${a.editMode==='project'?'파일 수정 허용 (project)':'CLI 기존 설정 (configured)'}`}\n\n## 개별 지침\n\n${a.instructions}\n`});
+      files.push({path:base+'START-'+a.id+'.md',content:`# 시작 안내 — ${a.id}\n\n당신은 프로젝트 ${config.project.name}의 에이전트 ${a.id}입니다. 현재 역할: ${a.role}. 사용할 CLI: ${a.cli}.\n\n## 지금은 준비 단계입니다\n\n1. 실제 프로젝트의 AGENTS.md, CLAUDE.md, PROJECT_CONTEXT.md, CONVENTIONS.md가 있으면 읽고 적용되는 지침을 확인하세요. 관련된 하위 지침과 기존 작업 기록도 확인하세요.\n2. .workflow/PROJECT_CONTEXT.md, ${base}WORKFLOW.md, ${base}COMMON.md, ${base}${a.id}.md를 읽으세요. 다른 담당의 개별 지침을 자기 수행 규칙으로 적용하지 마세요.\n3. ${stageOne?'파일과 Git 상태를 읽기만 하여 기존 작업 기록과 현재 상태를 비교하세요. 이전 작업을 자동 재개하지 마세요. 이 ZIP의 문서 외에 작업 기록이 없다는 이유만으로 신규 프로젝트로 단정하지 말고':'파일과 Git 상태를 읽기만 하여 기록과 현재 상태를 비교하세요. .workflow/runs/에 기록이 있으면 확인하되 실행 중인 작업을 자동 재개하지 마세요. 이 실행기의 기록이 없다는 이유만으로 신규 프로젝트로 단정하지 말고'} 실제 파일·Git·기존 문서로 확인하세요. 확인하지 못한 구현·검증·브랜치 상태를 추정하지 마세요.\n4. ${a.id===w.primaryAgent?'당신은 기본 대화 담당입니다. 실제로 읽은 문서, 컨텍스트 작성 상태, 에이전트 배정, 확인한 진행 상황을 간단히 안내하세요. 아래 프로젝트 설명 확인 절차에 따라 빠진 필수 내용이 있으면 먼저 묻고, 설명이 충분하면 사용자에게 다음 할 일을 물으세요.':'당신은 이번 시작의 기본 대화 담당이 아닙니다. 문서 확인과 자신의 역할을 간단히 안내한 뒤 자신의 작업 요청을 기다리세요. 다음 할 일을 중복 질문하지 마세요.'}\n\n이 첫 요청은 초기 읽기와 안내만 허용합니다. 역할 지침에 구현·검토·검증 절차가 있어도 지금 실행하지 마세요. 구현, 파일 수정, 테스트, 독립 리뷰, 브랜치 생성, 새 작업 번호 발급, 이전 업무 자동 재개, run/resume 호출은 하지 마세요.\n\n## 프로젝트 설명 확인과 이후 답변\n\n${contextOnboardingInstructions(w,a,stageOne)}\n## 이후 사용자가 작업을 요청하면\n\n${handoffInstructions(w)}`});
     }
   }
   return files;

@@ -1,6 +1,6 @@
 # 후행 작업 기록
 
-2026-10-15 1·2·3단계 기준으로 다시 정리했습니다. 2026-10-14(직접 통신 리뷰 전 수정 요청)와 2026-10-15(작업 현황 시험용 기록 점검)의 기록은 줄이지 않고 해당 단계 아래로 옮겼습니다. 같은 날 사용자 결정에 따라 프리셋 내용은 보류하고 자동 인계를 2단계로 옮겼습니다(③, 아래 2단계 절). 이어서 1단계 `start`를 단순 경로로 바꾸는 A안을 구현했습니다(④, 아래 1단계 절).
+2026-10-15 1·2·3단계 기준으로 다시 정리했습니다. 2026-10-14(직접 통신 리뷰 전 수정 요청)와 2026-10-15(작업 현황 시험용 기록 점검)의 기록은 줄이지 않고 해당 단계 아래로 옮겼습니다. 같은 날 사용자 결정에 따라 프리셋 내용은 보류하고 자동 인계를 2단계로 옮겼습니다(③, 아래 2단계 절). 이어서 1단계 `start`를 단순 경로로 바꾸는 A안을 구현했고(④), 1단계 ZIP에서 사용자가 보는 문구를 전수 점검해 정리했습니다(⑤). 둘 다 아래 1단계 절에 있습니다.
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
@@ -46,9 +46,24 @@ Windows 체크리스트(사용자 수행):
 9. `node workflow.mjs start --model-a sonnet --model-b <Codex 모델 ID> --no-model-prompt` 후 각 CLI의 상태 표시(`/status` 등)에서 모델을 확인한다.
 10. B만 쓰는 작업 방식으로 start하면 창이 하나만 열린다.
 11. PATH에서 codex를 뺀 터미널에서 start하면 창이 열리기 전에 버전 문구 없는 오류(doctor 안내)로 멈춘다.
-12. 위 결과를 “실제 CLI 실행” 근거로 구분해 [MVP_STATUS.md](MVP_STATUS.md)에 기록한다.
+12. `node workflow.mjs --help`와 `node workflow.mjs sync`가 1단계 안내(영어·한국어 두 줄)를 깨짐 없이 보여 준다(⑤).
+13. 위 결과를 “실제 CLI 실행” 근거로 구분해 [MVP_STATUS.md](MVP_STATUS.md)에 기록한다.
 
 macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동화 권한 창이 뜨는지와 `.workflow/runtime/start/`의 `.command` 파일을 함께 본다.
+
+### 1단계 ZIP 사용자 문구 전수 정리 — 완료(⑤, 2026-10-15)
+
+브랜치 `feature/mvp1-zip-docs`(main `128388a`에서 시작), 로컬 커밋까지입니다. 대표 1단계 구성 3종(A/B 둘, 한 명만, 기본 담당 B)의 ZIP에서 모든 문서와 `workflow.mjs`의 도움말·명령 출력·오류를 모아 분류했고, 1단계 화면·동작에 없는 기능을 현재 기능처럼 안내하거나 숨긴 화면(단계 편집기·웹 기록 선택·작업 현황)을 가리키는 문구만 바꿨습니다. 검증 수치는 [MVP_STATUS.md](MVP_STATUS.md)의 ⑤에 있습니다.
+
+- **범위:** `web/package.mjs`의 `isStageOnePackage`(모든 작업 방식의 자동 인계가 꺼지고 웹 기록이 켜져 있지 않음)가 참인 ZIP만 바뀝니다. 1단계 화면은 항상 이 ZIP을 받습니다. 그 밖의 구성(2단계)은 문서·`workflow.mjs`·`doctor.mjs`까지 main과 바이트가 같고, `tests/mvp1-zip-text.test.mjs`가 대표 2단계 구성 6종의 생성 결과를 main 값으로 고정합니다.
+- **workflow.mjs:** 도움말은 `doctor`·`context`·`start`와 모델 옵션만 보이고, `run`·`resume`·`status`·`sync`·`connect`는 2단계 전용이라 이 ZIP에서 쓰지 않는다고 영어·한국어 한 줄씩 알립니다(`--detach`·`--request-file`·연결 옵션 안내 없음). 이 다섯 명령은 실행기·outbox·로그·연결 파일 없이 “이 ZIP은 1단계 구성이라 자동 인계·웹 기록을 쓰지 않으므로 … 할 일은 각 담당의 창에 직접 요청하세요.” 형태의 두 줄 안내만 냅니다. 종료 코드는 이전 의미를 지켰습니다. `status`·`sync`만 실행하면 보여 주거나 보낼 것이 없는 성공(0, 표준 출력)이고, 실행 ID나 옵션을 준 `status`·`sync`와 `run`·`resume`·`connect`는 요청한 일을 하지 않았으므로 실패(1, 표준 오류)입니다. 전에도 같은 종료 코드였지만 출력이 `[]`, 절대경로가 든 ENOENT 원문, “Automatic handoff is disabled for this workflow.”, “웹 기록을 선택한 ZIP을 받아 연결하라”는 sync 안내, “Enable web reporting before connecting.”이었고, `run --detach`·`resume --detach`는 분리 실행기를 띄워 `.workflow/runtime/detached/`에 로그 파일을 남겼습니다.
+- **doctor:** “explicit stage graph”, “for start and run”, “Automatic handoff is off for this workflow.”, “Web records are off.” 대신 단계 그래프를 빼고 `start`만 말하며, 자동 인계·웹 기록은 이 ZIP에서 쓰지 않는 2단계 기능이라고 표시합니다. 검사 ID·코드·상태는 그대로입니다.
+- **README-workflow.md:** “웹 작업 기록” 절(“웹 기록은 선택하지 않았습니다 …”)을 “2단계 예정 기능” 한 문단(자동 인계·작업 현황은 2단계 예정이라 쓰지 않음, 웹 로그인·기록 서버·연결 키 불필요, 2단계 명령은 안내만 출력)으로 바꾸고, 웹에서 불러오는 v1 구성의 변환 문장을 뺐습니다.
+- **WORKFLOW.md:** 쓰지 않는 단계 설정값(시작 단계·최대 단계 실행 횟수·단계 제한 시간)과 “실행 단계가 설정되지 않았습니다”, run 스냅샷·resume 설명 대신 “자동 인계는 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다”와 “각 담당은 새 작업을 받을 때 .workflow/PROJECT_CONTEXT.md를 다시 읽습니다”를 씁니다.
+- **START-A/B.md·A/B.md:** 준비 3번의 `.workflow/runs/`·“이 실행기의 기록”과 기본 담당 6번의 “새 run 전 문맥을 실행기가 모든 담당의 단계에 전달”을 1단계 흐름으로 바꿨습니다. A/B.md의 “자동 작업의 파일 수정 권한” 표시는 “파일 수정·명령 실행 권한: 각 CLI의 기존 설정과 승인 절차를 따릅니다.”로 바꿨습니다(`project.json`의 저장값은 그대로).
+- **해결로 옮긴 항목:** 아래 2단계 절에 있던 “기록 OFF ZIP의 `sync` 안내 — 검토”. 1단계 ZIP은 위 안내로 바뀌었고, 자동 인계나 웹 기록이 켜진 2단계 ZIP의 문구는 그대로입니다(2단계 화면에는 그 선택이 있음).
+- **그대로 둔 것(판단):** 에이전트에게 주는 금지 문구(“run/resume 호출은 하지 마세요”, “run 명령을 호출하지 마세요”)는 가드라서 유지했습니다. 영어로만 나오지만 1단계 동작에 맞는 안내(Linux에서 start 거부, CLI·Windows Terminal을 못 찾음, 창 도우미 오류, 모델 선택 취소, context 오류, doctor 개별 검사)는 바꾸지 않았습니다. 그중 `simple-start.mjs`의 문구는 2단계 ZIP과 같은 파일이라 바꾸면 2단계 ZIP도 달라집니다. 첫 프롬프트의 “Do not switch models during startup or workflow stages”, START 기본 담당 5번의 “구성 해시는 그대로 유지합니다”도 그대로입니다. 1단계 `workflow.mjs` 소스에는 실행되지 않는 2단계 분기(옛 sync 문구, native 경로의 “Configure its stages in the web builder”)가 남아 있습니다.
+- **2단계에서 함께 고칠 것:** 스위치를 켠 뒤에도 모든 방식이 꺼지고 웹 기록이 없는 구성은 `isStageOnePackage`에 따라 “2단계 예정 기능” 문구를 받습니다. `AUTO_HANDOFF_AVAILABLE`·`WEB_RECORDS_AVAILABLE`을 켤 때 이 판별과 문구, `tests/mvp1-zip-text.test.mjs`를 같이 고칩니다. 2단계 ZIP 고정값(같은 시험의 `STAGE_TWO_DIGESTS`)은 의도한 2단계 변경 때만 갱신합니다.
 
 ### (이력) `start`가 문서를 넣는 방식과 1단계 위험 — ③ 조사
 
@@ -77,9 +92,9 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
 
 결정 필요: 1단계 start를 “새 터미널에서 공식 CLI를 첫 프롬프트 인자로 실행”하는 단순 경로(버전 고정·hook·app-server·host 없음)로 바꿀지, 지금 경로를 유지하고 허용 버전만 갱신할지 정합니다. 2단계 자동 인계를 아래 “단계마다 새 프롬프트” 방식으로 가면 native 연결이 자동 인계에도 필요 없어지므로 함께 정하는 것이 자연스럽습니다. 실행기 재작성은 ③ 범위가 아니어서 바꾸지 않았습니다.
 
-### ZIP 안 자동 인계 안내 문구 — ④에서 정리
+### ZIP 안 자동 인계 안내 문구 — ④·⑤에서 정리
 
-④에서 아래 세 곳을 정리했습니다. 1단계 README-workflow.md는 단순 시작판으로 따로 만들어 “단계를 명시적으로 설정하세요” 문장과 “요청과 자동 인계”·자동 종료 설명이 빠졌습니다. START 문서의 마지막 문장은 위 “ZIP 문서” 항목의 문구로 바꿨습니다. start 마지막 출력은 자동 인계가 꺼진 방식이 이제 단순 경로를 타므로 1단계 안내 세 줄로 대체됐습니다(native 경로의 그 문자열은 코드를 바꾸지 않아 남아 있지만 자동 인계가 켜진 경우에만 실행되므로 출력되지 않습니다). 기록 OFF ZIP의 `sync` 안내는 2단계 항목 그대로입니다. 아래는 ③ 당시 기록입니다.
+남은 문구는 ⑤에서 전수 점검해 정리했습니다(위 절). 아래는 ④ 당시 기록입니다. ④에서 아래 세 곳을 정리했습니다. 1단계 README-workflow.md는 단순 시작판으로 따로 만들어 “단계를 명시적으로 설정하세요” 문장과 “요청과 자동 인계”·자동 종료 설명이 빠졌습니다. START 문서의 마지막 문장은 위 “ZIP 문서” 항목의 문구로 바꿨습니다. start 마지막 출력은 자동 인계가 꺼진 방식이 이제 단순 경로를 타므로 1단계 안내 세 줄로 대체됐습니다(native 경로의 그 문자열은 코드를 바꾸지 않아 남아 있지만 자동 인계가 켜진 경우에만 실행되므로 출력되지 않습니다). 기록 OFF ZIP의 `sync` 안내는 2단계 항목 그대로였습니다(⑤에서 정리). 아래는 ③ 당시 기록입니다.
 
 #### (이력) ③ 검토 — 바꾸지 않음
 
@@ -112,7 +127,7 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
 - **ZIP·미리보기:** 모든 작업 방식의 자동 인계를 기본 꺼짐 값(`createDisabledHandoff()`)으로 바꿔 만듭니다(`web/export-config.mjs`의 `configurationForDownload`). 브라우저 저장 구성이나 불러온 JSON에서 켜져 있어도 같고, 숨긴 단계 설정에 오류가 있어도 다운로드를 막지 않습니다. 1단계 화면에서 만드는 꺼짐 구성(단계 없음)의 ZIP은 그대로입니다. 예전에 단계를 만든 뒤 끈 구성은 숨은 단계 목록이 ZIP의 `project.json`·`WORKFLOW.md`에서 빠집니다.
 - **보존:** 브라우저 저장 구성은 다시 쓰지 않고, 구성 백업(`configurationForBackup`)에는 사용자의 원래 자동 인계 설정(단계 그래프 포함)을 그대로 남깁니다. 사용자가 작성한 작업 내용이며 민감 정보가 아니기 때문입니다. 웹 기록 설정(삭제하기로 한 예전 기록 서버를 가리키는 연결 정보)은 ②에서 구성 백업에도 넣지 않기로 했으므로 처리가 다릅니다. 이 화면에서 만든 백업을 다시 불러와도 단계 그래프는 남습니다(웹 기록 정보는 지워짐).
 - **코드 보관:** 단계 편집기(`web/app.mjs`의 `renderHandoff` 등), `web/handoff-model.mjs`, ZIP의 `run`/`resume` 실행기(`web/handoff-runtime.mjs`), native 연결·자동 종료 템플릿과 그 시험(`tests/handoff-*`, `provider-pairs`, `native-*`, `window-pairs`, `terminal-lifecycle` 등)은 그대로입니다.
-- **되살리는 방법:** `AUTO_HANDOFF_AVAILABLE`을 `true`로 바꾸면 편집기·요약·WORKFLOW.md 입력 안내·담당별 파일 수정 권한이 다시 보이고 ZIP에 저장된 자동 인계 설정이 그대로 들어갑니다. 사용법 대화상자의 “자동 인계가 필요하면 세부 실행 설정에서 단계를 추가하세요” 문장과 1단계 동작을 고정하는 `tests/mvp1-scope.test.mjs`도 같이 고칩니다. 단, 아래 방식 결정에 따라 실행기 자체가 바뀔 수 있습니다.
+- **되살리는 방법:** `AUTO_HANDOFF_AVAILABLE`을 `true`로 바꾸면 편집기·요약·WORKFLOW.md 입력 안내·담당별 파일 수정 권한이 다시 보이고 ZIP에 저장된 자동 인계 설정이 그대로 들어갑니다. 사용법 대화상자의 “자동 인계가 필요하면 세부 실행 설정에서 단계를 추가하세요” 문장과 1단계 동작을 고정하는 `tests/mvp1-scope.test.mjs`도 같이 고칩니다. 모든 방식이 꺼진 ZIP의 “2단계 예정 기능” 문구(`isStageOnePackage`, ⑤)와 `tests/mvp1-zip-text.test.mjs`도 함께 봅니다. 단, 아래 방식 결정에 따라 실행기 자체가 바뀔 수 있습니다.
 - **start 경로(④):** native 시작(Claude 버전 확인·hook·세션 inbox, Codex app-server·원격 resume, 자동 종료용 터미널 host, 시작 잠금·세션 기록)은 이제 자동 인계가 켜진 작업 방식에서만 씁니다. 자동 인계가 꺼진 방식은 2단계에서도 단순 시작을 씁니다. 2단계에서 정할 것: 켠 방식과 끈 방식을 한 ZIP에서 섞어 쓸 때 단순 시작이 열린 native 창을 검사하지 않는 문제, 1단계 ZIP에서 2단계 모듈(`native-*`·`handoff`·`terminal-lifecycle`·`reporter` 등)을 뺄지(지금은 포함). 아래 “단계마다 새 프롬프트” 방식으로 가면 native 시작 분기 자체를 삭제할 수 있습니다.
 - 2026-10-14 Windows 네 조합 실기의 인계·질문·재개·완료 근거는 지금 경로(native 연결)의 이력으로 남깁니다. macOS 실기와 단계 중 창 소실 감시는 남아 있습니다.
 
@@ -135,7 +150,7 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
 
 ### 작업 현황·웹 기록 — 코드 보관, 화면 숨김
 
-되살리는 방법: `web/features.mjs`의 `WEB_RECORDS_AVAILABLE`을 `true`로 바꾸면 상단 작업 현황 메뉴·웹 기록 옵션·`#records` 진입과 ZIP의 기록 설정 포함(사용자가 고른 경우)이 함께 돌아온다. 1단계 동작을 고정하는 `tests/mvp1-scope.test.mjs`도 같이 고친다. 기록 서버 배포 절차는 [배포 가이드](DEPLOYMENT.md)의 “2단계 예정” 절에 있다. 예전 개인 배포(Pages·Worker·D1)는 삭제하기로 했으므로 새로 배포해야 한다.
+되살리는 방법: `web/features.mjs`의 `WEB_RECORDS_AVAILABLE`을 `true`로 바꾸면 상단 작업 현황 메뉴·웹 기록 옵션·`#records` 진입과 ZIP의 기록 설정 포함(사용자가 고른 경우)이 함께 돌아온다. 1단계 동작을 고정하는 `tests/mvp1-scope.test.mjs`와, 웹 기록이 없는 ZIP을 1단계 문구로 만드는 `isStageOnePackage`(⑤)·`tests/mvp1-zip-text.test.mjs`도 같이 고친다. 기록 서버 배포 절차는 [배포 가이드](DEPLOYMENT.md)의 “2단계 예정” 절에 있다. 예전 개인 배포(Pages·Worker·D1)는 삭제하기로 했으므로 새로 배포해야 한다.
 
 2단계로 옮긴 일:
 
@@ -143,7 +158,6 @@ macOS는 나중에 같은 절차로 확인하고, 첫 실행 때 Terminal 자동
 - **`run_failed` 원문의 경로·민감 출력 가리기 — 미수정.** 단계 CLI가 실패하면 stderr 끝부분(최대 1,500자)이 `run_failed` 메시지로 웹에 전송된다(`web/handoff-runtime.mjs`의 `CLI failed with exit code` 처리).
 - **`stage_started` 표시 — 미수정.** 단계 사이에서 전송이 끊긴 뒤 `sync`하면 실제로 실행되지 않은 단계가 웹에 시작·실패로 보인다. 실행기 이벤트 의미를 바꿔야 하므로 실제 CLI 검증과 함께 정한다.
 - **예전 Sites 연결 코드 정리 — 미착수.** `web/records.mjs`의 managed Site 앱 ID와 `web/web-connection.mjs`의 Sites 판별, ZIP 템플릿 `web/mcp-oauth-template.mjs`와 reporter의 `managed-mcp`·`oauth-mcp` 경로, 생성 README의 MCP·테스트용 Sites 안내, `server/drizzle/`(예전 Sites D1 마이그레이션. `tests/dashboard-store.test.mjs`가 `server/portable-migrations/0002_dashboard.sql`과 내용이 같은지 확인함). 기록 OFF ZIP에도 `.workflow/lib/mcp-oauth.mjs`·`https-reporter.mjs`·`reporter.mjs`가 들어 있으므로, 지우거나 줄이면 1단계 ZIP 내용도 바뀐다. 정리 범위는 2단계에서 정한다.
-- **기록 OFF ZIP의 `sync` 안내 — 검토.** 기록 OFF ZIP에서 `node workflow.mjs sync`는 “웹 기록이 선택된 ZIP을 받아 연결하라”고 영문으로 안내하는데, 1단계 화면에는 그 선택이 없다. ZIP 실행기 문구라 1단계 정리에서는 바꾸지 않았다.
 
 ### 작업 현황 동작 점검 — 사용자 보고, 미해결
 
