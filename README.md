@@ -34,6 +34,14 @@ npm run build    # web/ → dist/ 정적 export
 WORKFLOW_ADMIN_SECRET='<32자 이상 임의 값>' npm run serve:records
 ```
 
+```powershell
+$env:WORKFLOW_ADMIN_SECRET = '<32자 이상 임의 값>'; npm run serve:records
+```
+
+### 기존 클론 이전
+
+정리 전(`mvp/` 아래) 구조로 쓰던 클론은 `mvp/.portable` → `.portable`, `mvp/artifacts` → `artifacts`로 옮긴 뒤 `mvp/`를 삭제하세요. `mvp/`는 `.gitignore`로 제외되어 남아 있어도 커밋되지 않습니다.
+
 ## 배포
 
 Cloudflare Workers Builds(GitHub 연동)가 main push 시 `dist/`를 Worker `ai-workflow-studio`의 정적 자산으로 배포합니다.
@@ -41,11 +49,12 @@ Cloudflare Workers Builds(GitHub 연동)가 main push 시 `dist/`를 Worker `ai-
 | 항목 | 값 |
 | --- | --- |
 | Build command | `npm test && npm run build` |
-| Deploy command | `npx wrangler deploy` |
-| Non-production branch deploy command | `npx wrangler versions upload` |
+| Deploy command | `npx wrangler@4 deploy` |
+| Non-production branch deploy command (화면에 따라 Preview command) | `npx wrangler@4 versions upload` |
 | Root directory | `/` (저장소 최상위) |
+| Node.js 버전 | 최상위 `.node-version`(`22`) |
 
-GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트와 빌드만 확인하며 배포하지 않습니다.
+Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트와 빌드만 확인하며 배포하지 않습니다.
 
 ## 문서
 

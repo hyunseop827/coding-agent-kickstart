@@ -1,6 +1,14 @@
 # 정적 생성기·개인 대시보드 배포
 
-## 현재 주소 — Cloudflare Pages
+## 현재 배포 — Cloudflare Workers Builds
+
+1차 MVP의 웹 생성기는 Cloudflare Workers Builds(GitHub 연동)가 main push 시 Worker `ai-workflow-studio`에 **정적 자산만** 배포합니다. 최상위 `wrangler.jsonc`가 `npm run build`의 결과인 `dist/`를 지정하며, 대시보드에 넣는 명령은 [README의 배포 절](../README.md#배포)을 따릅니다. 2단계 기록 서버(작업 현황)는 이 배포에 포함되지 않습니다.
+
+아래 **(이력)** 절의 개인 Pages·Worker·D1(`workflow-studio-personal`)과 테스트용 Sites는 2026-10-15 구조 정리 이전 방식입니다. 이 저장소에서 다시 배포할 수 없으며 사용자가 삭제합니다.
+
+## (이력) 이전 개인 주소 — Cloudflare Pages
+
+> 2026-10-15 구조 정리 이후 사용하지 않는 이전 방식의 기록입니다. 현재 배포는 위 "현재 배포" 절을 따릅니다.
 
 **[workflow-studio-personal.pages.dev](https://workflow-studio-personal.pages.dev/)**를 기본 사용 주소로 제공합니다. 2026-10-14에 최신 UI를 게시한 production 배포 ID는 `4bb07763-56fd-4581-8032-6edcfc2230b8`입니다. 앞에 해시가 붙는 URL은 개별 배포용이며 사용자에게는 위 고정 주소를 안내합니다.
 
@@ -10,21 +18,17 @@ Pages의 `_worker.js`는 기존 `portable-worker.mjs`를 묶은 동일한 서버
 
 새 주소에서도 기존 관리자 암호로 로그인합니다. 브라우저의 편집 구성·로그인 쿠키는 주소별로 저장되므로 구성은 이전 주소에서 JSON으로 백업하고 새 주소에서 불러오며, 로그인은 새 주소에서 다시 합니다. 작업 현황의 사용자 보고 문제는 이번 주소 변경으로 해결 처리하지 않습니다.
 
-### 다시 배포하기
+### (이력) 당시 재배포 방법 — 지금은 동작하지 않음
 
-Pages 권한을 포함한 Cloudflare 인증이 필요합니다. 이 PC의 기존 `.portable/wrangler.personal.jsonc`를 읽어 같은 계정·DB를 대상으로 준비합니다. 공개 자산과 서버 번들만 새로운 ignored 폴더에 만들며 비밀 파일은 복사하지 않습니다. 저장된 Pages production 비밀은 기존 값을 유지합니다.
+당시에는 이 PC의 Git 제외 파일 `.portable/wrangler.personal.jsonc`를 읽는 `scripts/prepare-pages.mjs`로 공개 자산과 서버 번들을 준비한 뒤, 설치된 wrangler의 `pages deploy`로 Pages 프로젝트 `workflow-studio-personal`에 올렸습니다. 이 스크립트와 wrangler 의존성은 2026-10-15 구조 정리에서 삭제했으므로 이 방식으로 다시 배포할 수 없습니다.
 
-```powershell
-$pagesBuild = node scripts/prepare-pages.mjs | ConvertFrom-Json
-$env:CLOUDFLARE_ACCOUNT_ID = $pagesBuild.accountId
-node node_modules/wrangler/bin/wrangler.js pages deploy --cwd $pagesBuild.staging --project-name workflow-studio-personal --branch main --commit-dirty=true
-```
+당시 배포 확인: 공개 자산 25개 전체 바이트 일치, 기존 암호 로그인, 두 주소의 동일 기록 조회, 비로그인 프로젝트 조회 401, 실제 브라우저 ZIP 21개 파일 전체 내용 일치. [검증 근거](../artifacts/ui-deployment-20261014/pages-proof.json).
 
-실제 배포 확인: 공개 자산 25개 전체 바이트 일치, 기존 암호 로그인, 두 주소의 동일 기록 조회, 비로그인 프로젝트 조회 401, 실제 브라우저 ZIP 21개 파일 전체 내용 일치. [검증 근거](../artifacts/ui-deployment-20261014/pages-proof.json).
+## (이력) 기존 개인 Worker 배포
 
-## 기존 Worker 배포 이력
+> 이 Worker·D1(`workflow-studio-personal`)도 이 저장소에서 다시 배포하지 않으며 사용자가 삭제합니다. 2단계 기록 서버를 새로 배포할 때는 아래 "Cloudflare Workers + D1" 절의 `server/wrangler.portable.jsonc`를 사용합니다.
 
-2026-10-14 개인용 Cloudflare 배포 주소는 [Workflow Studio](https://workflow-studio-personal.hansung-ersync.workers.dev/)이며, [작업현황 바로가기](https://workflow-studio-personal.hansung-ersync.workers.dev/#records)를 새 기기에서 사용할 수 있습니다. Worker `workflow-studio-personal`과 같은 이름의 D1를 새로 만들었으며 기존 리소스·테스트 Sites는 변경하지 않았습니다. 배포 버전은 `a0ad8cbf-f5f9-477d-89f0-5a13297fd05b`입니다. 아래 기본 `wrangler.portable.jsonc`는 새 환경용 템플릿으로 유지합니다.
+2026-10-14 개인용 Cloudflare 배포 주소는 [Workflow Studio](https://workflow-studio-personal.hansung-ersync.workers.dev/)이며, [작업현황 바로가기](https://workflow-studio-personal.hansung-ersync.workers.dev/#records)를 새 기기에서 사용할 수 있습니다. Worker `workflow-studio-personal`과 같은 이름의 D1를 새로 만들었으며 기존 리소스·테스트 Sites는 변경하지 않았습니다. 배포 버전은 `a0ad8cbf-f5f9-477d-89f0-5a13297fd05b`입니다. 아래 기본 `server/wrangler.portable.jsonc`는 새 환경용 템플릿으로 유지합니다.
 
 이 PC의 실제 배포 구성은 Git에서 제외된 `.portable/wrangler.personal.jsonc`에 있습니다. 소유자 접속 암호는 `.portable/personal-admin-access.json`의 `password` 값이며 현재 Windows 사용자만 읽도록 ACL을 설정한 뒤 저장했습니다. 비밀 값은 Git·공개 정적 파일·다운로드 ZIP에 포함하지 않고 Cloudflare의 `WORKFLOW_ADMIN_SECRET`로 등록했습니다. 이 파일을 잃으면 Cloudflare에서 암호를 새로 설정해야 하며, 암호 변경은 기존 웹 세션을 무효화합니다. 구체적인 수용 결과는 [MVP_STATUS.md](MVP_STATUS.md)를 따릅니다.
 
@@ -91,25 +95,27 @@ node server/serve-portable.mjs
 
 공식 [Static Assets](https://developers.cloudflare.com/workers/static-assets/)와 [D1 binding](https://developers.cloudflare.com/workers/wrangler/configuration/#d1-databases)을 사용합니다. `.openai/` 설정이나 Sites connector가 없어도 동작합니다.
 
+2단계 서버 명령에는 항상 `--config server/wrangler.portable.jsonc`를 붙입니다. 붙이지 않으면 최상위의 정적 자산 전용 `wrangler.jsonc`가 사용되어 D1 바인딩이 그쪽에 섞일 수 있습니다.
+
 ```sh
-npx wrangler d1 create workflow-studio-portable
+npx wrangler@4 d1 create workflow-studio-portable --config server/wrangler.portable.jsonc
 ```
 
 반환된 실제 DB ID를 `server/wrangler.portable.jsonc`의 `REPLACE_WITH_YOUR_D1_DATABASE_ID`에 넣습니다. 원하는 Worker 이름도 이 파일에서 설정합니다. 이후:
 
 ```sh
-npx wrangler d1 migrations apply DB --remote --config server/wrangler.portable.jsonc
-npx wrangler secret put WORKFLOW_ADMIN_SECRET --config server/wrangler.portable.jsonc
-npx wrangler deploy --config server/wrangler.portable.jsonc
+npx wrangler@4 d1 migrations apply DB --remote --config server/wrangler.portable.jsonc
+npx wrangler@4 secret put WORKFLOW_ADMIN_SECRET --config server/wrangler.portable.jsonc
+npx wrangler@4 deploy --config server/wrangler.portable.jsonc
 ```
 
 `web/`의 화면과 Worker API를 함께 배포합니다. 상단의 개인 배포에서는 사용자가 Cloudflare 인증을 마친 뒤 실제 원격 D1에 두 마이그레이션을 적용하고 서버 암호·Worker 배포를 완료했습니다. 새로운 환경의 패키지 검증은 다음 명령으로 가능하며 이 명령 자체는 업로드하지 않습니다.
 
 ```sh
-npx wrangler deploy --dry-run --config server/wrangler.portable.jsonc --outdir artifacts/portable-worker-dryrun
+npx wrangler@4 deploy --dry-run --config server/wrangler.portable.jsonc --outdir artifacts/portable-worker-dryrun
 ```
 
-로컬 Worker 시험은 `server/.dev.vars`에 개발 전용 `WORKFLOW_ADMIN_SECRET`을 설정한 뒤 local D1 migration과 `wrangler dev --local --config server/wrangler.portable.jsonc`를 사용합니다. `.dev.vars*`는 Git에서 제외합니다. 로컬 fixture로 로그인→키 발급→생성 CLI HTTPS 전송→D1 저장/조회→키 폐기를 검증했습니다.
+로컬 Worker 시험은 `server/.dev.vars`에 개발 전용 `WORKFLOW_ADMIN_SECRET`을 설정한 뒤 local D1 migration과 `npx wrangler@4 dev --local --config server/wrangler.portable.jsonc`를 사용합니다. `.dev.vars*`는 Git에서 제외합니다. 로컬 fixture로 로그인→키 발급→생성 CLI HTTPS 전송→D1 저장/조회→키 폐기를 검증했습니다.
 
 ## 개인용 웹 대시보드: 구현과 배포 경계
 
@@ -149,9 +155,9 @@ HTTPS 전송기는 미전송 기록을 최대 40개씩 보냅니다. 무료 서�
 
 `reporting.transport`는 `https`, `oauth-mcp`, `managed-mcp`입니다. 생략한 이전 구성은 Codex가 있으면 관리형 MCP를, Claude만 있으면 OAuth MCP를 선택합니다. `apiUrl`/`mcpUrl`은 설정한 `siteUrl`과 같은 origin의 경로만 허용합니다. 실행 시작 시 설정·문서 스냅샷을 저장하고 재개·동기화도 그 목적지를 사용합니다. 기존 outbox의 목적지가 달라지면 자동으로 다른 웹에 보내지 않습니다.
 
-## 테스트용 Sites
+## (이력) 테스트용 Sites
 
-기존 private Sites와 `.openai/hosting.json`, Sites 빌드·MCP 경로를 유지합니다. 소유자 전용 접근을 변경하지 않습니다. 최신 테스트 웹의 배포 여부는 `MVP_STATUS.md`를 확인하세요.
+2026-10-15 구조 정리에서 Sites 빌드·배포 경로(`.openai/hosting.json`, Next·vinext 앱, connector 코드)를 삭제했으므로 이 저장소에서 private Sites를 다시 빌드·배포할 수 없습니다. 기존 테스트 배포는 사용자가 삭제합니다. 생성 ZIP의 managed MCP·OAuth MCP 기록 연결 코드(`web/`)는 기능 변경 없이 남아 있으며 정리 여부는 다음 단계에서 정합니다.
 
 Claude만 있는 구성의 독립 OAuth 코드는 등록된 공개 native client ID와 허용된 loopback redirect URI가 필요합니다. 현재 테스트 Sites용 외부 OAuth 앱은 등록되어 있지 않고 자동 등록 endpoint도 확인되지 않았습니다. 따라서 이 조합의 private Sites 실제 인증은 미완료입니다. 일반 HTTPS 배포는 자체 프로젝트 키를 사용하므로 OpenAI OAuth 앱 등록이나 Codex 설치에 의존하지 않습니다.
 
