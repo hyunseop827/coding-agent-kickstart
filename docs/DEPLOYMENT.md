@@ -83,12 +83,20 @@ npx wrangler@4 deploy --dry-run
 | `/index.html` | 307 | `location: /` |
 | `/favicon.ico`·`/_headers`·없는 경로 | 404 | `content-length: 0`, `server: cloudflare` |
 
-**배포 뒤 확인.** main에 병합·배포된 뒤 다음을 실행합니다(Windows PowerShell 5.1에서는 `curl` 대신 `curl.exe`).
+**배포 뒤 확인.** main에 병합·배포된 뒤 다음을 실행합니다.
 
 ```sh
 curl -sI https://ai-workflow-studio.hs827.workers.dev/
 curl -sI https://ai-workflow-studio.hs827.workers.dev/app.mjs
 curl -s -o /dev/null -w '%{http_code}\n' https://ai-workflow-studio.hs827.workers.dev/_headers
+```
+
+Windows PowerShell에서는 `curl`이 다른 명령의 별칭일 수 있으므로 `curl.exe`를 쓰고, 버릴 출력은 `/dev/null` 대신 `NUL`로 보냅니다.
+
+```powershell
+curl.exe -sI https://ai-workflow-studio.hs827.workers.dev/
+curl.exe -sI https://ai-workflow-studio.hs827.workers.dev/app.mjs
+curl.exe -s -o NUL -w "%{http_code}\n" https://ai-workflow-studio.hs827.workers.dev/_headers
 ```
 
 기대값: 앞의 두 응답에 위 표의 7개 헤더가 값까지 그대로 있고(HTTP/2에서는 이름이 소문자로 보임) `strict-transport-security`는 없습니다. 기존 `content-type`·`cache-control`·`etag`는 그대로입니다. 세 번째 명령은 `404`입니다(`_headers`가 파일로 제공되지 않음). 브라우저로 열었을 때 개발자 도구 콘솔에 CSP 오류가 없고 `/favicon.ico` 요청이 없어야 합니다. 헤더가 없으면 빌드 로그에서 `npm run build`가 `29 public files`를 출력했는지와 Deploy command가 최상위 `wrangler.jsonc`(자산 `./dist`)를 쓰는지 확인합니다.
