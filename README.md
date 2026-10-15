@@ -22,11 +22,11 @@
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
-| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start` | 현재 배포 범위 |
-| 2단계 | 작업 현황(대시보드)·웹 기록 | 코드 보관, 1차 화면에서는 숨김 |
+| 1단계 (1차 MVP) | 웹 생성기 → ZIP 다운로드 → `node workflow.mjs start`로 각 CLI에 프로젝트 문서 전달 | 현재 배포 범위 |
+| 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 프리셋 보류. 자동 인계·작업 현황·웹 기록은 코드 보관, 1차 화면에서는 숨김 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
-2단계 코드(`web/records.mjs`·`dashboard-state.mjs`·`web-connection.mjs`, ZIP의 기록 전송 템플릿, `server/`)는 지우지 않고 보관합니다. 화면의 작업 현황 메뉴·웹 기록 옵션과 ZIP의 기록 설정은 `web/features.mjs`의 `WEB_RECORDS_AVAILABLE` 한 곳에서 꺼져 있으며, 2단계에서 `true`로 바꾸면 돌아옵니다. 남은 일은 [후행 작업](docs/FOLLOW_UP.md)에 단계별로 정리했습니다.
+2단계 코드(`web/records.mjs`·`dashboard-state.mjs`·`web-connection.mjs`, ZIP의 기록 전송 템플릿, `server/`)는 지우지 않고 보관합니다. 화면의 작업 현황 메뉴·웹 기록 옵션과 ZIP의 기록 설정은 `web/features.mjs`의 `WEB_RECORDS_AVAILABLE` 한 곳에서 꺼져 있으며, 2단계에서 `true`로 바꾸면 돌아옵니다. 자동 인계(단계 편집기와 ZIP의 `run`/`resume` 실행기)도 같은 파일의 `AUTO_HANDOFF_AVAILABLE`로 꺼져 있습니다. 화면에서 숨기고 ZIP에서는 꺼진 상태로 만들되, 브라우저 저장 구성과 구성 백업에는 사용자의 단계 설정이 남습니다. 남은 일은 [후행 작업](docs/FOLLOW_UP.md)에 단계별로 정리했습니다.
 
 ## 구조
 

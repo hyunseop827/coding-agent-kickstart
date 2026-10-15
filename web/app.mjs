@@ -1,8 +1,8 @@
 import {validateConfig, buildPackageFiles, listPackagePaths, createZip} from './package.mjs';
 import {createBuilderDefaults, createBlankWorkflow, restoreBuilderConfig} from './builder-state.mjs';
 import {initializeRecords, ensureReportingProject} from './records.mjs';
-import {configurationForDownload} from './export-config.mjs';
-import {WEB_RECORDS_AVAILABLE} from './features.mjs';
+import {configurationForDownload, configurationForBackup} from './export-config.mjs';
+import {WEB_RECORDS_AVAILABLE, AUTO_HANDOFF_AVAILABLE} from './features.mjs';
 
 const KEY = 'workflow-studio.config.v2';
 const LEGACY_KEY = 'workflow-studio.config.v1';
@@ -33,7 +33,10 @@ let packageFiles = [];
 let webRecordsSelected=false,records;
 // Stage 1 ignores an opt-in stored by an earlier version of this page (features.mjs).
 if(WEB_RECORDS_AVAILABLE)try{webRecordsSelected=localStorage.getItem('workflow-studio.web-records-optin')==='true';}catch{}
+// The ZIP and preview follow the stage switches; the backup keeps the user's own
+// automatic handoff settings even while that editor is hidden (features.mjs).
 const downloadConfig=()=>configurationForDownload(config,{includeWebRecords:webRecordsSelected});
+const backupConfig=()=>configurationForBackup(config,{includeWebRecords:webRecordsSelected});
 
 function active() { return config.workflows.find(item => item.id === activeId) || config.workflows[0]; }
 function toast(message) {
@@ -302,7 +305,7 @@ $('#download-zip').addEventListener('click', async () => {
 });
 const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 $('#export-config').addEventListener('click', () => {
-  const backup = JSON.stringify(downloadConfig(), null, 2);
+  const backup = JSON.stringify(backupConfig(), null, 2);
   if (new Blob([backup]).size > MAX_CONFIG_BYTES) { toast('구성 백업은 16MB까지 지원해요. 지침이나 작업 방식 수를 줄여주세요.'); return; }
   download(backup, `${safeFilename(config.project.name)}-config.json`, 'application/json');
 });
@@ -346,6 +349,8 @@ $('#preview-package').addEventListener('click', () => {
   show(0); $('#preview-dialog').showModal();
 });
 render();
+// Stage 1 keeps the automatic handoff area and its field help hidden (features.mjs).
+if(AUTO_HANDOFF_AVAILABLE){$('#handoff-pane').hidden=false;$('#handoff-summary').hidden=false;$('#workflow-steps-handoff-help').hidden=false;}
 if(WEB_RECORDS_AVAILABLE){
   $('#view-tabs').hidden=false;$('#records-option').hidden=false;
   records=initializeRecords({getConfig:()=>config});
@@ -360,6 +365,6 @@ if(WEB_RECORDS_AVAILABLE){
   // An old dashboard link opens the generator; drop the hash so reloads stay here too.
   history.replaceState(null,'',location.pathname+location.search);
 }
-if (migrated) { save(); toast('기존 지침을 보존했어요. 세부 실행 설정에서 단계를 지정하세요.'); }
+if (migrated) { save(); toast(AUTO_HANDOFF_AVAILABLE ? '기존 지침을 보존했어요. 세부 실행 설정에서 단계를 지정하세요.' : '기존 지침을 보존했어요.'); }
 if (loadError) toast('저장된 구성을 읽지 못했어요. 빈 작성 화면으로 열었어요.');
 if (storageError) toast('브라우저 저장이 불가능해요. 구성 백업을 사용하세요.');

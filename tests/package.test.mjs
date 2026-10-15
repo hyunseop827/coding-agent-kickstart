@@ -13,7 +13,8 @@ test('default static download strips an old reporting connection without changin
   config.reporting={enabled:true,projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d',siteUrl:'https://records.example',transport:'https',apiUrl:'https://records.example/api'};
   const original=structuredClone(config),local=configurationForDownload(config);
   assert.equal(local.reporting,undefined);assert.equal(local.project.context,config.project.context);
-  assert.deepEqual(local.workflows,config.workflows);assert.deepEqual(config,original);
+  // Stage 1 also exports automatic handoff off (tests/mvp1-scope.test.mjs); the rest is unchanged.
+  assert.deepEqual(local.workflows,config.workflows.map(workflow=>({...workflow,handoff:createDisabledHandoff()})));assert.deepEqual(config,original);
   const files=buildPackageFiles(local);assert.equal(JSON.parse(files.find(f=>f.path==='.workflow/project.json').content).reporting,undefined);
   assert.match(files.find(f=>f.path==='README-workflow.md').content,/웹 로그인·기록 서버·연결 키 없이/);
   // Stage 1 (web/features.mjs) never exports reporting, even when it is requested.

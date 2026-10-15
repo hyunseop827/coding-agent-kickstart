@@ -4,7 +4,7 @@
 
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
-1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
+1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
 
 **① 구조 정리** (main `e4bd504`): 예전 Sites·Next 테스트 배포 경로와 미사용 의존성을 삭제하고, `mvp/` 아래 코드를 저장소 최상위 `web/`·`server/`·`scripts/`·`tests/`·`docs/`로 옮겼습니다. Workers 정적 자산 배포 설정 `wrangler.jsonc`, 의존성 0의 `package-lock.json`, `.node-version`(`22`)을 추가하고 Wrangler는 `npx wrangler@4`로 고정했습니다.
 
@@ -19,13 +19,29 @@
 
 **새 배포 첫 성공:** Cloudflare Workers Builds(GitHub 연동)가 main push 시 `npm test && npm run build` → `npx wrangler@4 deploy`로 Worker `ai-workflow-studio`에 정적 자산만 배포합니다. 주소는 <https://ai-workflow-studio.hs827.workers.dev/>입니다. 첫 배포 성공과 주소는 **사용자가 브라우저로 확인**했습니다. 이 작업 환경은 프록시 때문에 배포 주소에 접속할 수 없어 직접 확인하지 않았습니다. 첫 배포는 ② 이전의 main이므로 ②의 화면 정리는 main에 병합·push된 뒤에 반영됩니다.
 
-**최신 시험 수치** (② 브랜치, Linux 컨테이너, Node 22.22.0). 근거 구분: 자동 시험과 로컬 브라우저 확인이며, **실제 모델 실행과 배포 주소 접속은 하지 않았습니다.**
+**② 시험 수치** (② 브랜치, Linux 컨테이너, Node 22.22.0). 근거 구분: 자동 시험과 로컬 브라우저 확인이며, **실제 모델 실행과 배포 주소 접속은 하지 않았습니다.**
 
 - 자동 시험: `npm test` **379개 중 376 통과·3 skip(Windows 전용)·실패 0**. 새 시험 `tests/mvp1-scope.test.mjs` 5개 중 4개가 수정 전 코드에서 실패함을 확인했습니다(나머지 1개는 일반 구성의 회귀 확인용).
 - `npm ci` 종료 코드 0, `npm run build` 공개 자산 27개(`web/features.mjs` 추가로 26 → 27), `npx wrangler@4 deploy --dry-run` 종료 코드 0. 깨끗한 복제본을 임시 일반 사용자와 최소 환경변수로 실행해도 같은 시험 수치와 빌드 결과였습니다.
 - 로컬 브라우저(Chromium headless, `dist/`를 로컬 정적 서버로 제공): 데스크톱 1440px·모바일 390px에서 메뉴·옵션·로그인 숨김, `#records` 직접 진입 시 생성기 유지와 주소 정리, 기록 ON 구성과 선택을 `localStorage`에 넣은 뒤 받은 ZIP에 기록 설정 없음, 화면에서 입력한 일반 구성 ZIP 다운로드, 가로 넘침 없음, 콘솔 오류 0, `/api` 요청 0.
 - 기록 OFF ZIP 대조: 기본 구성·기록 ON 저장 구성·화면 입력 구성 2개에서 main(`e4bd504`)과 이 브랜치의 생성 결과가 파일별 SHA-256과 ZIP 전체 SHA-256까지 같고, 브라우저에서 받은 ZIP 3개도 main 생성 결과와 같습니다.
 - 2단계 서버: `npm run serve:records`(시험용 암호·임시 DB)로 `/` 200, 비로그인 `/api/projects` 401. 스위치가 꺼져 있어 이 서버의 화면에도 작업 현황 메뉴는 숨겨집니다.
+
+**③ 자동 인계를 2단계로 이동** (브랜치 `feature/mvp1-handoff-stage2`, main `b411759`에서 시작, 로컬 커밋까지): 사용자가 프리셋 내용은 일단 보류하고, 템플릿에 따라 흐름·반복·질문 지점·담당별 권한이 달라지는 자동 인계는 템플릿 확정 후 2단계에서 다루기로 했습니다.
+
+- `web/features.mjs`에 `AUTO_HANDOFF_AVAILABLE`(`false`)를 추가했습니다. 세부 실행 설정의 자동 인계 영역(체크박스·단계 편집기·요약)과 WORKFLOW.md 입력의 자동 인계 안내를 숨기고, 사용법 대화상자·v1 변환 안내 문구를 1단계 기준으로 고쳤습니다. 처음 대화할 담당과 담당별 모델·파일 수정 권한은 그대로 보입니다.
+- ZIP·미리보기는 모든 작업 방식의 자동 인계를 기본 꺼짐 값으로 만듭니다. 브라우저 저장 구성이나 불러온 JSON에서 켜져 있어도 같고, 숨긴 단계 설정의 오류가 다운로드를 막지 않습니다.
+- 브라우저 저장 구성은 다시 쓰지 않고, 구성 백업에는 원래 자동 인계 설정(단계 그래프 포함)을 남깁니다. 작성한 작업 내용이며 민감 정보가 아니기 때문이며, ②에서 구성 백업에도 넣지 않기로 한 웹 기록 설정(기록 서버 연결 정보)과 처리가 다릅니다.
+- 편집기 코드와 ZIP의 `run`/`resume` 실행기·native 연결·자동 종료 코드와 시험은 보관합니다. ZIP 실행기와 문서는 바꾸지 않았습니다.
+- `start` 조사(코드 변경 없음): 자동 인계 OFF에서도 start는 native 연결 경로(Claude 버전 고정·hook·세션 inbox, Codex app-server·원격 resume, 자동 종료용 터미널 host)를 그대로 씁니다. 특히 Claude가 포함된 구성은 Claude Code 2.1.296·2.1.299가 아니면 창을 열기 전에 거부됩니다(이 컨테이너의 2.1.300으로 생성 ZIP의 `prepareClaudeLaunch`가 `CLAUDE_VERSION_UNSUPPORTED`를 내는 것을 확인). 상세와 결정할 일은 [후행 작업](FOLLOW_UP.md)의 1단계 절에 있습니다.
+
+**③ 시험 수치** (Linux 컨테이너, Node 22.22.0). 근거 구분: 자동 시험, 로컬 브라우저 확인, 생성 ZIP의 dry-run이며 **실제 모델 실행·실제 CLI 창 열기·배포 주소 접속은 하지 않았습니다.**
+
+- 자동 시험: `npm ci` 종료 코드 0, `npm test` **384개 중 381 통과·3 skip(Windows 전용)·실패 0**(② 대비 시험 5개 추가). `tests/mvp1-scope.test.mjs`에 추가한 5개 중 4개가 수정 전 코드에서 실패함을 확인했습니다(나머지 1개는 모델·권한 설정 표시의 회귀 확인용). `tests/package.test.mjs`의 기존 시험 1개는 ZIP 기대값을 자동 인계 OFF로 바꿔 수정 전 코드에서 실패합니다. 기존 인계 런타임 시험(handoff-*, provider-pairs, native-*, window-pairs, terminal-lifecycle 등)은 그대로 통과합니다.
+- `npm run build` 공개 자산 27개(변화 없음), `npx wrangler@4 deploy --dry-run` 종료 코드 0. 깨끗한 복제본을 임시 일반 사용자와 최소 환경변수(`env -i`, PATH만)로 실행해도 같은 시험 수치와 빌드 결과였습니다.
+- 로컬 브라우저(Chromium headless, `dist/`를 로컬 정적 서버로 제공, 데스크톱 1440px·모바일 390px): 자동 인계 영역·요약 숨김, 처음 대화할 담당·CLI·모델·파일 수정 권한 표시, 사용법에 자동 인계 문구 없음. 자동 인계 ON(웹 기록 포함) 구성을 `localStorage`에 넣고 받은 ZIP은 모든 작업 방식이 자동 인계 OFF이고 생성 결과와 SHA-256이 같으며, 저장 구성은 그대로이고 구성 백업에는 원래 단계 그래프가 남고 웹 기록은 없었습니다. 자동 인계 ON JSON을 불러온 뒤의 미리보기·ZIP도 OFF, 백업은 원래 설정 유지. 가로 넘침 없음, 콘솔 오류 0, `/api` 요청 0(브라우저·서버 로그 모두).
+- ZIP 대조(main `b411759`과 이 브랜치의 생성 결과, 파일별 SHA-256): 자동 인계가 꺼진 구성 3종(빈 작성 화면 구성, 사용자 구성, 사용자 구성+예전 웹 기록)은 ZIP 전체까지 main과 같습니다. 자동 인계가 켜진 구성 2종(기본 예시 구성, 사용자 구성+웹 기록)은 main에서 같은 구성의 자동 인계를 기본 꺼짐으로 바꾼 생성 결과와 ZIP 전체가 같고, main 원래 결과와는 `project.json`과 작업 방식별 `WORKFLOW.md`·`START-A/B.md` 7개 파일만 다릅니다(`enabled`만 끈 결과와 비교하면 `project.json`·`WORKFLOW.md` 3개). 예전에 단계를 만든 뒤 끈 구성은 숨은 단계 목록이 빠져 `project.json`·`WORKFLOW.md` 3개가 main과 다릅니다.
+- 생성 ZIP(자동 인계 OFF 구성과 ON이던 구성)을 풀어 `node workflow.mjs start --dry-run` 종료 코드 0, A/B 각각 첫 프롬프트 1개(`context` 명령 안내)의 계획을 확인했고 `context --agent A|B`도 종료 코드 0입니다. START-A/B.md·README-workflow.md에 `run --request-file`·`--detach` 지시는 없습니다. `doctor`는 이 Linux 컨테이너에서 종료 코드 1(OS·터미널 미지원, Codex 없음, Claude Code 2.1.300 버전 FAIL)이며 설정·문서는 PASS, 자동 인계는 `HANDOFF_DISABLED` 안내였습니다.
 
 ## 2026-10-15 — (이력) 작업 현황 시험용 기록 점검·테스트 전용 CI — 구조 정리 전
 

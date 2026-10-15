@@ -25,7 +25,7 @@ npm run build
 npx wrangler@4 deploy --dry-run
 ```
 
-1단계 화면에는 작업 현황 메뉴와 웹 기록 옵션이 없고(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE = false`), 생성기는 API를 호출하지 않으며 ZIP에 기록 설정을 넣지 않습니다.
+1단계 화면에는 작업 현황 메뉴와 웹 기록 옵션이 없고(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE = false`), 생성기는 API를 호출하지 않으며 ZIP에 기록 설정을 넣지 않습니다. 자동 인계 편집기도 숨겨져 있고 ZIP은 자동 인계가 꺼진 상태로 만들어집니다(`AUTO_HANDOFF_AVAILABLE = false`).
 
 ### 다른 정적 호스팅
 

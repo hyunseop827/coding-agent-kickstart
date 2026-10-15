@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createDefaults, normalizeConfig, buildPackageFiles} from '../web/package.mjs';
-import {WEB_RECORDS_AVAILABLE} from '../web/features.mjs';
+import {createDefaults, normalizeConfig, validateConfig, buildPackageFiles} from '../web/package.mjs';
+import {createDisabledHandoff} from '../web/handoff-model.mjs';
+// Namespace imports: a missing stage switch or export fails its own assertions only.
+import * as features from '../web/features.mjs';
+import * as exportConfig from '../web/export-config.mjs';
+
+const {WEB_RECORDS_AVAILABLE} = features;
 
 // Stage 1 (MVP) scope of the generator page: the stage-2 "작업 현황" dashboard and
 // the "웹 기록" option stay in the code but are not offered, and a ZIP never carries
 // reporting settings even when an older saved configuration or backup selected them.
+// Automatic handoff is stage 2 as well: its editor is hidden and the ZIP turns it off,
+// while the browser copy and the JSON backup keep the user's stage graph.
 // The page script runs against a minimal in-memory DOM; no server or browser is used.
 
 const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
@@ -112,7 +119,9 @@ function expectLocalPackage(files, config) {
   assert.match(files.get('README-workflow.md'), /웹 기록은 선택하지 않았습니다/);
   return saved;
 }
-function customised() {
+// createDefaults() turns automatic handoff on; the web-records cases use it switched off
+// so that they compare only reporting. The handoff cases below keep the stage graph.
+function customised({handoff = false} = {}) {
   const config = createDefaults();
   config.project = {name:'stage-one', context:'사용자가 작성한 배경'};
   config.workflows[0].agents[0].model = 'fixture-model-a';
@@ -120,7 +129,32 @@ function customised() {
   config.workflows[0].agents[1].instructions = 'B가 직접 작성한 지침';
   config.workflows[0].commonInstructions = '사용자가 작성한 공통 지침';
   config.defaultWorkflowId = 'design-build';
+  if (handoff) {
+    config.workflows[0].handoff.maxTransitions = 7;
+    config.workflows[0].handoff.stages[1].instructions = '사용자가 작성한 리뷰 단계 지침';
+  } else for (const workflow of config.workflows) workflow.handoff = createDisabledHandoff();
   return config;
+}
+function withoutHandoff(config) {
+  const copy = structuredClone(config);
+  for (const workflow of copy.workflows) workflow.handoff = createDisabledHandoff();
+  return copy;
+}
+// A stage-1 ZIP is byte for byte the package of the same settings with automatic handoff off,
+// and its documents do not ask an agent to start the handoff runner.
+function expectHandoffOffPackage(files, config) {
+  const saved = expectLocalPackage(files, withoutHandoff(config));
+  for (const workflow of saved.workflows) assert.deepEqual(workflow.handoff, createDisabledHandoff());
+  for (const [path, content] of files) {
+    if (/\/START-[AB]\.md$/.test(path)) { assert.match(content, /자동 인계가 꺼져 있습니다/, path); assert.doesNotMatch(content, /run --request-file|--detach/, path); }
+    if (path.endsWith('/WORKFLOW.md')) { assert.match(content, /사용: 아니오/, path); assert.match(content, /실행 단계가 설정되지 않았습니다/, path); }
+  }
+  return saved;
+}
+function elementsWithin(root) {
+  const found = [];
+  for (const child of root.children ?? []) if (child instanceof FakeElement) found.push(child, ...elementsWithin(child));
+  return found;
 }
 
 test('opening #records directly stays on the generator, removes the hash and makes no record-server request', async t => {
@@ -173,4 +207,105 @@ test('an ordinary configuration downloads the same local ZIP as before', async t
   const config = customised();
   const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
   expectLocalPackage(await downloadedZip(page), config);
+});
+
+test('the automatic handoff area and its field help ship hidden while the other execution settings stay', () => {
+  assert.equal(features.AUTO_HANDOFF_AVAILABLE, false, 'the stage-2 switch in web/features.mjs stays off in stage 1');
+  for (const id of ['handoff-pane', 'handoff-summary', 'workflow-steps-handoff-help']) assert.match(openingTag(new RegExp(`(<[a-z]+\\b[^>]*\\sid="${id}"[^>]*>)`)), /\shidden[\s>]/, id + ' must start hidden');
+  // "처음 대화할 담당" stays in the visible "세부 실행 설정"; the checkbox and stage editor sit in the hidden pane.
+  assert.doesNotMatch(openingTag(/(<details\b[^>]*id="execution-settings"[^>]*>)/), /\shidden[\s>]/);
+  const at = id => html.indexOf(`id="${id}"`), paneEnd = html.indexOf('</details>', at('handoff-pane'));
+  assert.ok(at('execution-settings') < at('primary-agent') && at('primary-agent') < at('handoff-pane'));
+  for (const id of ['handoff-enabled', 'handoff-off-note', 'handoff-editor', 'handoff-entry', 'handoff-max', 'handoff-timeout', 'stage-editors', 'add-stage']) assert.ok(at(id) > at('handoff-pane') && at(id) < paneEnd, id + ' must be inside the hidden pane');
+  // The user guide describes only the stage-1 flow.
+  const guide = openingTag(/(<dialog id="guide-dialog">[\s\S]*?<\/dialog>)/);
+  assert.doesNotMatch(guide, /자동 인계|단계를 추가/);
+});
+
+test('the page never reveals the handoff area and still renders the model and permission settings', async t => {
+  const config = customised({handoff:true});
+  config.defaultWorkflowId = 'build-review'; // open the workflow whose A has a saved model
+  const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
+  for (const selector of ['#handoff-pane', '#handoff-summary', '#workflow-steps-handoff-help']) assert.equal(page.element(selector).hiddenWrites.includes(false), false, selector + ' must stay hidden');
+  assert.equal(page.element('#execution-settings').hiddenWrites.includes(true), false);
+  const fields = elementsWithin(page.element('#agent-editors')).filter(item => item.dataset.agentField);
+  for (const agent of ['A', 'B']) for (const field of ['enabled', 'role', 'cli', 'instructions', 'model', 'editMode']) {
+    const control = fields.find(item => item.dataset.agentId === agent && item.dataset.agentField === field);
+    assert.ok(control && !control.isHidden && !control.disabled, `${agent} ${field} must stay editable`);
+  }
+  assert.equal(fields.find(item => item.dataset.agentId === 'A' && item.dataset.agentField === 'model').value, 'fixture-model-a');
+  assert.deepEqual(page.element('#primary-agent').children.map(option => option.value), ['A', 'B']);
+  assert.deepEqual(page.requests, []);
+});
+
+test('a saved configuration with automatic handoff on downloads a handoff-off ZIP and keeps the stage graph in the browser copy and backup', async t => {
+  const config = {...customised({handoff:true}), reporting};
+  const page = await openPage(t, {stored:{[KEY]:JSON.stringify(config)}});
+  assert.equal(page.element('#preview-package').disabled, false);
+  const saved = expectHandoffOffPackage(await downloadedZip(page), config);
+  // Every other setting reaches the ZIP unchanged.
+  assert.equal(saved.project.context, '사용자가 작성한 배경');
+  assert.equal(saved.defaultWorkflowId, 'design-build');
+  assert.equal(saved.workflows[0].agents[0].model, 'fixture-model-a');
+  assert.equal(saved.workflows[0].agents[1].cli, 'claude');
+  assert.equal(saved.workflows[0].agents[1].instructions, 'B가 직접 작성한 지침');
+  assert.equal(saved.workflows[0].commonInstructions, '사용자가 작성한 공통 지침');
+  assert.equal(saved.workflows[0].agents[0].editMode, 'configured');
+  // The browser copy is not rewritten: the stage graph stays for stage 2.
+  assert.deepEqual(JSON.parse(page.storage.get(KEY)), config);
+  // The backup keeps the user's handoff settings (not a secret), unlike web records.
+  await page.fire('#export-config', 'click');
+  const backup = JSON.parse(await page.downloads.at(-1).text());
+  assert.equal(Object.hasOwn(backup, 'reporting'), false);
+  assert.deepEqual(backup.workflows, normalizeConfig(config).workflows);
+  assert.equal(backup.workflows[0].handoff.enabled, true);
+  assert.equal(backup.workflows[0].handoff.maxTransitions, 7);
+  assert.equal(backup.workflows[0].handoff.stages[1].instructions, '사용자가 작성한 리뷰 단계 지침');
+  assert.deepEqual(page.requests, []);
+});
+
+test('restoring a JSON backup with automatic handoff on previews and downloads it off, and a backup from this page keeps the graph', async t => {
+  const page = await openPage(t);
+  const backup = customised({handoff:true});
+  backup.project.name = 'restored-handoff';
+  backup.workflows[1].agents[0].model = 'fixture-model-restored';
+  // A hidden graph this page cannot edit: no valid entry stage and a dangling route.
+  backup.workflows[1].handoff.entryStageId = 'missing-stage';
+  backup.workflows[1].handoff.stages[0].done = 'gone';
+  assert.notDeepEqual(validateConfig(backup), [], 'the fixture has stage-graph errors');
+  const text = JSON.stringify(backup);
+  await page.fire('#config-file', 'change', {target:{files:[{size:text.length, text:async () => text}], value:''}});
+  assert.deepEqual(JSON.parse(page.storage.get(KEY)).workflows, normalizeConfig(backup).workflows, 'the browser copy keeps the restored graph');
+  // The preview shows the handoff-off configuration; hidden stage errors do not block it.
+  assert.equal(page.element('#preview-package').disabled, false);
+  await page.fire('#preview-package', 'click');
+  const projectFile = page.element('#preview-files').children.find(button => button.textContent === '.workflow/project.json');
+  for (const listener of projectFile.listeners.click) listener();
+  for (const workflow of JSON.parse(page.element('#preview-text').textContent).workflows) assert.deepEqual(workflow.handoff, createDisabledHandoff());
+  const saved = expectHandoffOffPackage(await downloadedZip(page), backup);
+  assert.equal(saved.project.name, 'restored-handoff');
+  assert.equal(saved.workflows[1].agents[0].model, 'fixture-model-restored');
+  // Re-importing a backup made by this page keeps the stage graph (web records would be dropped).
+  await page.fire('#export-config', 'click');
+  const exported = await page.downloads.at(-1).text();
+  assert.deepEqual(JSON.parse(exported).workflows, normalizeConfig(backup).workflows);
+  await page.fire('#config-file', 'change', {target:{files:[{size:exported.length, text:async () => exported}], value:''}});
+  assert.deepEqual(JSON.parse(page.storage.get(KEY)).workflows, normalizeConfig(backup).workflows);
+  expectHandoffOffPackage(await downloadedZip(page), backup);
+  assert.deepEqual(page.requests, []);
+});
+
+test('the download configuration turns handoff off without touching the input; the backup and the stage-2 path keep it', () => {
+  const config = customised({handoff:true}), original = structuredClone(config);
+  const local = exportConfig.configurationForDownload(config);
+  assert.deepEqual(local, normalizeConfig(withoutHandoff(config)));
+  assert.deepEqual(config, original, 'the saved configuration is not modified');
+  assert.deepEqual(validateConfig(local), []);
+  assert.deepEqual(exportConfig.configurationForBackup(config), normalizeConfig(config));
+  assert.deepEqual(exportConfig.configurationForDownload(config, {autoHandoffAvailable:true}), normalizeConfig(config));
+  // Web records keep their own rule in both: only an explicit choice with the stage-2 feature.
+  const withRecords = {...config, reporting};
+  assert.equal(Object.hasOwn(exportConfig.configurationForBackup(withRecords, {includeWebRecords:true}), 'reporting'), false);
+  assert.deepEqual(exportConfig.configurationForBackup(withRecords, {includeWebRecords:true, webRecordsAvailable:true}).reporting, reporting);
+  assert.equal(Object.hasOwn(exportConfig.configurationForDownload(withRecords, {includeWebRecords:true}), 'reporting'), false);
 });
