@@ -14,7 +14,7 @@
   <header class="topbar">
     <a class="brand" href="./" aria-label="Workflow Studio (가제) 홈">workflow studio <span class="draft-label">가제</span></a>
     <div class="top-actions">
-      <nav class="view-tabs" aria-label="화면 선택"><button id="view-builder" aria-pressed="true">프로젝트 설정</button><button id="view-records" aria-pressed="false">작업 현황 <span class="optional">점검 예정</span><span id="records-nav-count" class="inbox-count" aria-label="읽지 않은 완료 알림 수" hidden>0</span></button></nav>
+      <nav class="view-tabs" id="view-tabs" aria-label="화면 선택" hidden><button id="view-builder" aria-pressed="true">프로젝트 설정</button><button id="view-records" aria-pressed="false">작업 현황 <span class="optional">점검 예정</span><span id="records-nav-count" class="inbox-count" aria-label="읽지 않은 완료 알림 수" hidden>0</span></button></nav>
       <button class="text-button" id="guide-button">사용법</button>
       <a id="web-signin" class="text-button" href="/signin-with-chatgpt?return_to=%2F%23records" target="_top" hidden>웹 기록 로그인</a>
     </div>
@@ -82,7 +82,7 @@
           <div id="validation-errors" class="validation-errors" role="alert" hidden></div>
           <button id="download-zip" class="primary-button">ZIP 다운로드</button>
           <p id="save-state" class="save-state" role="status">이 브라우저에 자동 저장</p>
-          <details class="records-option"><summary>웹 기록 연결 <span class="optional">점검 예정</span></summary><label class="optional-records"><input id="include-web-records" type="checkbox">웹 기록 함께 사용</label><p class="field-help">별도 기록 서버가 필요합니다. 현재 동작 점검은 후행 작업으로 남겨두었습니다.</p></details>
+          <details class="records-option" id="records-option" hidden><summary>웹 기록 연결 <span class="optional">점검 예정</span></summary><label class="optional-records"><input id="include-web-records" type="checkbox">웹 기록 함께 사용</label><p class="field-help">별도 기록 서버가 필요합니다. 현재 동작 점검은 후행 작업으로 남겨두었습니다.</p></details>
         </section>
         <section class="launch-panel"><h3>압축을 풀고 실행하세요.</h3><div class="command"><span aria-hidden="true">$</span><code>node workflow.mjs start</code><button id="copy-command" aria-label="시작 명령 복사">복사</button></div><p>Node.js 20+ · 선택한 CLI 설치 및 로그인 필요</p></section>
       </aside>
