@@ -68,7 +68,8 @@ export function createDashboardController({request,onChange=()=>{},now=()=>Date.
         const page=await call(base+'/runs/'+encodeURIComponent(selected)+'/events?after='+state.cursor);if(!current())return;
         if((page.run?.id??page.run?.runId)!==selected)throw new Error('선택한 실행의 기록을 확인할 수 없어요.');
         const merged=mergeEventPage(state.events,page,state.cursor);
-        state={...state,run:page.run,events:merged.events,cursor:merged.cursor,catchingUp:merged.hasMore,lastUpdated:now()};publish();
+        // The run list refreshes every 60 seconds; keep the selected entry as fresh as its event page.
+        state={...state,run:page.run,runs:state.runs.map(run=>run.id===selected?page.run:run),events:merged.events,cursor:merged.cursor,catchingUp:merged.hasMore,lastUpdated:now()};publish();
         if(!merged.hasMore)break;
         await yieldControl();if(!current())return;
       }

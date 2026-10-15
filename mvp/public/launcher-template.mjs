@@ -186,7 +186,7 @@ if(preparation?.command==='context'){
       const {createRunReporter}=await import('./.workflow/lib/reporter.mjs');reporter=createRunReporter({root,config});
       const workflowIndex=argv.indexOf('--workflow');await reporter.preflight({workflowId:snapshot?.workflow.id||(workflowIndex>=0?argv[workflowIndex+1]:undefined)});
     }
-    if(argv[0]==='sync'){await reporter.flush();console.log('Pending web events synchronized. No workflow stage was executed.');}
+    if(argv[0]==='sync'){const synced=await reporter.flush();console.log(synced.enabled===false?'Web records are off for this project (.workflow/project.json has no enabled reporting), so nothing was sent. No workflow stage was executed. To use the web dashboard, download a ZIP with web records selected and connect it.':'Pending web events synchronized. No workflow stage was executed.');}
     else await runCommand({root,argv,onEvent:reporter?event=>reporter.report(event):undefined});
   }
   catch (error) { if(process.connected)process.send({type:'workflow_failed',error:error.message});console.error('Workflow task failed: ' + error.message); process.exitCode=1; }
