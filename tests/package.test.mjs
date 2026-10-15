@@ -266,6 +266,36 @@ test('generated launcher parses and dry-run matches arbitrary roles, same CLI, B
     const solo=spawnSync(process.execPath,[path.join(temp,'workflow.mjs'),'start','--dry-run'],{encoding:'utf8'});assert.equal(solo.status,0,solo.stderr);assert.deepEqual(JSON.parse(solo.stdout).plans.map(p=>p.agent),['B']);
   }finally{await rm(temp,{recursive:true,force:true});}
 });
+test('stage-1 ZIP documents describe simple start without version pins or the handoff runner',()=>{
+  const config=configurationForDownload(createDefaults()),files=buildPackageFiles(config),file=name=>files.find(item=>item.path===name).content;
+  const readme=file('README-workflow.md');
+  for(const pattern of [/node workflow\.mjs doctor --workflow build-review --json/,/defaultWorkflowId를 바꾸지 않습니다/,/실제 AI 작업/,/시작할 때 선택한 모델 → 웹에 저장한 기본 모델 → 공식 CLI 기본 모델/,/--model-a ID/,/--no-model-prompt/,/웹 로그인·기록 서버·연결 키 없이/,/특정 CLI 버전을 요구하지 않/,/CLI 버전은 참고 정보로만/,/새 터미널 창/,/start를 다시 실행하면 새 창이 열리고 기존 창은 확인하거나 닫지 않으므로/,/각 담당의 창에 직접 요청/,/node workflow\.mjs context --agent A --workflow build-review/,/처음 준비하는 턴에는 질문만 하고 기다립니다/])assert.match(readme,pattern);
+  for(const pattern of [/2\.1\.29/,/app-server/,/hook/i,/자동 종료/,/native/i,/inbox/,/run --request-file|--detach|RUN_ID/,/단계를 명시적으로 설정/])assert.doesNotMatch(readme,pattern);
+  for(const workflow of config.workflows)for(const agent of ['A','B']){
+    const start=file(`.workflow/workflows/${workflow.id}/START-${agent}.md`);
+    assert.match(start,/자동 인계가 꺼져 있습니다/);
+    assert.match(start,/다른 담당의 작업이 필요하면 다른 CLI를 직접 실행하지 말고, 사용자에게 그 담당의 창에 요청하도록 알리세요/);
+    assert.doesNotMatch(start,/웹에서 실행 단계를 설정|run --request-file|--detach/);
+  }
+  const workflow=file('.workflow/workflows/build-review/WORKFLOW.md');
+  assert.match(workflow,/사용자가 그 담당의 창에서 직접 요청/);assert.doesNotMatch(workflow,/시작한 공식 CLI 대화에 연결/);
+  // A ZIP with automatic handoff on (stage 2) keeps the native guide and notes the simple start of its off workflows.
+  const stage2=buildPackageFiles(createDefaults()),stage2Readme=stage2.find(item=>item.path==='README-workflow.md').content;
+  assert.match(stage2Readme,/Claude native 연결의 허용 버전은 공식 2\.1\.296·2\.1\.299/);
+  assert.match(stage2Readme,/자동 인계를 끈 작업 방식은 아래의 native 연결 없이 담당별 새 창에서 공식 CLI를 대화형으로 열고/);
+  assert.match(stage2.find(item=>item.path.endsWith('build-review/WORKFLOW.md')).content,/시작한 공식 CLI 대화에 연결/);
+});
+test('generated launcher help describes simple start and keeps --detach to automatic handoff',async()=>{
+  const temp=await mkdtemp(path.join(os.tmpdir(),'workflow-launch-help-'));
+  try{
+    for(const file of buildPackageFiles(createDefaults())){const filePath=path.join(temp,file.path);await mkdir(path.dirname(filePath),{recursive:true});await writeFile(filePath,file.content);}
+    const result=spawnSync(process.execPath,[path.join(temp,'workflow.mjs'),'--help'],{cwd:os.tmpdir(),encoding:'utf8'});assert.equal(result.status,0,result.stderr);
+    assert.match(result.stdout,/start opens one new terminal window per enabled agent and runs its official CLI interactively with a first prompt/);
+    assert.match(result.stdout,/needs no specific CLI version and keeps no session records or lock\. Running it again opens new windows\./);
+    assert.match(result.stdout,/Only a workflow with automatic handoff on binds native sessions at start; there, inside an agent CLI use run or resume with --detach/);
+    assert.doesNotMatch(result.stdout,/^Inside an agent CLI use --detach/m);
+  }finally{await rm(temp,{recursive:true,force:true});}
+});
 test('ZIP round trips through Windows .NET ZipFile with UTF-8 contents', {skip:process.platform!=='win32'},async()=>{
   const temp=await mkdtemp(path.join(os.tmpdir(),'workflow-zip-check-'));
   try{

@@ -304,6 +304,10 @@ test('a stage-1 ZIP from a saved configuration with automatic handoff on starts 
       assert.doesNotMatch(item.prompt, /run --request-file|--detach/);
     }
   }
+  // Its guide describes only the simple start: no version pin, native connection or automatic closing.
+  const readme = files.get('README-workflow.md');
+  for (const pattern of [/2\.1\.29/, /app-server/, /hook/i, /자동 종료/, /native/i]) assert.doesNotMatch(readme, pattern);
+  assert.match(readme, /특정 CLI 버전을 요구하지 않/);
   assert.deepEqual(page.requests, []);
 });
 
