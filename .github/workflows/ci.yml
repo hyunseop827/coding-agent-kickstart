@@ -14,16 +14,14 @@ jobs:
     name: Test (Node 22)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: mvp
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Same Node major as Cloudflare Workers Builds (.node-version at the repo root).
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version-file: .node-version
       # The tests and the static export use only Node built-ins
       # (node:test, node:sqlite), so no npm install step is needed.
       - name: Show Node version
@@ -31,4 +29,4 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Check static export
-        run: node scripts/export-static.mjs
+        run: npm run build

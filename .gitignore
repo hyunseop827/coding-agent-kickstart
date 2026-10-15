@@ -1,0 +1,37 @@
+# Leftovers from the pre-2026-10-15 layout in existing clones
+# (mvp/.portable secrets, mvp/node_modules, mvp/dist-static, mvp/.next ...).
+# Nothing under mvp/ is tracked any more; see README "기존 클론 이전".
+/mvp/
+
+# dependencies (any depth)
+node_modules/
+
+# build output (npm run build → dist/)
+dist/
+/.dist-export.lock
+
+# Cloudflare Wrangler local state and dry-run output (any depth)
+.wrangler/
+
+# stage-2 records server: local DB, owner secret and private deployment settings (any depth)
+.portable/
+
+# env files and local secrets
+.env*
+.dev.vars*
+*.pem
+
+# local verification evidence (kept on this machine only)
+artifacts/
+test-results/
+coverage/
+
+# checkout-local tool state; never publish
+.agents/
+.codex/
+/outputs/
+/work/
+
+# misc
+.DS_Store
+*.log

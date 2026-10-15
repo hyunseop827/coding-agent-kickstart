@@ -1,0 +1,10 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "workflow-studio-portable",
+  "main": "portable-worker.mjs",
+  "compatibility_date": "2026-05-22",
+  "assets": {"directory": "../web", "binding": "ASSETS", "run_worker_first": ["/api/*", "/mcp"]},
+  "d1_databases": [
+    {"binding": "DB", "database_name": "workflow-studio-portable", "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID", "migrations_dir": "portable-migrations"}
+  ]
+}
