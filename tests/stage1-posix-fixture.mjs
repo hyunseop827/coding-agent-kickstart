@@ -140,8 +140,10 @@ export function runLauncher(root,{args=[],env,shell=null,input=''}){
 const WRAPPER=String.raw`in=$1 done=$2 cat=$3 sleep=$4; shift 4
 { "$cat" "$in"; n=0; while [ ! -e "$done" ] && [ "$n" -lt 600 ]; do "$sleep" 0.05; n=$((n+1)); done; } | { "$@"; s=$?; : > "$done"; exit $s; }`;
 const SCRIPT=hostTool('script'),CAT=hostTool('cat'),SLEEP=hostTool('sleep');
-function scriptArgs(command){
-  return process.platform==='darwin'?['-q','/dev/null',...command]:['-qec','exec '+command.map(sq).join(' '),'/dev/null'];
+// util-linux script -c runs the command through $SHELL, so on Linux script itself always gets /bin/sh and
+// the caller's SHELL (a test may point it at a stub) is exported inside the command instead.
+function scriptArgs(command,shell){
+  return process.platform==='darwin'?['-q','/dev/null',...command]:['-qec','SHELL='+sq(shell)+'; export SHELL; exec '+command.map(sq).join(' '),'/dev/null'];
 }
 let counter=0;
 /** Runs `command` (an argv whose first item is relative to cwd or absolute) inside a terminal. */
@@ -150,8 +152,9 @@ export function runInTerminal(cwd,command,{env,input='',timeout=20000}){
   try{
     const inputFile=path.join(dir,'input'),wrapper=path.join(dir,'wrap.sh');
     writeFileSync(inputFile,input);writeFileSync(wrapper,WRAPPER);
-    const result=spawnSync('/bin/sh',[wrapper,inputFile,path.join(dir,'done'+(counter++)),CAT,SLEEP,SCRIPT,...scriptArgs(command)],
-      {cwd,env:{SHELL:'/bin/sh',...env},stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout});
+    const shell=env?.SHELL??'/bin/sh';
+    const result=spawnSync('/bin/sh',[wrapper,inputFile,path.join(dir,'done'+(counter++)),CAT,SLEEP,SCRIPT,...scriptArgs(command,shell)],
+      {cwd,env:{...env,SHELL:process.platform==='darwin'?shell:'/bin/sh'},stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout});
     if(result.error)throw result.error;
     return {status:result.status,output:(result.stdout+result.stderr).replaceAll('\r\n','\n').replaceAll('^D\b\b','')};
   }finally{rmSync(dir,{recursive:true,force:true});}

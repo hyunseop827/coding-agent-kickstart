@@ -48,19 +48,24 @@ test('workflow.cmd is ASCII with CRLF and no BOM, enters its folder and returns 
   assert.equal(lines[file+1],'exit /b %ERRORLEVEL%');
   // Windows PowerShell 5.1 resolves the -File path as a wildcard pattern first: [ or ] anywhere in the
   // folder's path stops here, before PowerShell, with the Korean note (an encoded command) or English.
-  assert.deepEqual(lines.slice(file-3,file),['set "WS_PLAIN=%WS_PATH:[=%"','set "WS_PLAIN=%WS_PLAIN:]=%"','if not "%WS_PLAIN%"=="%WS_PATH%" goto brackets']);
-  assert.ok(lines.indexOf('if not exist ".workflow\\start\\launch.ps1" goto missing')<file-3,'an unextracted ZIP is still named first');
+  // PowerShell resolves ./workflow itself the same way: in a 'set [2]' folder it can start a sibling 'set 2'
+  // folder's workflow.cmd, so the caller's folder (PowerShell keeps it as the working folder) is checked too.
+  assert.deepEqual(lines.slice(file-6,file),['set "WS_PLAIN=%WS_PATH:[=%"','set "WS_PLAIN=%WS_PLAIN:]=%"','if not "%WS_PLAIN%"=="%WS_PATH%" goto brackets',
+    'set "WS_PLAIN=%WS_CWD:[=%"','set "WS_PLAIN=%WS_PLAIN:]=%"','if not "%WS_PLAIN%"=="%WS_CWD%" goto brackets']);
+  const cwd=lines.indexOf('set "WS_CWD=%CD%"');
+  assert.ok(cwd>0&&cwd<lines.indexOf('cd /d "%~dp0" || exit /b 1'),'the caller folder is kept before cd');
+  assert.ok(lines.indexOf('if not exist ".workflow\\start\\launch.ps1" goto missing')<file-6,'an unextracted ZIP is still named first');
   const missing=lines.slice(lines.indexOf(':missing'));
   assert.match(missing[1],/^>&2 echo [A-Za-z][^&|<>^%!()]*$/,'one English line without cmd metacharacters');
   assert.equal(missing[2],'exit /b 1');
   const brackets=lines.slice(lines.indexOf(':brackets'),lines.indexOf(':unc'));
   assert.equal(brackets[1],'if not exist "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" goto bracketsEnglish');
   const encoded=brackets[2].match(/^"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$/)[1];
-  assert.match(decodePowerShellCommand(encoded),/^Write-Host '이 폴더의 경로\(바깥 폴더 포함\)에 \[ 또는 \]가 들어 있어 멈춥니다\. [^']*옮긴 뒤 다시 실행하세요\.'\nexit 0\n$/);
-  assert.deepEqual(brackets.slice(3),['if errorlevel 1 goto bracketsEnglish','exit /b 1',':bracketsEnglish','>&2 echo workflow: The folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.','exit /b 1']);
+  assert.match(decodePowerShellCommand(encoded),/^Write-Host '현재 폴더나 이 폴더의 경로\(바깥 폴더 포함\)에 \[ 또는 \]가 들어 있어 멈춥니다\. [^']*옮긴 뒤 다시 실행하세요\.'\nexit 0\n$/);
+  assert.deepEqual(brackets.slice(3),['if errorlevel 1 goto bracketsEnglish','exit /b 1',':bracketsEnglish','>&2 echo workflow: The current folder or the project folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.','exit /b 1']);
   assert.match(brackets.at(-2),/^>&2 echo [A-Za-z][^&|<>^%!()]*$/);
   // % only in %~dp0, %SystemRoot%, %*, %ERRORLEVEL% and the variables of the UNC and bracket checks.
-  assert.equal(cmd.replace(/%~dp0|%SystemRoot%|%\*|%ERRORLEVEL%|%WS_PATH:~0,2%|%WS_PATH:\[=%|%WS_PLAIN:\]=%|%WS_PLAIN%|%WS_PATH%/g,'').includes('%'),false);
+  assert.equal(cmd.replace(/%~dp0|%SystemRoot%|%\*|%ERRORLEVEL%|%WS_PATH:~0,2%|%WS_PATH:\[=%|%WS_PLAIN:\]=%|%WS_PLAIN%|%WS_PATH%|%CD%|%WS_CWD:\[=%|%WS_CWD%/g,'').includes('%'),false);
   assert.doesNotMatch(cmd,/!|`/);
 });
 
