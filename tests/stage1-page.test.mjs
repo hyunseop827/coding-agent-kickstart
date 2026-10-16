@@ -1,0 +1,451 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,createStage1Defaults,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
+import {buildStage1Files} from '../web/stage1-package.mjs';
+
+// The stage-1 page (web/index.html + web/stage1-app.mjs, docs/STAGE1_DESIGN.md 8): static checks on the
+// markup, then the controller against a small in-memory DOM built from the page's own ids (an id the
+// controller asks for that the page does not have fails the test). No browser or server is used; the
+// browser flow is in e2e/generator.test.mjs.
+const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
+const KEY=STAGE1_STORAGE_KEY,UNREADABLE=KEY+'.unreadable';
+const V1='workflow-studio.config.v1',V2='workflow-studio.config.v2';
+const at=id=>{const index=html.indexOf(`id="${id}"`);assert.ok(index>=0,'missing id '+id);return index;};
+const visibleText=source=>source.replace(/<script\b[\s\S]*?<\/script>/g,'').replace(/<[^>]+>/g,' ').replace(/&[a-z]+;/g,' ');
+
+/** The control the page uses for a validateStage1 field (same mapping as stage1-app.mjs). */
+function controlId(field){
+  if(field==='os')return 'os-macos';
+  const fixed={'project.name':'project-name','project.context':'project-context','commonInstructions':'common-instructions','templateId':'mode-template'}[field];
+  if(fixed)return fixed;
+  const match=/^agents\.([ABC])\.(roleName|roleDocument|cli|model)$/.exec(field);
+  assert.ok(match,field);
+  return {roleName:'role-name-',roleDocument:'role-doc-',cli:'cli-',model:'model-'}[match[2]]+match[1];
+}
+
+test('the page has the stage-1 sections in order and every control the controller uses',()=>{
+  assert.match(html,/^<!doctype html>\r?\n<html lang="ko">/);
+  const sections=['os-section','project-section','workflow-section','agents-section','file-tree','download-zip','next-steps'].map(at);
+  assert.deepEqual(sections,[...sections].sort((a,b)=>a-b),'01 OS → 02 프로젝트 → 03 작업 방식 → 04 담당 설정 → 파일·다운로드 → 시작 안내');
+  for(const [id,heading] of [['os-heading','01</span>개발 OS'],['project-heading','02</span>프로젝트'],['workflow-heading','03</span>작업 방식'],['agents-heading','04</span>담당 설정']])
+    assert.ok(html.slice(at(id),at(id)+80).includes(heading),id);
+  for(const id of ['guide-button','builder-workspace','os-macos','os-windows','os-linux','project-name','folder-preview','folder-preview-name','project-name-error','project-context',
+    'mode-template','mode-custom','template-pane','template-empty','template-list','template-options','template-detail','custom-pane','count-1','count-2','count-3','common-instructions',
+    ...AGENT_IDS.flatMap(id=>['role-card-'+id,'role-name-'+id,'role-doc-'+id,'agent-card-'+id,'agent-role-'+id,'cli-'+id,'model-'+id,'model-help-'+id]),
+    'agents-empty','claude-model-aliases','preview-package','file-count','draft-state','validation-errors','validation-alert','save-state','next-steps-done','next-steps-os',
+    'os-error','project-context-error','template-error','common-instructions-error',...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`,`model-${id}-error`]),
+    'step-unzip','step-open','step-run','step-run-cmd','step-checks','step-windows','copy-command','toast','announcer','guide-dialog','preview-dialog','preview-files','preview-filename','preview-text','text-file'])at(id);
+  // OS: macOS and Windows to choose from, Linux shown but disabled, and nothing chosen by default.
+  assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS<\/label>/);
+  assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);
+  assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-linux" value="linux" disabled>Linux <span class="soon-badge">준비 중<\/span>/);
+  assert.doesNotMatch(html,/\schecked[\s>=]/,'radios are checked from the saved state by the controller only');
+  assert.match(html,/<p id="template-empty"[^>]*>등록된 템플릿이 아직 없습니다\. 직접 작성을 선택하세요\.<\/p>/);
+  for(const id of AGENT_IDS){
+    // No maxlength: it counts UTF-16 units and would cut a valid name of 40 characters with emoji (roleNameError counts code points).
+    assert.match(html,new RegExp(`<input id="role-name-${id}" autocomplete="off" placeholder="[^"]+" aria-describedby="role-name-${id}-error">`));
+    assert.match(html,new RegExp(`<select id="cli-${id}" autocomplete="off"><option value="claude">Claude Code</option><option value="codex">Codex</option></select>`));
+    // 선택 (optional) sits outside the label, like 프로젝트 설명 and 공통 지침: the field is named "A 담당 모델".
+    assert.ok(html.includes(`<label for="model-${id}"><span class="sr-only">${id} 담당 </span>모델</label><span class="optional">선택</span>`),'model label '+id);
+    assert.match(html,new RegExp(`<input id="model-${id}"[^>]*placeholder="비워 두면 CLI 기본 모델"`));
+  }
+  // The browser neither saves nor restores a radio or select (back/forward would show an old choice the
+  // state does not have); text fields already say so. The controller also sets them from the state.
+  for(const [tag] of html.matchAll(/<(?:input|select|textarea)\b[^>]*>/g))if(!/type="file"/.test(tag))assert.match(tag,/\sautocomplete="off"/,tag);
+  // Each inline error is linked to its control, so the error is read with the field.
+  for(const [control,error] of [['project-name','project-name-error'],['project-context','project-context-error'],['common-instructions','common-instructions-error'],
+    ...AGENT_IDS.flatMap(id=>[[`role-name-${id}`,`role-name-${id}-error`],[`role-doc-${id}`,`role-doc-${id}-error`],[`model-${id}`,`model-${id}-error`]])]){
+    const tag=new RegExp(`<(?:input|textarea) id="${control}"[^>]*>`).exec(html)[0];
+    assert.match(/aria-describedby="([^"]+)"/.exec(tag)[1],new RegExp(`(?:^| )${error}(?: |$)`),control);
+    assert.ok(at(error)>at(control),error+' follows its control');
+  }
+  assert.match(html,/<fieldset class="choice-group" aria-describedby="os-help os-error">/);
+  assert.match(html,/<fieldset id="template-list"[^>]*aria-describedby="template-error"/);
+  assert.match(html,/<datalist id="claude-model-aliases"><option value="sonnet"><\/option><option value="opus"><\/option><option value="haiku"><\/option><\/datalist>/);
+  assert.match(html,/<code>\.\/workflow<\/code><button type="button" id="copy-command"/);
+  // Native dialogs named by their headings (Escape closes them).
+  assert.match(html,/<dialog id="guide-dialog" aria-labelledby="guide-dialog-title">/);
+  assert.match(html,/<dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title">/);
+});
+
+test('the page controls follow the order of validateStage1, so the missing-input list and focus move in screen order',()=>{
+  const state=createStage1Defaults();
+  Object.assign(state,{agentCount:3,project:{name:'',context:CONTEXT_MARKER},commonInstructions:'x'.repeat(100001)});
+  for(const id of AGENT_IDS)state.agents[id].model='bad model';
+  const fields=validateStage1(state).map(error=>error.field);
+  assert.deepEqual(fields,['os','project.name','project.context',...AGENT_IDS.flatMap(id=>[`agents.${id}.roleName`,`agents.${id}.roleDocument`]),'commonInstructions',...AGENT_IDS.map(id=>`agents.${id}.model`)]);
+  const positions=fields.map(field=>at(controlId(field)));
+  assert.deepEqual(positions,[...positions].sort((a,b)=>a-b),fields.join(' '));
+  for(const id of AGENT_IDS)assert.ok(at('cli-'+id)<at('model-'+id)&&at('model-'+id)<(AGENT_IDS[AGENT_IDS.indexOf(id)+1]?at('cli-'+AGENT_IDS[AGENT_IDS.indexOf(id)+1]):Infinity));
+});
+
+test('the page loads only its stylesheet and stage1-app.mjs, inside the site policy, and says nothing about the stage-2 start',()=>{
+  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['type="module" src="./stage1-app.mjs"','']]);
+  assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(([tag])=>tag),['<link rel="icon" href="data:,">','<link rel="stylesheet" href="./style.css">']);
+  assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
+  assert.doesNotMatch(html,/[/"]app\.mjs"|package\.mjs|records\.mjs|connection\.css|-template\.mjs/);
+  const text=visibleText(html),description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
+  for(const source of [text,description,html]){
+    assert.doesNotMatch(source,/node workflow\.mjs|workflow\.mjs|Node\.js|\bnode\b/i);
+    assert.doesNotMatch(source,/Windows Terminal|웹 기록|작업 현황|자동 인계|대시보드/);
+  }
+  assert.match(description,/\.\/workflow/);
+  assert.match(description,/가제/);
+  const guide=/<dialog id="guide-dialog"[\s\S]*?<\/dialog>/.exec(html)[0];
+  assert.match(guide,/<pre>\.\/workflow<\/pre>/);
+  assert.match(guide,/cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/);
+});
+
+class FakeElement{
+  constructor(page,tag,attributes={}){
+    Object.assign(this,{page,tagName:tag.toUpperCase(),children:[],parentElement:null,dataset:{},attributes:{},ownText:'',value:'',checked:false,open:false,className:''});
+    this.id=attributes.id??'';this.type=attributes.type??'';this.name=attributes.name??'';
+    if(attributes.value!==undefined)this.value=attributes.value;
+    this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;
+    this.classList={toggle:(name,on)=>{this.className=on?name:'';},add(){},remove(){}};
+  }
+  get textContent(){return this.children.length?this.children.map(child=>child.textContent).join(''):this.ownText;}
+  set textContent(text){this.children=[];this.ownText=String(text);}
+  get firstChild(){return this.children[0]??null;}
+  append(...nodes){for(const node of nodes){if(node instanceof FakeElement)node.parentElement=this;this.children.push(node);}}
+  replaceChildren(...nodes){this.children=[];this.ownText='';this.append(...nodes);}
+  remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(node=>node!==this);this.parentElement=null;}
+  setAttribute(name,value){this.attributes[name]=String(value);}
+  getAttribute(name){return this.attributes[name]??null;}
+  removeAttribute(name){delete this.attributes[name];}
+  closest(selector){for(let node=this;node;node=node.parentElement)if(node.tagName===selector.toUpperCase())return node;return null;}
+  focus(){this.page.document.activeElement=this;}
+  click(){this.page.clicks.push(this);}
+  scrollIntoView(){}
+  showModal(){this.open=true;}
+  close(){this.open=false;}
+}
+
+/** The page's elements by id, typed from the markup. */
+function pageElements(page){
+  const elements=new Map();
+  for(const [,tag,attributes] of html.matchAll(/<([a-z]+)\b([^>]*\bid="[^"]+"[^>]*)>/g)){
+    const parsed=Object.fromEntries([...attributes.matchAll(/([a-z-]+)(?:="([^"]*)")?/g)].map(([,name,value])=>[name,value??'']));
+    elements.set(parsed.id,new FakeElement(page,tag,parsed));
+  }
+  return elements;
+}
+
+let scenario=0;
+/** Opens stage1-app.mjs on a fake page. `storage` is a Map of the browser storage; `failing` names keys
+ * whose setItem throws; `blocked` makes the localStorage accessor throw; `readFails` makes getItem throw. */
+async function openPage(t,{stored={},failing=[],blocked=false,readFails=false}={}){
+  const page={clicks:[],downloads:[],writes:[],clipboard:[],listeners:{},windowListeners:{}};
+  const storage=new Map(Object.entries(stored)),elements=pageElements(page);
+  const localStorage={
+    getItem:key=>{if(readFails)throw new Error('SecurityError');return storage.has(key)?storage.get(key):null;},
+    setItem:(key,value)=>{page.writes.push(['set',key]);if(failing.includes(key))throw new Error('QuotaExceededError');storage.set(key,String(value));},
+    removeItem:key=>{page.writes.push(['remove',key]);storage.delete(key);},
+  };
+  page.document={
+    activeElement:null,body:new FakeElement(page,'body'),
+    getElementById:id=>{assert.ok(elements.has(id),'the page has no element with id '+id);return elements.get(id);},
+    createElement:tag=>new FakeElement(page,tag),
+    createTextNode:text=>({textContent:String(text)}),
+    addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
+  };
+  const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);}};
+  Object.defineProperty(window,'localStorage',{get(){if(blocked)throw new Error('SecurityError');return localStorage;}});
+  const originals=Object.fromEntries(['document','window','navigator','setTimeout'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  const createObjectURL=URL.createObjectURL,revokeObjectURL=URL.revokeObjectURL,nativeTimeout=globalThis.setTimeout;
+  const define=(name,value)=>Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
+  define('document',page.document);define('window',window);
+  define('navigator',{clipboard:{writeText:async text=>{page.clipboard.push(text);}}});
+  define('setTimeout',(callback,ms,...args)=>{const timer=nativeTimeout(callback,ms,...args);timer.unref?.();return timer;});
+  URL.createObjectURL=blob=>{page.downloads.push(blob);return 'blob:fixture-'+page.downloads.length;};
+  URL.revokeObjectURL=()=>{};
+  t.after(()=>{
+    for(const [name,descriptor] of Object.entries(originals)){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}
+    URL.createObjectURL=createObjectURL;URL.revokeObjectURL=revokeObjectURL;
+  });
+  await import(`../web/stage1-app.mjs?page=${++scenario}`);
+  const $=id=>page.document.getElementById(id);
+  const fire=async(type,target)=>{for(const listener of page.listeners[type]??[])await listener({target});for(let i=0;i<5;i++)await Promise.resolve();};
+  const type=(id,value)=>{$(id).value=value;return fire('input',$(id));};
+  const choose=id=>{$(id).checked=true;return fire('change',$(id));};
+  const select=(id,value)=>{$(id).value=value;return fire('change',$(id));};
+  const click=id=>fire('click',$(id));
+  // The browser's pageshow (after load, and on a back/forward visit).
+  const pageshow=persisted=>{for(const listener of page.windowListeners.pageshow??[])listener({persisted});};
+  return {...page,storage,$,fire,type,choose,select,click,pageshow,saved:()=>JSON.parse(storage.get(KEY))};
+}
+const STAGE_TWO={[V1]:'{"schemaVersion":1,"stage":"two"}',[V2]:'{"schemaVersion":2,"stage":"two"}'};
+function assertStageTwoUntouched(page){
+  assert.equal(page.storage.get(V1),STAGE_TWO[V1]);
+  assert.equal(page.storage.get(V2),STAGE_TWO[V2]);
+  assert.deepEqual(page.writes.filter(([,key])=>key!==KEY&&key!==UNREADABLE&&!/^workflow-studio\.stage1\.v1\.unreadable\.[2-9]$/.test(key)),[],'only the stage-1 keys are written');
+}
+const listText=page=>page.$('validation-errors').children[0]?.children.map(item=>item.textContent)??[];
+
+test('a first visit opens the defaults without writing, and each change is saved under the stage-1 key only',async t=>{
+  const page=await openPage(t,{stored:STAGE_TWO});
+  assert.deepEqual(page.writes,[],'opening the page writes nothing');
+  for(const id of ['os-macos','os-windows','os-linux','mode-template','count-1','count-3'])assert.equal(page.$(id).checked,false,id);
+  for(const id of ['mode-custom','count-2'])assert.equal(page.$(id).checked,true,id);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,false,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,false,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('cli-'+id).value),['claude','codex','claude']);
+  assert.equal(page.$('template-pane').hidden,true);
+  assert.equal(page.$('file-count').textContent,'13개 파일');
+  assert.equal(page.$('draft-state').textContent,'작성 중');
+  assert.equal(page.$('validation-errors').hidden,true,'the list waits for the first download attempt');
+
+  await page.choose('os-windows');
+  await page.type('project-name','내 앱');
+  await page.type('role-name-A','설계');
+  await page.select('cli-B','claude');
+  assert.equal(page.$('save-state').textContent,'이 브라우저에 저장됨');
+  const saved=page.saved();
+  assert.equal(saved.os,'windows');assert.equal(saved.project.name,'내 앱');assert.equal(saved.agents.A.roleName,'설계');assert.equal(saved.agents.B.cli,'claude');
+  assert.equal(page.$('folder-preview-name').textContent,'내 앱/');
+  assert.equal(page.$('agent-role-A').textContent,'설계');
+  assert.equal(page.$('agent-role-B').textContent,'역할 미작성');
+  assert.equal(page.$('file-count').textContent,'14개 파일','launch.ps1 joins the Windows tree');
+  assert.equal(page.$('file-tree').children[0].textContent,'내 앱/','the folder is the tree root, shown once');
+  assert.equal(page.$('step-run-cmd').hidden,false,'Windows also names workflow for cmd');
+  assertStageTwoUntouched(page);
+});
+
+test('a saved state comes back with its radios, values and agent slots',async t=>{
+  const state=createStage1Defaults();
+  Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:3,commonInstructions:'공통'});
+  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex'][index],model:index===1?'opus':''}));
+  const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:JSON.stringify(state)}});
+  assert.equal(page.$('os-macos').checked,true);assert.equal(page.$('os-windows').checked,false);
+  assert.equal(page.$('count-3').checked,true);assert.equal(page.$('count-2').checked,false);
+  assert.equal(page.$('project-name').value,'앱');assert.equal(page.$('project-context').value,'설명');assert.equal(page.$('common-instructions').value,'공통');
+  for(const id of AGENT_IDS){
+    assert.equal(page.$('role-name-'+id).value,id+' 역할');assert.equal(page.$('role-doc-'+id).value,id+' 문서');
+    assert.equal(page.$('agent-card-'+id).hidden,false);
+    assert.equal(page.$('model-'+id).getAttribute('list'),state.agents[id].cli==='claude'?'claude-model-aliases':null,'Claude aliases only for Claude Code');
+  }
+  assert.equal(page.$('model-B').value,'opus');
+  assert.equal(page.$('draft-state').textContent,'다운로드 준비 완료');
+  assert.deepEqual(page.writes,[]);
+  assertStageTwoUntouched(page);
+});
+
+test('an unreadable saved state is moved to the .unreadable key before the page starts fresh',async t=>{
+  for(const raw of ['{not json','{"format":"workflow-studio.stage1","version":9}','null','[]']){
+    const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:raw}});
+    assert.equal(page.storage.get(UNREADABLE),raw,raw);
+    assert.equal(page.storage.has(KEY),false,'moved, not copied');
+    assert.deepEqual(page.writes,[['set',UNREADABLE],['remove',KEY]]);
+    assert.match(page.$('toast').textContent,/읽지 못해 새로 시작합니다/);
+    assert.equal(page.$('toast').hidden,false);
+    assert.match(page.$('announcer').textContent,/이전 내용은 따로 보관했습니다/);
+    assert.equal(page.$('count-2').checked,true,'defaults');
+    await page.type('project-name','새 앱');
+    assert.equal(page.saved().project.name,'새 앱');
+    assert.equal(page.storage.get(UNREADABLE),raw,'the kept copy stays');
+    assertStageTwoUntouched(page);
+  }
+});
+
+test('an earlier kept value is never overwritten: the next unreadable value goes to the next free .unreadable key',async t=>{
+  const second=await openPage(t,{stored:{...STAGE_TWO,[KEY]:'second-bad',[UNREADABLE]:'first-bad-backup'}});
+  assert.equal(second.storage.get(UNREADABLE),'first-bad-backup','the earlier copy stays');
+  assert.equal(second.storage.get(UNREADABLE+'.2'),'second-bad');
+  assert.equal(second.storage.has(KEY),false);
+  assert.match(second.$('toast').textContent,/이전 내용은 따로 보관했습니다/);
+  assertStageTwoUntouched(second);
+  // The same value already kept (an earlier move whose removal failed): no second copy.
+  const again=await openPage(t,{stored:{[KEY]:'same-bad',[UNREADABLE]:'other',[UNREADABLE+'.2']:'same-bad'}});
+  assert.deepEqual(again.writes,[['remove',KEY]]);
+  assert.equal(again.storage.has(UNREADABLE+'.3'),false);
+  // Every slot taken: nothing is overwritten and the page does not save, as when the copy cannot be written.
+  const slots=Object.fromEntries([UNREADABLE,...[2,3,4,5,6,7,8,9].map(slot=>UNREADABLE+'.'+slot)].map((key,index)=>[key,'kept '+index]));
+  const full=await openPage(t,{stored:{...slots,[KEY]:'tenth-bad'}});
+  assert.deepEqual(full.writes,[]);
+  assert.equal(full.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중');
+  await full.type('project-name','새 앱');
+  assert.equal(full.storage.get(KEY),'tenth-bad');
+  for(const [key,value] of Object.entries(slots))assert.equal(full.storage.get(key),value,key);
+});
+
+test('when the unreadable state cannot be kept, the page does not overwrite it',async t=>{
+  const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:'{broken'},failing:[UNREADABLE]});
+  assert.equal(page.storage.get(KEY),'{broken');
+  assert.match(page.$('toast').textContent,/저장하지 않습니다/);
+  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중','said from the start, not only after the first change');
+  await page.type('project-name','새 앱');
+  assert.equal(page.storage.get(KEY),'{broken','still the original');
+  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중');
+  assertStageTwoUntouched(page);
+});
+
+test('blocked or full browser storage leaves a working page that says it cannot save',async t=>{
+  for(const options of [{blocked:true},{readFails:true}]){
+    const page=await openPage(t,options);
+    assert.match(page.$('toast').textContent,/저장할 수 없습니다/);
+    assert.equal(page.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다','the status line says so from the start, not the default');
+    assert.deepEqual(page.writes,[]);
+  }
+  const blocked=await openPage(t,{blocked:true});
+  await blocked.type('project-name','앱');
+  assert.equal(blocked.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
+  assert.equal(blocked.$('folder-preview-name').textContent,'앱/');
+  const full=await openPage(t,{failing:[KEY]});
+  // Nothing has failed yet, so the page keeps its own line (the fake DOM holds no markup text, hence '').
+  assert.match(html,/<p id="save-state" class="save-state" role="status">이 브라우저에 자동 저장<\/p>/);
+  assert.equal(full.$('save-state').textContent,'','the controller leaves the default line');
+  await full.type('project-name','앱');
+  assert.equal(full.$('save-state').textContent,'저장하지 못했습니다 · 저장 공간을 확인하세요');
+});
+
+test('agent count, CLI and mode change the page in place: the same controls, hidden slots keep their text',async t=>{
+  const page=await openPage(t);
+  const controls=new Map(['role-name-C','role-doc-C','cli-C','model-C','role-name-A'].map(id=>[id,page.$(id)]));
+  await page.choose('count-3');
+  await page.type('role-name-C','리뷰');
+  await page.type('role-doc-C','리뷰 문서');
+  page.$('role-name-A').focus();
+  await page.choose('count-1');
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,true,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,true,true]);
+  assert.equal(page.saved().agents.C.roleName,'리뷰','the hidden slot keeps its text');
+  assert.equal(page.$('file-count').textContent,'9개 파일','no menu.txt or CONTEXT-SETUP.md for one agent');
+  await page.choose('count-3');
+  assert.equal(page.$('role-name-C').value,'리뷰');assert.equal(page.$('role-doc-C').value,'리뷰 문서');
+  for(const [id,control] of controls)assert.equal(page.$(id),control,id+' was not replaced');
+  await page.select('cli-A','codex');
+  assert.equal(page.$('model-A').getAttribute('list'),null);
+  await page.select('cli-A','claude');
+  assert.equal(page.$('model-A').getAttribute('list'),'claude-model-aliases');
+  await page.choose('mode-template');
+  assert.equal(page.$('custom-pane').hidden,true);assert.equal(page.$('template-pane').hidden,false);
+  assert.equal(page.$('template-empty').hidden,false,'the shipped list is empty');assert.equal(page.$('template-list').hidden,true);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true]);
+  assert.equal(page.$('agents-empty').hidden,false);
+  await page.choose('mode-custom');
+  assert.equal(page.$('role-name-C').value,'리뷰');
+  assert.equal(page.saved().mode,'custom');
+});
+
+test('download lists what is missing in screen order and focuses it, then downloads the ZIP and updates the start guide',async t=>{
+  const page=await openPage(t,{stored:STAGE_TWO});
+  await page.click('download-zip');
+  assert.equal(page.downloads.length,0);
+  assert.equal(page.$('validation-errors').hidden,false);
+  assert.deepEqual(listText(page),['개발 OS를 선택해주세요.','프로젝트 이름을 입력해주세요.','A 담당 역할 이름을 입력해주세요.','A 담당 역할 문서를 입력해주세요.','B 담당 역할 이름을 입력해주세요.','B 담당 역할 문서를 입력해주세요.']);
+  assert.equal(page.document.activeElement,page.$('os-macos'),'01 개발 OS comes first');
+  assert.equal(page.$('validation-alert').textContent,'확인이 필요한 항목이 6개 있습니다.');
+  assert.equal(page.$('project-name-error').textContent,'프로젝트 이름을 입력해주세요.');
+  assert.equal(page.$('project-name').getAttribute('aria-invalid'),'true');
+  // Each error also sits under its own control (OS under the group), so the field the focus lands on says what is wrong.
+  assert.deepEqual([['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.']].map(([id])=>[id,page.$(id).hidden?null:page.$(id).textContent]),
+    [['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.']]);
+  assert.equal(page.$('role-doc-B').getAttribute('aria-invalid'),'true');
+  assert.equal(page.$('role-name-C-error').hidden,true,'C is not shown');
+  // Once the count is wrong the alert is emptied (not announced) until the next press says it again.
+  await page.type('role-name-A','A 역할');
+  assert.equal(page.$('validation-alert').textContent,'','no stale "6개" while 5 are listed');
+  assert.equal(page.$('role-name-A-error').hidden,true);
+  assert.equal(page.$('role-name-A').getAttribute('aria-invalid'),null);
+  await page.choose('os-macos');
+  await page.type('project-name','a/b');
+  await page.click('download-zip');
+  assert.equal(page.document.activeElement,page.$('project-name'));
+  await page.type('project-name','내 앱');
+  assert.equal(page.$('project-name').getAttribute('aria-invalid'),null);
+  for(const id of ['A','B']){await page.type('role-name-'+id,id+' 역할');await page.type('role-doc-'+id,id+' 문서');}
+  // A wrong value (not a missing one) is said under the field, and the alert counts items to check.
+  await page.type('model-B','gpt 5');
+  await page.click('download-zip');
+  assert.equal(page.downloads.length,0);
+  assert.equal(page.document.activeElement,page.$('model-B'));
+  assert.equal(page.$('validation-alert').textContent,'확인이 필요한 항목이 1개 있습니다.');
+  assert.match(page.$('model-B-error').textContent,/^B 담당 모델 ID가 올바르지 않습니다/);
+  assert.equal(page.$('model-B-error').hidden,false);
+  assert.equal(page.$('model-B').getAttribute('aria-invalid'),'true');
+  await page.type('model-B','');
+  assert.equal(page.$('model-B-error').hidden,true);
+  assert.equal(page.$('validation-errors').hidden,true);
+  assert.equal(page.$('validation-alert').firstChild,null);
+  await page.click('download-zip');
+  assert.equal(page.downloads.length,1);
+  const link=page.clicks.find(item=>item.tagName==='A');
+  assert.equal(link.download,'내 앱.zip');
+  const bytes=new Uint8Array(await page.downloads[0].arrayBuffer());
+  assert.equal(page.downloads[0].type,'application/zip');
+  assert.equal(new DataView(bytes.buffer).getUint32(0,true),0x04034b50);
+  const files=buildStage1Files(page.saved());
+  assert.ok(files.every(file=>bytes.length>file.content.length));
+  assert.deepEqual(resolveStage1(page.saved()).agents.map(agent=>agent.roleName),['A 역할','B 역할']);
+  assert.equal(page.document.activeElement,page.$('download-zip'),'focus stays on ZIP 다운로드');
+  assert.equal(page.$('next-steps-done').hidden,false);
+  assert.equal(page.$('next-steps-done').textContent,'내 앱.zip을 내려받았습니다. 아래 순서로 시작하세요.');
+  assert.match(page.$('step-open').textContent,/내 앱 폴더로 이동합니다/);
+  assert.equal(page.$('step-run-cmd').hidden,true,'macOS has no cmd step');
+  assert.equal(page.$('announcer').textContent,'내 앱.zip을 내려받았습니다. 압축을 풀고 내 앱 폴더의 터미널에서 ./workflow를 실행하세요.');
+  assert.equal(page.$('toast').textContent,'ZIP을 내려받았습니다.');
+  await page.click('copy-command');
+  assert.deepEqual(page.clipboard,['./workflow']);
+  await page.click('preview-package');
+  assert.equal(page.$('preview-dialog').open,true);
+  assert.deepEqual(page.$('preview-files').children.map(button=>button.textContent),files.map(file=>file.path.slice('내 앱/'.length)));
+  assert.equal(page.$('preview-filename').textContent,'내 앱/workflow');
+  // Once the settings differ from the ZIP, the line naming it goes (the steps below follow the settings);
+  // back to the same settings, it is true again.
+  await page.choose('os-windows');
+  assert.equal(page.$('next-steps-done').hidden,true,'the macOS ZIP is not what the Windows steps describe');
+  assert.match(page.$('step-unzip').textContent,/탐색기/);
+  await page.choose('os-macos');
+  assert.equal(page.$('next-steps-done').hidden,false);
+  await page.type('project-name','다른 이름');
+  assert.equal(page.$('next-steps-done').hidden,true);
+  await page.type('project-name','내 앱');
+  await page.type('role-doc-A','바뀐 문서');
+  assert.equal(page.$('next-steps-done').hidden,true,'a changed document is not in the ZIP either');
+  await page.type('role-doc-A','A 문서');
+  await page.choose('count-3');
+  assert.equal(page.$('next-steps-done').hidden,true);
+  await page.choose('count-2');
+  assert.equal(page.$('next-steps-done').hidden,false);
+  assertStageTwoUntouched(page);
+});
+
+test('an error on typed text shows under its field at once; a missing value waits for the first press',async t=>{
+  const page=await openPage(t);
+  await page.type('role-name-A','😀'.repeat(40));
+  assert.equal(page.$('role-name-A-error').hidden,true,'40 characters (code points) are allowed, emoji included');
+  await page.type('role-name-A','😀'.repeat(41));
+  assert.equal(page.$('role-name-A-error').textContent,'A 담당 역할 이름은 40자 이하로 입력해주세요.');
+  assert.equal(page.$('role-name-A').getAttribute('aria-invalid'),'true');
+  assert.equal(page.$('validation-errors').hidden,true,'the list still waits for a press');
+  await page.type('project-context','앞 <!-- workflow-studio:context-empty --> 뒤');
+  assert.match(page.$('project-context-error').textContent,/빈 설명 표식/);
+  await page.type('common-instructions','깨진 \uFFFD');
+  assert.match(page.$('common-instructions-error').textContent,/^공통 지침에 깨진 문자/);
+  for(const id of ['os-error','role-doc-A-error','role-name-B-error','project-name-error'])assert.equal(page.$(id).hidden,true,id+' (missing) waits');
+  await page.type('role-name-A','');
+  assert.equal(page.$('role-name-A-error').hidden,true,'emptied: now missing, so it waits too');
+  assert.equal(page.$('role-name-A').getAttribute('aria-invalid'),null);
+});
+
+test('back/forward cannot leave the radios and selects on a choice the state does not have',async t=>{
+  const state=createStage1Defaults();
+  Object.assign(state,{os:'macos',agentCount:1});
+  const page=await openPage(t,{stored:{[KEY]:JSON.stringify(state)}});
+  // What a browser restoring the old form would leave behind after the controller drew the page.
+  page.$('os-macos').checked=false;page.$('os-windows').checked=true;
+  page.$('count-1').checked=false;page.$('count-3').checked=true;
+  page.$('cli-A').value='codex';page.$('project-name').value='옛 이름';
+  page.pageshow(false);
+  assert.deepEqual(['os-macos','os-windows','count-1','count-3'].map(id=>page.$(id).checked),[true,false,true,false]);
+  assert.equal(page.$('cli-A').value,'claude');
+  assert.equal(page.$('project-name').value,'');
+  // Every render also puts the CLI selects back from the state (not only the start).
+  page.$('cli-A').value='codex';
+  await page.choose('count-2');
+  assert.equal(page.$('cli-A').value,'claude');
+  assert.equal(page.saved().agents.A.cli,'claude');
+  assert.deepEqual(page.writes,[['set',KEY]],'pageshow writes nothing');
+});

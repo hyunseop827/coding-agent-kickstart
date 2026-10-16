@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url)),web=path.join(root,'web');
 const FORBIDDEN=name=>['package.mjs','builder-state.mjs','export-config.mjs','records.mjs','web-connection.mjs','features.mjs'].includes(name)||/^handoff-.*\.mjs$/.test(name)||/-template\.mjs$/.test(name);
 const isStage1=name=>/^stage1-.*\.mjs$/.test(name);
-const REQUIRED=['stage1-config.mjs','stage1-templates.mjs','stage1-zip.mjs','stage1-prompts.mjs','stage1-documents.mjs','stage1-launcher-posix.mjs','stage1-launcher-windows.mjs','stage1-package.mjs'];
+const REQUIRED=['stage1-config.mjs','stage1-templates.mjs','stage1-zip.mjs','stage1-prompts.mjs','stage1-documents.mjs','stage1-launcher-posix.mjs','stage1-launcher-windows.mjs','stage1-package.mjs','stage1-app.mjs'];
 
 /** Every module specifier in a source: static import/export ... from, bare `import '...'` and import('...').
  * Conservative: text that only looks like an import (a comment or a generated script) also counts. */
@@ -63,4 +63,22 @@ test('no stage-2 web module, script or server file imports a stage-1 module',()=
   assert.ok(others.some(file=>file.endsWith('package.mjs')));
   for(const file of [...others,...walk(path.join(root,'scripts')),...walk(path.join(root,'server'))])
     for(const specifier of specifiers(read(file)))assert.doesNotMatch(specifier,/(?:^|\/)stage1-[^/]*$/,`${path.relative(root,file)} imports ${specifier}`);
+});
+
+test('the stage-1 page loads only stage1-app.mjs, whose whole import graph is stage-1 modules',()=>{
+  const html=read(path.join(web,'index.html'));
+  const scripts=[...html.matchAll(/<script\b([^>]*)>/g)].map(match=>/\bsrc="([^"]*)"/.exec(match[1])?.[1]??null);
+  assert.deepEqual(scripts,['./stage1-app.mjs'],'one module script and nothing inline');
+  assert.doesNotMatch(html,/importmap|modulepreload/,'no other module named by the page');
+  const graph=new Set(),queue=['stage1-app.mjs'];
+  while(queue.length){const current=queue.shift();if(graph.has(current))continue;graph.add(current);queue.push(...localImports(current));}
+  for(const name of graph){
+    assert.ok(isStage1(name),'stage1-app.mjs reaches '+name);
+    assert.ok(!FORBIDDEN(name)&&!['app.mjs','records.mjs','package.mjs'].includes(name),name);
+  }
+  // Templates are imported statically (connect-src 'none'), so the browser test can swap that one module.
+  assert.ok(specifiers(read(path.join(web,'stage1-app.mjs'))).includes('./stage1-templates.mjs'));
+  for(const name of ['stage1-config.mjs','stage1-templates.mjs','stage1-package.mjs'])assert.ok(graph.has(name),name);
+  // The archived stage-2 page keeps loading the stage-2 generator (docs/STAGE1_DESIGN.md 3.1).
+  assert.match(read(path.join(web,'stage2-builder.html')),/<script type="module" src="\.\/app\.mjs"><\/script>/);
 });

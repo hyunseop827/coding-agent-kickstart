@@ -5,7 +5,7 @@
 // and the accessibility rules from its pinned `axe-core` package.
 import http from 'node:http';
 import {createReadStream} from 'node:fs';
-import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {crc32, inflateRawSync} from 'node:zlib';
 import path from 'node:path';
@@ -93,7 +93,10 @@ export async function startStaticServer(root = distRoot) {
 }
 
 /** Reads a ZIP through its central directory and checks every entry's CRC-32.
- * Stored (0) and deflate (8) entries are accepted; names must be relative, unique paths. */
+ * Stored (0) and deflate (8) entries are accepted; names must be relative, unique paths.
+ * Returns a Map of name → contents; its `attributes` Map gives each entry's central-directory
+ * `versionMadeBy` and `externalAttributes` (Unix permissions sit in the upper 16 bits when the
+ * high byte of versionMadeBy is 3). */
 export function readZip(input) {
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   let end = -1;
@@ -101,9 +104,11 @@ export function readZip(input) {
   if (end < 0) throw new Error('ZIP end of central directory record not found');
   const count = bytes.readUInt16LE(end + 10), directorySize = bytes.readUInt32LE(end + 12), directoryOffset = bytes.readUInt32LE(end + 16);
   if (directoryOffset + directorySize > end) throw new Error('ZIP central directory is out of range');
-  const files = new Map();
+  const files = new Map(), attributes = new Map();
+  files.attributes = attributes;
   for (let offset = directoryOffset, index = 0; index < count; index++) {
     if (bytes.readUInt32LE(offset) !== 0x02014b50) throw new Error(`ZIP central directory entry ${index} is malformed`);
+    const versionMadeBy = bytes.readUInt16LE(offset + 4), externalAttributes = bytes.readUInt32LE(offset + 38);
     const flags = bytes.readUInt16LE(offset + 8), method = bytes.readUInt16LE(offset + 10), crc = bytes.readUInt32LE(offset + 16);
     const compressedSize = bytes.readUInt32LE(offset + 20), size = bytes.readUInt32LE(offset + 24);
     const nameLength = bytes.readUInt16LE(offset + 28), extraLength = bytes.readUInt16LE(offset + 30), commentLength = bytes.readUInt16LE(offset + 32);
@@ -118,16 +123,26 @@ export function readZip(input) {
     if (!data) throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
     if (data.length !== size || crc32(data) !== crc) throw new Error(`ZIP entry ${name} failed its size or CRC-32 check`);
     files.set(name, data);
+    attributes.set(name, {versionMadeBy, externalAttributes});
   }
   return files;
 }
 
-/** Writes ZIP entries below root (entry names were checked by readZip). */
+/** The Unix permission bits an unzip tool restores for an entry, or null (no Unix attributes). */
+export function unixMode({versionMadeBy, externalAttributes}) {
+  const mode = externalAttributes >>> 16;
+  return versionMadeBy >> 8 === 3 && mode ? mode & 0o7777 : null;
+}
+
+/** Writes ZIP entries below root (entry names were checked by readZip) and, like unzip, applies
+ * the Unix permissions recorded for an entry. */
 export async function extractTo(root, files) {
   for (const [name, data] of files) {
     const target = path.join(root, ...name.split('/'));
     await mkdir(path.dirname(target), {recursive:true});
     await writeFile(target, data);
+    const mode = files.attributes?.has(name) ? unixMode(files.attributes.get(name)) : null;
+    if (mode !== null) await chmod(target, mode);
   }
 }
 

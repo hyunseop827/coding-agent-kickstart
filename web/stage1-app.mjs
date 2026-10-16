@@ -1,0 +1,436 @@
+import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,OS_LABELS,createStage1Defaults,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
+import {STAGE1_TEMPLATES} from './stage1-templates.mjs';
+import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
+
+/** Stage-1 page controller (docs/STAGE1_DESIGN.md 8). Controls are found by id and events are
+ * delegated to the document, so a render never replaces a form control: agent slots, panes and
+ * cards are shown or hidden in place, and hidden slots keep their text. The state is saved under
+ * STAGE1_STORAGE_KEY only; the stage-2 keys (workflow-studio.config.v1/v2) are never read, written
+ * or removed. */
+const UNREADABLE_KEY=STAGE1_STORAGE_KEY+'.unreadable';
+// An unreadable value goes to the first of .unreadable, .unreadable.2 … .unreadable.9 that is free
+// (or already holds it), so an earlier kept value is never overwritten.
+const UNREADABLE_SLOTS=9;
+const COMMAND='./workflow';
+const $=id=>document.getElementById(id);
+const templates=STAGE1_TEMPLATES;
+const MAX_IMPORT_BYTES=1024*1024;
+const TEXT_TARGETS={'project-context':['project','context'],'common-instructions':['commonInstructions'],
+  ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-doc-'+id,['agents',id,'roleDocument']]]))};
+
+let state=createStage1Defaults(),storage=null,saveBlocked=false,startNotice=null;
+let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
+const templateRadios=[],treeFolders=new Map();
+
+/** Keeps `raw` under a free .unreadable key (or the one that already holds it); false when it could not be kept. */
+function keepUnreadable(raw){
+  for(let slot=1;slot<=UNREADABLE_SLOTS;slot++){
+    const key=slot===1?UNREADABLE_KEY:`${UNREADABLE_KEY}.${slot}`;
+    let kept;
+    try{kept=storage.getItem(key);}catch{return false;}
+    if(kept===raw)return true;
+    if(kept!==null)continue;
+    try{storage.setItem(key,raw);return true;}catch{return false;}
+  }
+  return false;
+}
+function load(){
+  try{storage=window.localStorage;}catch{storage=null;}
+  let raw=null;
+  try{if(storage)raw=storage.getItem(STAGE1_STORAGE_KEY);}catch{storage=null;}
+  if(!storage){startNotice='이 브라우저에서는 설정을 저장할 수 없습니다.';return;}
+  if(raw===null)return;
+  try{state=normalizeStage1State(JSON.parse(raw));return;}catch{state=createStage1Defaults();}
+  // Keep what could not be read before anything overwrites it.
+  if(!keepUnreadable(raw)){saveBlocked=true;startNotice='저장된 설정을 읽지 못했습니다. 그 내용을 지키려고 이 화면의 설정은 저장하지 않습니다.';return;}
+  try{storage.removeItem(STAGE1_STORAGE_KEY);}catch{}
+  startNotice='저장된 설정을 읽지 못해 새로 시작합니다. 이전 내용은 따로 보관했습니다.';
+}
+
+// Live regions (#save-state, #announcer) are written only when their text changes.
+function setText(element,text){if(element.textContent!==text)element.textContent=text;}
+/** The status line when this page does not save at all; false when it can save. */
+function showNoSaveState(){
+  if(saveBlocked)setText($('save-state'),'저장하지 않음 · 읽지 못한 설정을 보관 중');
+  else if(!storage)setText($('save-state'),'이 브라우저에서는 저장할 수 없습니다');
+  else return false;
+  return true;
+}
+function save(){
+  if(showNoSaveState())return;
+  try{storage.setItem(STAGE1_STORAGE_KEY,JSON.stringify(state));setText($('save-state'),'이 브라우저에 저장됨');}
+  catch{setText($('save-state'),'저장하지 못했습니다 · 저장 공간을 확인하세요');}
+}
+
+function element(tag,className,text){
+  const item=document.createElement(tag);
+  if(className)item.className=className;
+  if(text!==undefined)item.textContent=text;
+  return item;
+}
+/** Replaces the children with text and <code> parts, only when the text differs. */
+function setParts(target,parts){
+  const text=parts.map(part=>typeof part==='string'?part:part.code).join('');
+  if(target.textContent===text)return;
+  target.replaceChildren(...parts.map(part=>typeof part==='string'?document.createTextNode(part):element('code','',part.code)));
+}
+function toast(text){
+  const box=$('toast');
+  box.textContent=text;box.hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{box.hidden=true;},4000);
+}
+/** The toast is visual only; #announcer says the message once (a new node each time). */
+function notify(visual,spoken=visual){
+  toast(visual);
+  $('announcer').replaceChildren(element('span','',spoken));
+}
+
+function selectedTemplate(){
+  return state.mode==='template'?templates.find(item=>item?.id===state.templateId)??null:null;
+}
+/** The agents the page shows in 04 and the download uses. */
+function agentIds(){
+  if(state.mode==='custom')return AGENT_IDS.slice(0,state.agentCount);
+  const template=selectedTemplate();
+  return Array.isArray(template?.agents)?template.agents.map(agent=>agent.id).filter(id=>AGENT_IDS.includes(id)):[];
+}
+function roleName(id){
+  const name=state.mode==='template'?selectedTemplate()?.agents?.find(agent=>agent.id===id)?.roleName:state.agents[id].roleName;
+  return typeof name==='string'&&name.trim()?name.trim():'역할 미작성';
+}
+const folderName=()=>folderNameError(state.project.name)?null:state.project.name;
+
+/** The id of the text control or select for a validateStage1 field; null for os and templateId (radios). */
+function controlId(field){
+  const fixed={'project.name':'project-name','project.context':'project-context','commonInstructions':'common-instructions'}[field];
+  if(fixed)return fixed;
+  const match=/^agents\.([ABC])\.(roleName|roleDocument|cli|model)$/.exec(field);
+  return match?{roleName:'role-name-',roleDocument:'role-doc-',cli:'cli-',model:'model-'}[match[2]]+match[1]:null;
+}
+function controlFor(field){
+  if(field==='os')return $('os-'+(state.os??'macos'));
+  if(field==='templateId')return templateRadios.find(radio=>radio.checked)??templateRadios[0]??$('mode-custom');
+  const id=controlId(field);
+  return id?$(id):null;
+}
+// The inline error under each control (`<id>-error`, linked by aria-describedby); none for the CLI select,
+// which cannot hold a wrong value. The empty template list already says what to do, so it has none either.
+const INLINE_ERRORS=['os-error','project-name-error','project-context-error','template-error',
+  ...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`]),'common-instructions-error',...AGENT_IDS.map(id=>`model-${id}-error`)];
+function inlineErrorId(field){
+  if(field==='os')return 'os-error';
+  if(field==='templateId')return templates.length?'template-error':null;
+  const id=controlId(field),box=id&&id+'-error';
+  return INLINE_ERRORS.includes(box)?box:null;
+}
+/** The text the user typed for a field ('' when nothing): an error on typed text shows before the first press. */
+function typedValue(field){
+  if(field==='project.name')return state.project.name;
+  if(field==='project.context')return state.project.context;
+  if(field==='commonInstructions')return state.commonInstructions;
+  const match=/^agents\.([ABC])\.(roleName|roleDocument|model)$/.exec(field);
+  return match?state.agents[match[1]][match[2]]:'';
+}
+const errorsNow=()=>validateStage1(state,{templates});
+
+/** Writes every form value from the state (on start and on pageshow). */
+function applyValues(){
+  const set=(id,value)=>{const control=$(id);if(control.value!==value)control.value=value;};
+  set('project-name',state.project.name);set('project-context',state.project.context);set('common-instructions',state.commonInstructions);
+  for(const id of AGENT_IDS){
+    const agent=state.agents[id];
+    set('role-name-'+id,agent.roleName);set('role-doc-'+id,agent.roleDocument);set('cli-'+id,agent.cli);set('model-'+id,agent.model);
+  }
+}
+
+function renderTemplateOptions(){
+  const holder=$('template-options');
+  templates.forEach((template,index)=>{
+    const label=element('label','template-option'),radio=element('input');
+    radio.type='radio';radio.name='template-id';radio.id='template-'+(index+1);radio.value=String(template?.id??'');
+    // Like every control in index.html: the browser neither saves nor restores it (renderForm sets it from the state).
+    radio.setAttribute('autocomplete','off');
+    const count=Array.isArray(template?.agents)?template.agents.length:0;
+    label.append(radio,element('span','template-name',String(template?.name??template?.id??'')),element('span','template-meta','담당 '+count+'명'));
+    if(typeof template?.description==='string'&&template.description)label.append(element('span','template-description',template.description));
+    templateRadios.push(radio);holder.append(label);
+  });
+}
+function readonlyText(title,text){
+  const box=element('details','readonly-doc');box.open=true;
+  box.append(element('summary','',title),element('pre','readonly-block',text));
+  return box;
+}
+function renderTemplateDetail(){
+  const template=selectedTemplate(),detail=$('template-detail'),key=template?template.id:null;
+  detail.hidden=!template;
+  if(renderedTemplate===key)return;
+  renderedTemplate=key;
+  if(!template){detail.replaceChildren();return;}
+  // Shipped templates are checked by validateTemplates in npm test; this only reads them.
+  const agents=Array.isArray(template.agents)?template.agents:[],text=value=>typeof value==='string'?value:'';
+  const parts=[element('p','template-summary',`${text(template.name)} · 담당 ${agents.length}명`)];
+  if(text(template.description))parts.push(element('p','template-description',template.description));
+  const roles=element('ol','template-roles');
+  for(const agent of agents){
+    const item=element('li','readonly-role');
+    item.append(element('h3','',`${text(agent?.id)} · ${text(agent?.roleName)}`),readonlyText(`${text(agent?.id)} 역할 문서`,text(agent?.roleDocument)));
+    roles.append(item);
+  }
+  parts.push(roles);
+  parts.push(text(template.commonInstructions).trim()?readonlyText('공통 지침',template.commonInstructions):element('p','template-description','공통 지침 없음'));
+  detail.replaceChildren(...parts);
+}
+
+function renderForm(){
+  // Every radio and select has autocomplete="off", so the browser does not restore an old choice after
+  // back/forward; they also follow the state on every render (and on pageshow), so the screen and the
+  // download cannot disagree.
+  for(const os of ['macos','windows','linux'])$('os-'+os).checked=state.os===os;
+  $('mode-template').checked=state.mode==='template';$('mode-custom').checked=state.mode==='custom';
+  for(const count of [1,2,3])$('count-'+count).checked=state.agentCount===count;
+  for(const radio of templateRadios)radio.checked=state.mode==='template'&&radio.value===state.templateId;
+  for(const id of AGENT_IDS){const cli=$('cli-'+id);if(cli.value!==state.agents[id].cli)cli.value=state.agents[id].cli;}
+
+  const name=state.project.name;
+  setText($('folder-preview-name'),(folderNameError(name)?'프로젝트 이름':name)+'/');
+
+  const template=state.mode==='template',custom=!template;
+  $('template-pane').hidden=!template;$('custom-pane').hidden=!custom;
+  $('template-empty').hidden=!template||templates.length>0;
+  $('template-list').hidden=!template||templates.length===0;
+  renderTemplateDetail();
+  AGENT_IDS.forEach((id,index)=>{$('role-card-'+id).hidden=!(custom&&index<state.agentCount);});
+
+  const ids=agentIds();
+  $('agents-empty').hidden=ids.length>0;
+  for(const id of AGENT_IDS){
+    $('agent-card-'+id).hidden=!ids.includes(id);
+    setText($('agent-role-'+id),roleName(id));
+    const claude=state.agents[id].cli==='claude',model=$('model-'+id);
+    // Only on a change: rewriting `list` while typing would close the browser's suggestion popup.
+    if(claude&&model.getAttribute('list')!=='claude-model-aliases')model.setAttribute('list','claude-model-aliases');
+    else if(!claude&&model.getAttribute('list')!==null)model.removeAttribute('list');
+    setText($('model-help-'+id),claude?'목록의 sonnet·opus·haiku나 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.':'Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.');
+  }
+}
+
+function renderTree(){
+  const paths=listStage1Paths(state,{templates}),key=paths.join('\n');
+  setText($('file-count'),paths.length+'개 파일');
+  if(key===renderedTree)return;
+  renderedTree=key;
+  const tree=$('file-tree'),folder=paths[0].split('/')[0],root={children:new Map()};
+  // Folders keep the open state the user gave them across renders.
+  const expanded=new Map([...treeFolders].map(([path,item])=>[path,item.open]));
+  treeFolders.clear();
+  for(const path of paths){
+    let cursor=root;
+    for(const part of path.split('/').slice(1)){
+      if(!cursor.children.has(part))cursor.children.set(part,{name:part,children:new Map()});
+      cursor=cursor.children.get(part);
+    }
+  }
+  const branch=(parent,prefix)=>{
+    const list=element('ul','tree-list');
+    for(const child of parent.children.values()){
+      const item=element('li');
+      if(child.children.size){
+        const path=prefix+child.name+'/',folderItem=element('details','tree-folder');
+        folderItem.open=expanded.get(path)??true;treeFolders.set(path,folderItem);
+        folderItem.append(element('summary','',child.name+'/'),branch(child,path));item.append(folderItem);
+      }else item.append(element('span','tree-file',child.name));
+      list.append(item);
+    }
+    return list;
+  };
+  tree.replaceChildren(element('div','tree-root',folder+'/'),branch(root,''));
+}
+
+function renderValidation(errors){
+  setText($('draft-state'),errors.length?'작성 중':'다운로드 준비 완료');
+  const shown=showValidation?errors:[],text=shown.map(error=>error.message).join('\n'),box=$('validation-errors');
+  box.hidden=!shown.length;
+  if(text!==shownErrors){
+    shownErrors=text;
+    if(shown.length){const list=element('ul');for(const error of shown)list.append(element('li','',error.message));box.replaceChildren(list);}
+    else box.replaceChildren();
+  }
+  // The alert said how many there were at the last press; once that number is wrong it is emptied
+  // (a removal, which role="alert" does not announce) until the next press says it again.
+  if(alertCount&&shown.length!==alertCount){$('validation-alert').replaceChildren();alertCount=0;}
+  // Under each control: every error after the first press; before it, only errors on text the user typed
+  // (a missing value waits for the press). Those controls also get aria-invalid (radios carry none).
+  const inline=errors.filter(error=>showValidation||typedValue(error.field)!==''),messages=new Map();
+  for(const error of inline){const box=inlineErrorId(error.field);if(box)messages.set(box,[...(messages.get(box)??[]),error.message]);}
+  for(const id of INLINE_ERRORS){const box=$(id),text=(messages.get(id)??[]).join(' ');box.hidden=!text;setText(box,text);}
+  const invalid=inline.map(error=>controlFor(error.field)).filter(control=>control&&control.type!=='radio');
+  for(const control of invalidControls)if(!invalid.includes(control))control.removeAttribute('aria-invalid');
+  for(const control of invalid)if(!invalidControls.includes(control))control.setAttribute('aria-invalid','true');
+  invalidControls=invalid;
+}
+
+/** What the ZIP holds for the current settings (null while they cannot be downloaded). */
+function downloadKey(){
+  try{return JSON.stringify(resolveStage1(state,{templates}));}catch{return null;}
+}
+function renderNextSteps(){
+  const os=state.os,folder=folderName()??'프로젝트 이름',ids=agentIds(),windows=os==='windows',mac=os==='macos';
+  // "<file> 을 내려받았습니다" only while the settings are still those of that ZIP; the steps below always
+  // follow the current settings, so after a change they would describe a different ZIP.
+  const done=$('next-steps-done'),current=Boolean(lastDownload)&&downloadKey()===lastDownload.key;
+  done.hidden=!current;
+  if(current)setParts(done,[{code:lastDownload.fileName},'을 내려받았습니다. 아래 순서로 시작하세요.']);
+  setText($('next-steps-os'),os?OS_LABELS[os]+'에서 이렇게 시작합니다.':'개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.');
+  setParts($('step-unzip'),windows?['받은 ',{code:folder+'.zip'},'을 탐색기에서 "압축 풀기"로 풉니다.']
+    :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
+  setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)에서 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고릅니다.']
+    :mac?['Terminal을 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 Terminal 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
+    :['압축을 풀면 생긴 ',{code:folder},' 폴더에서 터미널을 엽니다.']);
+  $('step-run-cmd').hidden=!windows;
+  setParts($('step-checks'),ids.length===1
+    ?['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.']
+    :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
+  const count=ids.length?ids.length+'개':'담당 수만큼';
+  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다.`);
+}
+
+function render(){
+  renderForm();
+  renderTree();
+  renderValidation(errorsNow());
+  renderNextSteps();
+}
+function changed(){save();render();}
+
+function focusControl(control){
+  if(!control)return;
+  for(let parent=control.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS'&&!parent.open)parent.open=true;
+  control.focus();
+  control.scrollIntoView?.({block:'center'});
+}
+/** Shows the list of what is missing, announces its size once and moves to the first control.
+ * Returns true when something is missing. */
+function showMissing(){
+  const errors=errorsNow();
+  if(!errors.length)return false;
+  showValidation=true;render();
+  // Some are wrong values rather than missing ones, so the count is of items to check.
+  $('validation-alert').replaceChildren(element('span','',`확인이 필요한 항목이 ${errors.length}개 있습니다.`));
+  alertCount=errors.length;
+  focusControl(controlFor(errors[0].field));
+  return true;
+}
+
+function download(){
+  const button=$('download-zip');
+  if(showMissing())return;
+  let zip;
+  try{zip=buildStage1Zip(state,{templates});}
+  catch(error){notify('ZIP을 만들지 못했습니다.','ZIP을 만들지 못했습니다. '+error.message);return;}
+  const url=URL.createObjectURL(new Blob([zip.bytes],{type:'application/zip'}));
+  const link=element('a');link.href=url;link.download=zip.fileName;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+  lastDownload={fileName:zip.fileName,key:downloadKey()};
+  renderNextSteps();
+  button.focus();
+  notify('ZIP을 내려받았습니다.',`${zip.fileName}을 내려받았습니다. 압축을 풀고 ${zip.fileName.slice(0,-4)} 폴더의 터미널에서 ${COMMAND}를 실행하세요.`);
+}
+
+function showPreviewFile(index){
+  const file=previewFiles[index];
+  if(!file)return;
+  setText($('preview-filename'),file.path);
+  $('preview-text').textContent=file.content;
+  for(const [position,button] of [...$('preview-files').children].entries()){
+    button.classList.toggle('active',position===index);
+    if(position===index)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
+  }
+}
+function openPreview(){
+  if(showMissing())return;
+  try{previewFiles=buildStage1Files(state,{templates});}
+  catch(error){notify('내용을 만들지 못했습니다.','내용을 만들지 못했습니다. '+error.message);return;}
+  const folder=previewFiles[0].path.split('/')[0];
+  $('preview-files').replaceChildren(...previewFiles.map((file,index)=>{
+    const button=element('button','preview-file',file.path.slice(folder.length+1));
+    button.type='button';button.dataset.previewIndex=String(index);
+    return button;
+  }));
+  showPreviewFile(0);
+  $('preview-dialog').showModal();
+}
+
+async function copyCommand(){
+  try{await navigator.clipboard.writeText(COMMAND);notify('명령을 복사했습니다.',`${COMMAND} 명령을 복사했습니다.`);}
+  catch{notify(`복사하지 못했습니다. ${COMMAND}를 직접 입력하세요.`);}
+}
+
+async function importFile(input){
+  const file=input.files?.[0],target=importTarget;
+  input.value='';importTarget=null;
+  if(!file||!TEXT_TARGETS[target])return;
+  if(file.size>MAX_IMPORT_BYTES){notify('파일은 1MB 이하로 골라 주세요.');return;}
+  let text;
+  try{text=await file.text();}catch{notify('파일을 읽지 못했습니다.');return;}
+  const path=TEXT_TARGETS[target];
+  let holder=state;
+  for(const key of path.slice(0,-1))holder=holder[key];
+  holder[path.at(-1)]=text;
+  $(target).value=text;
+  changed();
+  notify(`${file.name} 내용을 불러왔습니다.`);
+  $(target).focus();
+}
+
+const INPUTS={'project-name':value=>{state.project.name=value;},'project-context':value=>{state.project.context=value;},'common-instructions':value=>{state.commonInstructions=value;},
+  ...Object.fromEntries(AGENT_IDS.flatMap(id=>[
+    ['role-name-'+id,value=>{state.agents[id].roleName=value;}],
+    ['role-doc-'+id,value=>{state.agents[id].roleDocument=value;}],
+    ['model-'+id,value=>{state.agents[id].model=value;}],
+  ]))};
+
+function onInput(event){
+  const target=event.target,apply=INPUTS[target?.id];
+  if(!apply)return;
+  apply(target.value);changed();
+}
+function onChange(event){
+  const target=event.target;
+  if(target?.id==='text-file'){importFile(target);return;}
+  if(target?.type==='radio'&&!target.checked)return;
+  if(target?.name==='target-os'&&OS_CHOICES.includes(target.value))state.os=target.value;
+  else if(target?.name==='workflow-mode')state.mode=target.value==='template'?'template':'custom';
+  else if(target?.name==='agent-count'&&['1','2','3'].includes(target.value))state.agentCount=Number(target.value);
+  else if(target?.name==='template-id'){state.mode='template';state.templateId=target.value;}
+  else if(/^cli-[ABC]$/.test(target?.id??'')&&CLI_CHOICES.includes(target.value))state.agents[target.id.at(-1)].cli=target.value;
+  else return;
+  changed();
+}
+function onClick(event){
+  const button=event.target?.closest?.('button');
+  if(!button)return;
+  if(button.dataset.closeDialog)$(button.dataset.closeDialog).close();
+  else if(button.dataset.importTarget){importTarget=button.dataset.importTarget;$('text-file').click();}
+  else if(button.dataset.previewIndex!==undefined)showPreviewFile(Number(button.dataset.previewIndex));
+  else if(button.id==='download-zip')download();
+  else if(button.id==='preview-package')openPreview();
+  else if(button.id==='copy-command')copyCommand();
+  else if(button.id==='guide-button')$('guide-dialog').showModal();
+}
+
+load();
+renderTemplateOptions();
+applyValues();
+render();
+// From the start, not only after the first change: the line under the button stays while the toast goes.
+showNoSaveState();
+document.addEventListener('input',onInput);
+document.addEventListener('change',onChange);
+document.addEventListener('click',onClick);
+// Second guard against browser form restoration (autocomplete="off" is the first): pageshow comes after
+// any restored values, and on a back/forward visit, so every control is set from the state once more.
+window.addEventListener('pageshow',()=>{applyValues();render();});
+if(startNotice)notify(startNotice);

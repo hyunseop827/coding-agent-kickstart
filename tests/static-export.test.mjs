@@ -45,6 +45,26 @@ test('static export copies only public assets including modules, and cleans only
   assert.equal((await readdir(root)).includes('.dist-export.lock'),false);
 });
 
+test('the archived stage-2 page stays in web/ for the records server and never reaches dist/',async t=>{
+  // The real web/: the archived page is the old generator, byte for byte, and still loads app.mjs.
+  const archived=await readFile(path.join(publicDirectory,'stage2-builder.html'),'utf8');
+  assert.match(archived,/<script type="module" src="\.\/app\.mjs"><\/script>/);
+  const production=await fixture(t,{production:true}),exported=await exportStatic({projectRoot:production});
+  assert.ok((await readdir(path.join(production,'web'))).includes('stage2-builder.html'),'web/ keeps the archived page');
+  assert.equal(exported.files.includes('stage2-builder.html'),false,'dist/ does not list it');
+  assert.equal((await readdir(exported.outputDir)).includes('stage2-builder.html'),false,'dist/ does not contain it');
+  assert.ok(exported.files.includes('index.html')&&exported.files.includes('stage1-app.mjs')&&exported.files.includes('app.mjs'));
+  // Only that one file at the top of web/: a stale copy in an earlier dist/ is removed, a nested file of the same name is published.
+  const root=await fixture(t);
+  await writeFile(path.join(root,'web','stage2-builder.html'),'<!doctype html><title>archived</title>');
+  await mkdir(path.join(root,'web','docs'));await writeFile(path.join(root,'web','docs','stage2-builder.html'),'nested');
+  await mkdir(path.join(root,'dist'));await writeFile(path.join(root,'dist','stage2-builder.html'),'stale export');
+  const built=await exportStatic({projectRoot:root});
+  assert.deepEqual(built.files,['.nojekyll','_headers','app.mjs','docs/stage2-builder.html','index.html']);
+  assert.deepEqual(await files(built.outputDir),built.files);
+  assert.equal(await readFile(path.join(root,'web','stage2-builder.html'),'utf8'),'<!doctype html><title>archived</title>');
+});
+
 test('sensitive paths accidentally placed in public fail before replacing an existing export',async t=>{
   for(const relative of ['.env.local','credentials.json','private.key','.workflow/runtime/token.json','artifacts/old.zip','server/entry.mjs','_worker.js']) {
     const root=await fixture(t);await mkdir(path.join(root,'dist'));await writeFile(path.join(root,'dist','keep.txt'),'previous export');
@@ -83,7 +103,7 @@ test('an export lock prevents a second writer and is not removed by that writer'
 
 test('production assets resolve from a GitHub Pages-style project subpath without rewriting source',async t=>{
   const root=await fixture(t,{production:true}),built=await exportStatic({projectRoot:root});
-  assert.deepEqual(built.files,[...await files(path.join(root,'web')),'.nojekyll','_headers'].sort());
+  assert.deepEqual(built.files,[...(await files(path.join(root,'web'))).filter(file=>file!=='stage2-builder.html'),'.nojekyll','_headers'].sort());
   const server=createServer(async(request,response)=>{
     const url=new URL(request.url,'http://localhost'),prefix='/workflow-studio/';
     if(!url.pathname.startsWith(prefix)){response.writeHead(404);response.end();return;}
@@ -98,7 +118,7 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
   const html=await(await fetch(base)).text();
   // The empty data: icon is not a request; every file the page loads is relative.
   const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>url!=='data:,');
-  assert.ok(assets.includes('./app.mjs'));
+  assert.deepEqual(assets,['./style.css','./stage1-app.mjs'],'the stage-1 page loads its stylesheet and its own controller only');
   for(const asset of assets){assert.ok(asset.startsWith('./'),'browser assets must use relative URLs');const response=await fetch(new URL(asset,base));assert.equal(response.status,200,asset);}
   assert.equal(await readFile(path.join(built.outputDir,'index.html'),'utf8'),await readFile(path.join(root,'web','index.html'),'utf8'));
   assert.equal((await fetch(new URL('/api/auth/session',base))).status,404,'the fixture hosts files only');
@@ -149,16 +169,19 @@ test('the generated _headers sends the site security headers to every path withi
 });
 
 test('the generator page stays inside that policy: same-origin files only, no inline script, style or handler',async()=>{
-  const html=await readFile(path.join(publicDirectory,'index.html'),'utf8');
-  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-  assert.ok(scripts.length>0);
-  for(const [,attributes,body] of scripts){assert.match(attributes,/\bsrc="\.\/[^"]+"/,'script-src \'self\': every script is a same-origin file');assert.equal(body.trim(),'','no inline script');}
-  assert.doesNotMatch(html,/<style\b/i,'style-src \'self\': no <style> element');
-  assert.doesNotMatch(html,/\sstyle=/i,'no style attribute');
-  assert.doesNotMatch(html,/\son[a-z]+=/i,'no inline event handler');
-  assert.doesNotMatch(html,/\b(?:src|href)="(?:https?:)?\/\//i,'no other-origin URL');
-  // img-src data: exists only for the empty icon that stops the browser's own /favicon.ico request.
-  assert.match(html,/<link rel="icon" href="data:,">/);
+  // The archived stage-2 page is not deployed, but the records server serves it from web/ (checked the same way).
+  for(const page of ['index.html','stage2-builder.html']){
+    const html=await readFile(path.join(publicDirectory,page),'utf8');
+    const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    assert.ok(scripts.length>0);
+    for(const [,attributes,body] of scripts){assert.match(attributes,/\bsrc="\.\/[^"]+"/,'script-src \'self\': every script is a same-origin file');assert.equal(body.trim(),'','no inline script');}
+    assert.doesNotMatch(html,/<style\b/i,'style-src \'self\': no <style> element');
+    assert.doesNotMatch(html,/\sstyle=/i,'no style attribute');
+    assert.doesNotMatch(html,/\son[a-z]+=/i,'no inline event handler');
+    assert.doesNotMatch(html,/\b(?:src|href)="(?:https?:)?\/\//i,'no other-origin URL');
+    // img-src data: exists only for the empty icon that stops the browser's own /favicon.ico request.
+    assert.match(html,/<link rel="icon" href="data:,">/);
+  }
   for(const name of await readdir(publicDirectory))if(name.endsWith('.css')){
     const css=await readFile(path.join(publicDirectory,name),'utf8');
     for(const [,url] of css.matchAll(/url\(\s*["']?([^"')]+)/g))assert.ok(url.startsWith('./'),name+': font-src \'self\': '+url);
