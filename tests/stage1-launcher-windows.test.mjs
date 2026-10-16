@@ -150,10 +150,24 @@ test('a path with [ or ] stops in workflow.cmd before Windows PowerShell 5.1, wh
     assert.doesNotMatch(viaCmd.stdout,/mode=dry-run/,parent+' cmd: no launcher ran');
     assert.ok(viaCmd.stdout.trim().length>0||/contains \[ or \]/.test(viaCmd.stderr),parent+' cmd: the note was shown');
     // From PowerShell, ./workflow reaches workflow.cmd (or 5.1 may not resolve it at all): no launcher runs either way.
-    const viaPowerShell=spawnSync(POWERSHELL,['-NoLogo','-NoProfile','-Command','./workflow --dry-run; if ($null -eq $LASTEXITCODE) { exit 99 }; exit $LASTEXITCODE'],{cwd:project.root,encoding:'utf8',env:project.env,timeout:RUN_LIMIT});
-    t.diagnostic(parent+' PowerShell exit '+viaPowerShell.status);
-    assert.notEqual(viaPowerShell.status,0,parent+' PowerShell: '+viaPowerShell.stdout+viaPowerShell.stderr);
-    assert.doesNotMatch(viaPowerShell.stdout,/mode=dry-run/,parent+' PowerShell: no launcher ran');
+    // The shell is first put literally in the folder (Set-Location -LiteralPath, the path comes through the
+    // environment): 5.1 then resolves ./workflow as a pattern, and in 'set [2]' it starts the sibling 'set 2'
+    // folder's workflow.cmd, which must stop on the [ ] of the caller's current folder (%CD%).
+    const literal=spawnSync(POWERSHELL,['-NoLogo','-NoProfile','-Command','Set-Location -LiteralPath $env:WS_TEST_ROOT; ./workflow --dry-run; if ($null -eq $LASTEXITCODE) { exit 99 }; exit $LASTEXITCODE'],{cwd:project.base,encoding:'utf8',env:{...project.env,WS_TEST_ROOT:project.root},timeout:RUN_LIMIT});
+    t.diagnostic(parent+' PowerShell exit '+literal.status);
+    assert.notEqual(literal.status,0,parent+' PowerShell: '+literal.stdout+literal.stderr);
+    assert.doesNotMatch(literal.stdout,/mode=dry-run/,parent+' PowerShell: no launcher ran');
+    // Started with the folder as its process working folder, 5.1 itself can resolve its first location as a
+    // pattern: for 'set [2]' it then starts in the sibling 'set 2' folder (first Windows CI run, 2026-10-17)
+    // and every relative path, ./workflow included, is that folder's. Nothing can run for the [ ] project.
+    const started=spawnSync(POWERSHELL,['-NoLogo','-NoProfile','-Command','Write-Host ("location=" + (Get-Location).ProviderPath); ./workflow --dry-run; if ($null -eq $LASTEXITCODE) { exit 99 }; exit $LASTEXITCODE'],{cwd:project.root,encoding:'utf8',env:project.env,timeout:RUN_LIMIT});
+    const location=(started.stdout.match(/^location=(.*)$/m)||[])[1];
+    t.diagnostic(parent+' PowerShell started in '+location+', exit '+started.status);
+    assert.ok(!started.stdout.split(/\r?\n/).includes('root='+project.root),parent+': no launcher ran for the [ ] project');
+    if(location===project.root){
+      assert.notEqual(started.status,0,parent+' PowerShell: '+started.stdout+started.stderr);
+      assert.doesNotMatch(started.stdout,/mode=dry-run/,parent+' PowerShell: no launcher ran');
+    }else if(sibling)assert.equal(location,sibling,parent+': 5.1 started in the sibling the pattern matched');
     assert.ok(!existsSync(path.join(project.root,'.workflow','runtime')),parent);
     if(sibling)assert.ok(!existsSync(path.join(sibling,'.workflow','runtime')),'the sibling project is untouched');
   }
