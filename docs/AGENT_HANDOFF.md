@@ -71,7 +71,7 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 2026-10-17 새 1단계(main 반영·배포 완료) 기준입니다. 반박형 검토 2회, main 병합(`9f046da`), CI 첫 결과로 드러난 문제 수정(`7d4d508`·`3c1520a`)까지 끝났고, GitHub CI `test`·`e2e`·`windows`가 모두 통과했습니다([MVP_STATUS](MVP_STATUS.md) 맨 위 절).
 
-1. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 이 Mac에는 공식 `claude`·`codex`가 PATH에 없습니다(앱 안의 CLI만 있음). 실제 모델 호출은 사용자 승인 뒤에만 합니다. 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
+1. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** macOS 담당 2명(설명 채움·빈 경우)은 2026-10-17에 확인했습니다(MVP_STATUS). 남은 것은 [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 이 Mac에는 공식 `claude`·`codex`가 PATH에 없습니다(앱 안의 CLI만 있음). 실제 모델 호출은 사용자 승인 뒤에만 합니다. 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
 2. **Windows 실제 PC:** CI가 Windows PowerShell 5.1·cmd·실제 `Start-Process` 창을 확인했지만, 기본 터미널(Windows Terminal) 창 모양, Smart App Control·그룹 정책, 탐색기 "압축 풀기"의 한글 폴더 이름은 실제 PC에서만 확인할 수 있습니다(설계 10절).
 3. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 템플릿(사용자가 가져옴). 템플릿은 `web/stage1-templates.mjs`의 `STAGE1_TEMPLATES`에 넣고 `validateTemplates`가 `npm test`에서 검사합니다.
 4. **병합 규칙 그대로:** 기능 브랜치에서 작업 → `npm test`(Mac에서는 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도)와 `npm run test:e2e` 통과 → 반박형 검토 → `--no-ff` 병합 → push 뒤 CI(`windows` 포함)와 배포 확인.

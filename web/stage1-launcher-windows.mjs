@@ -1,4 +1,4 @@
-import {CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
 import {isSafePrompt} from './stage1-prompts.mjs';
 
 /** Stage-1 Windows scripts (docs/STAGE1_DESIGN.md 7): workflow.cmd starts .workflow/start/launch.ps1
@@ -163,7 +163,7 @@ const HEADER=String.raw`# Workflow Studio launcher for Windows PowerShell 5.1 (g
 const BODY=String.raw`
 $LF = [string][char]10
 $CliLabels = @{ claude = 'Claude Code'; codex = 'Codex' }
-$SessionVariables = @('CLAUDECODE', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE', 'CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY')
+$SessionVariables = @(${AGENT_SESSION_ENV_VARS.map(name=>"'"+name+"'").join(', ')})
 $StartVariables = @('WORKFLOW_STUDIO_CLI', 'WORKFLOW_STUDIO_MODEL', 'WORKFLOW_STUDIO_PROMPT', 'WORKFLOW_STUDIO_TITLE', 'WORKFLOW_STUDIO_ROOT')
 $LauncherVariables = @('PSExecutionPolicyPreference')
 $ContextFile = '.workflow/PROJECT_CONTEXT.md'
@@ -240,6 +240,7 @@ function Test-InRepository {
 function Clear-SessionEnvironment {
   foreach ($name in ($SessionVariables + $StartVariables + $LauncherVariables)) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
   if ($env:TERM -eq 'dumb') { Remove-Item -LiteralPath 'Env:TERM' -ErrorAction SilentlyContinue }
+  if ($env:GIT_EDITOR -eq 'true') { Remove-Item -LiteralPath 'Env:GIT_EDITOR' -ErrorAction SilentlyContinue }
 }
 
 # The marker anywhere in the file means empty, the same rule as the macOS launcher and the page.
@@ -485,6 +486,7 @@ else {
     $prompt = Get-StartPrompt $chosen $true
     Write-Host ''
     Write-Host ($chosen.Id + ' 담당과 프로젝트 설명을 정리합니다. 끝나면 CLI를 종료하세요(Claude Code는 /exit, Codex는 /quit). 그다음 담당 창들이 열립니다.')
+    Write-Host '${CLAUDE_TRUST_HINT.replaceAll("'","''")}'
     Write-Host ''
     Clear-SessionEnvironment
     # The CLI runs in this console; its raw input mode keeps Ctrl+C a key press for the CLI.
@@ -539,6 +541,7 @@ Write-Host ''
 Write-Host ('담당 창을 열었습니다: ' + ($Opened -join ' '))
 Write-Host '각 창에서 담당이 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다.'
 if ($HasMenu) { Write-Host '담당끼리 넘길 내용은 받을 담당의 창에 직접 옮겨 주세요.' }
+if (@($Agents | Where-Object { $_.Cli -eq 'claude' }).Count -gt 0) { Write-Host '${CLAUDE_TRUST_HINT.replaceAll("'","''")}' }
 Write-Host '모델은 각 CLI 안에서 /model 로 바꿀 수 있습니다. ./workflow 를 다시 실행하면 창이 새로 열립니다.'
 exit 0
 `;

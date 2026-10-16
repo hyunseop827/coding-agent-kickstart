@@ -313,7 +313,7 @@ function renderNextSteps(){
     ?['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.']
     :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
   const count=ids.length?ids.length+'개':'담당 수만큼';
-  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요.`);
+  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
 }
 
 function render(){

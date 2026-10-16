@@ -96,6 +96,7 @@ test('the page loads only its stylesheet and stage1-app.mjs, inside the site pol
   const guide=/<dialog id="guide-dialog"[\s\S]*?<\/dialog>/.exec(html)[0];
   assert.match(guide,/<pre>\.\/workflow<\/pre>/);
   assert.match(guide,/cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/);
+  assert.match(guide,/Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요\./);
 });
 
 class FakeElement{
@@ -547,5 +548,5 @@ test('a Claude Code alias left under Codex is said under the model field; the Wi
   // Windows 10 without Windows Terminal has no "터미널에서 열기"; the address bar opens PowerShell everywhere.
   await page.choose('os-windows');
   assert.match(page.$('step-open').textContent,/"터미널에서 열기"를 고르거나 주소 표시줄에 powershell을 입력하고 Enter를 누릅니다\./);
-  assert.match(page.$('step-windows').textContent,/폴더 신뢰나 로그인을 물으면 그 창에서 답하세요/);
+  assert.match(page.$('step-windows').textContent,/폴더 신뢰나 로그인을 물으면 그 창에서 답하세요\. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요\./);
 });

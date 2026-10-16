@@ -1,10 +1,10 @@
-import {AGENT_IDS,CLI_CHOICES,CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
+import {AGENT_IDS,AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT as TRUST_HINT,CLI_CHOICES,CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
 import {isSafePrompt} from './stage1-prompts.mjs';
 
 /** Stage-1 POSIX sh scripts (docs/STAGE1_DESIGN.md 6). The launcher embeds spec tokens only (agent
  * IDs, CLI names, model IDs, fixed ASCII prompts and .workflow paths); menu labels are read from
  * .workflow/start/menu.txt at run time and printed as they are. */
-export const POSIX_ENV_VARS=Object.freeze(['CLAUDECODE','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN','CODEX_SESSION_ID','CODEX_THREAD_ID','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY']);
+export const POSIX_ENV_VARS=AGENT_SESSION_ENV_VARS;
 const sq=value=>"'"+value.replaceAll("'","'\\''")+"'";
 // String.raw cannot hold a bare `${`, so the sh source writes ${D}{x} for the sh expansion ${x}.
 const D='$';
@@ -26,7 +26,7 @@ function checked(spec){
 /** The macOS `workflow`: cd to its folder, arguments, OS, required files, CLIs, Git, project
  * context (setup session in this terminal), then one Terminal window per agent. */
 export function posixLauncher(spec){
-  const {agents,multi,files,clis}=checked(spec),ids=agents.map(agent=>agent.id);
+  const {agents,multi,files,clis}=checked(spec),ids=agents.map(agent=>agent.id),claude=clis.includes('claude');
   const loads=agents.map(agent=>`    ${agent.id}) CLI=${agent.cli} MODEL=${sq(agent.model??'')} WINDOW_PROMPT=${sq(agent.windowPrompt)}${multi?' SETUP_PROMPT='+sq(agent.setupPrompt):''} ;;`).join('\n');
   const picks=agents.map((agent,index)=>`      ${index?'':"''|"}${index+1}|${agent.id}|${agent.id.toLowerCase()}) PICK=${agent.id} ;;`).join('\n');
   const setup=multi?String.raw`
@@ -54,7 +54,8 @@ ${picks}
     esac
   done
   load_agent "$PICK"; cli_path "$CLI"
-  say '' "$PICK 담당과 프로젝트 설명을 정리합니다. 끝나면 CLI를 종료하세요(Claude Code는 /exit, Codex는 /quit). 그다음 담당 창들이 열립니다." ''
+  say '' "$PICK 담당과 프로젝트 설명을 정리합니다. 끝나면 CLI를 종료하세요(Claude Code는 /exit, Codex는 /quit). 그다음 담당 창들이 열립니다." \
+    "${TRUST_HINT}" ''
   set -- "$SETUP_PROMPT"
   if [ -n "$MODEL" ]; then set -- --model "$MODEL" "$@"; fi
   # An empty handler (not an ignore) keeps this script alive on Ctrl+C; the CLI still gets SIGINT.
@@ -134,9 +135,17 @@ in_repo(){
 }
 # The marker anywhere in the file means empty, the same rule as launch.ps1 and the page.
 context_empty(){ grep -Fq -e "$MARKER" .workflow/PROJECT_CONTEXT.md 2>/dev/null; }
+# A Terminal that is not running yet starts with the environment of the open command, and every window
+# it opens later inherits that. Only the basics go along, so the markers of an agent session the user
+# may have started ./workflow from never reach the agent windows.
+open_terminal(){
+  o=$(command -v open) || return 1
+  env -i ${D}{PATH+"PATH=$PATH"} "$o" -a Terminal "$1"
+}
 clean_env(){
   unset $ENV_VARS
   if [ "$TERM" = dumb ]; then unset TERM; fi
+  if [ "${D}{GIT_EDITOR-}" = true ]; then unset GIT_EDITOR; fi
 }
 # $1 question, $2 answer for Enter (y|n). Returns 0 yes, 1 no, 2 no answer (EOF or three bad answers).
 ask_yes_no(){
@@ -179,6 +188,7 @@ write_command(){
     "[ -f .workflow/START-$1.md ] || { printf '%s\\n' '프로젝트 폴더를 찾지 못했습니다. 프로젝트 폴더에서 ./workflow 를 다시 실행하세요.' >&2; exit 1; }" \
     "unset $ENV_VARS" \
     'if [ "$TERM" = dumb ]; then unset TERM; fi' \
+    'if [ "${D}{GIT_EDITOR-}" = true ]; then unset GIT_EDITOR; fi' \
     "$path_line" \
     "printf '\\033]0;%s\\007' 'Workflow $1'" \
     "$title_env" \
@@ -300,7 +310,7 @@ done
 opened= failed=
 for id in $AGENTS; do
   f=$ROOT/.workflow/runtime/start/$id.command
-  if open -a Terminal "$f"; then opened="$opened $id"
+  if open_terminal "$f"; then opened="$opened $id"
   else
     failed="$failed $id"; quote "$f"
     warn "$id 담당 창을 열지 못했습니다. 새 Terminal 창에서 다음 명령을 실행하세요:" "  $Q"
@@ -309,7 +319,8 @@ done
 if [ -n "$opened" ]; then
   say '' "담당 창을 열었습니다:$opened" '각 창에서 담당이 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다.'${multi?String.raw` \
     '담당끼리 넘길 내용은 받을 담당의 창에 직접 옮겨 주세요.'`:''} \
-    '모델은 각 CLI 안에서 /model 로 바꿀 수 있습니다. ./workflow 를 다시 실행하면 창이 새로 열립니다.'
+    '모델은 각 CLI 안에서 /model 로 바꿀 수 있습니다. ./workflow 를 다시 실행하면 창이 새로 열립니다.'${claude?String.raw` \
+    "${TRUST_HINT}"`:''}
 fi
 if [ -n "$failed" ]; then exit 1; fi
 exit 0
