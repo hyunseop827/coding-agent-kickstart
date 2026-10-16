@@ -21,7 +21,7 @@ export function encodePowerShellCommand(script){
   return out;
 }
 
-const BRACKET_SCRIPT="Write-Host '이 폴더의 경로(바깥 폴더 포함)에 [ 또는 ]가 들어 있어 멈춥니다. Windows PowerShell 5.1은 이런 경로의 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있습니다. 경로에 [ ]가 없는 곳으로 프로젝트 폴더를 옮긴 뒤 다시 실행하세요.'\nexit 0\n";
+const BRACKET_SCRIPT="Write-Host '현재 폴더나 이 폴더의 경로(바깥 폴더 포함)에 [ 또는 ]가 들어 있어 멈춥니다. Windows PowerShell 5.1은 이런 경로의 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있습니다. 경로에 [ ]가 없는 곳으로 프로젝트 폴더를 옮긴 뒤 다시 실행하세요.'\nexit 0\n";
 const UNC_SCRIPT="Write-Host '이 폴더의 경로가 \\\\로 시작해(네트워크 공유, WSL 폴더 등) 멈춥니다. cmd는 이런 경로를 현재 폴더로 쓸 수 없어 이 폴더에서는 실행할 수 없습니다. C:\\work처럼 드라이브 문자로 시작하는 폴더로 프로젝트 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: Z:)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.'\nexit 0\n";
 /** A fixed Korean note through Windows PowerShell (an encoded command, so the .cmd stays ASCII), or
  * one English line when it cannot run; either way exit code 1. */
@@ -39,7 +39,9 @@ const noteLines=(label,script,english)=>[
  * cmd cannot use a UNC path (\\server\share, \\wsl.localhost\...) as its current folder, so such a
  * folder stops first with a note instead of cd's English error. Windows PowerShell 5.1 resolves a
  * -File path as a wildcard pattern before the literal path, so [ or ] anywhere in the folder's
- * path can stop the launcher or run another folder's launch.ps1; such a path stops here too. */
+ * path can stop the launcher or run another folder's launch.ps1; such a path stops here too. PowerShell
+ * itself resolves ./workflow the same way, so in a 'set [2]' folder it can start a sibling 'set 2'
+ * folder's workflow.cmd; the caller's current folder (kept as the working folder) is checked as well. */
 export function windowsEntryCmd(){
   return lines([
     '@echo off',
@@ -47,6 +49,8 @@ export function windowsEntryCmd(){
     'rem Workflow Studio: runs .workflow\\start\\launch.ps1 with Windows PowerShell 5.1 and returns its exit code.',
     'rem From PowerShell 7, PSModulePath starts with modules for PowerShell 7. Unset, 5.1 builds its own default.',
     'set "PSModulePath="',
+    'rem The folder the caller was in: PowerShell 5.1 may have resolved ./workflow in a [ ] folder to a similar sibling.',
+    'set "WS_CWD=%CD%"',
     'set "WS_PATH=%~dp0"',
     'rem cmd cannot enter a UNC folder, and npm CLI launchers would run elsewhere from one.',
     'if "%WS_PATH:~0,2%"=="\\\\" goto unc',
@@ -56,12 +60,15 @@ export function windowsEntryCmd(){
     'set "WS_PLAIN=%WS_PATH:[=%"',
     'set "WS_PLAIN=%WS_PLAIN:]=%"',
     'if not "%WS_PLAIN%"=="%WS_PATH%" goto brackets',
+    'set "WS_PLAIN=%WS_CWD:[=%"',
+    'set "WS_PLAIN=%WS_PLAIN:]=%"',
+    'if not "%WS_PLAIN%"=="%WS_CWD%" goto brackets',
     `"${POWERSHELL}" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\\start\\launch.ps1" %*`,
     'exit /b %ERRORLEVEL%',
     ':missing',
     '>&2 echo workflow: .workflow\\start\\launch.ps1 was not found. Extract the whole ZIP first, then run workflow in the extracted folder.',
     'exit /b 1',
-    ...noteLines('brackets',BRACKET_SCRIPT,'The folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.'),
+    ...noteLines('brackets',BRACKET_SCRIPT,'The current folder or the project folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.'),
     ...noteLines('unc',UNC_SCRIPT,'The folder path starts with \\\\, such as a network share or a WSL folder, which cmd cannot use. Move the project folder to a drive letter path such as C:\\work, then run workflow again.'),
   ]);
 }
