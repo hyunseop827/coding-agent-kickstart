@@ -25,7 +25,7 @@
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
-| 1단계 (1차 MVP) | 웹(개발 OS, 담당 1~3명의 역할·CLI·모델) → ZIP 다운로드 → 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)가 담당별 새 창에서 공식 CLI를 열고 자기 문서를 읽힘. 사용자 PC에는 CLI만 필요 | 2026-10-17 이 구성으로 교체(main 병합 전). 실제 PC 검증과 Windows CI job의 첫 결과 전 |
+| 1단계 (1차 MVP) | 웹(개발 OS, 담당 1~3명의 역할·CLI·모델) → ZIP 다운로드 → 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)가 담당별 새 창에서 공식 CLI를 열고 자기 문서를 읽힘. 사용자 PC에는 CLI만 필요 | 2026-10-17 이 구성으로 교체(main 병합 전). 실제 PC·실제 CLI 검증과 Windows CI job의 첫 결과 전. Windows CI 결과를 병합 전에 얻을지는 사용자 결정 대기([설계 9절](docs/STAGE1_DESIGN.md#9-검증-계획)) |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 프리셋 보류. 자동 인계·작업 현황·웹 기록은 코드 보관, 1차 화면에서는 숨김 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
@@ -63,7 +63,7 @@ npm run build
 
 ### 브라우저 E2E
 
-`npm run test:e2e`는 `npm run build` 뒤 `dist/`를 임시 로컬 정적 서버(무작위 포트)로 띄우고 headless Chromium의 데스크톱 1440px·모바일 390px에서 1단계 화면(`web/index.html` + `stage1-app.mjs`)의 흐름을 확인합니다(시험 24개, 약 17초). 확인 내용: 콘솔 오류·실패 요청·`/api`·2단계 모듈(`package.mjs`·`app.mjs`) 요청 0, 개발 OS 선택(Linux는 선택 불가, 키보드 이동), 사용법·파일 미리보기 대화상자(Escape·포커스 복귀), 입력 누락 목록의 화면 순서와 포커스, 직접 작성 담당 1·2·3명의 카드 수와 CLI·모델 칸, 빈 템플릿 안내와 시험용 템플릿 목록(브라우저에서 `stage1-templates.mjs`를 바꿔 끼움)의 읽기 전용 역할과 그 ZIP, macOS·Windows ZIP의 파일 목록·내용·권한(`workflow`만 0755)과 줄 끝·BOM, 받은 macOS ZIP을 공백·한글 경로에 풀어 스텁 명령으로 실행한 `./workflow --dry-run`, 다운로드 뒤 시작 안내(설정을 바꾸면 받은 파일 이름 줄이 사라짐)와 `./workflow` 복사, 새로고침 뒤 입력 유지, 뒤로·앞으로 이동 뒤 라디오·CLI 선택과 ZIP의 일치(다른 탭이 설정을 바꾼 경우, 브라우저 저장이 막힌 경우), 잘못된 값의 칸별 오류와 표시, Chromium 접근성 트리의 펼침 상자·모델 칸 이름, 2단계 저장 구성(`workflow-studio.config.v2`)을 건드리지 않음과 읽지 못한 1단계 저장값 보관, 가로 넘침 없음. 실제 AI 모델이나 CLI 창은 실행하지 않습니다.
+`npm run test:e2e`는 `npm run build` 뒤 `dist/`를 임시 로컬 정적 서버(무작위 포트)로 띄우고 headless Chromium의 데스크톱 1440px·모바일 390px에서 1단계 화면(`web/index.html` + `stage1-app.mjs`)의 흐름을 확인합니다(시험 24개, 약 17초). 확인 내용: 콘솔 오류·실패 요청·`/api`·2단계 모듈(`package.mjs`·`app.mjs`) 요청 0, 개발 OS 선택(Linux는 선택 불가, 키보드 이동), 사용법·파일 미리보기 대화상자(Escape·포커스 복귀), 입력 누락 목록의 화면 순서와 포커스, 직접 작성 담당 1·2·3명의 카드 수와 CLI·모델 칸, 빈 템플릿 안내와 시험용 템플릿 목록(브라우저에서 `stage1-templates.mjs`를 바꿔 끼움)의 읽기 전용 역할과 그 ZIP, macOS·Windows ZIP의 파일 목록·내용·권한(모든 항목이 made by Unix, `workflow`만 0755·나머지 0644)과 줄 끝·BOM, 받은 macOS ZIP을 공백·한글 경로에 풀어 스텁 명령으로 실행한 `./workflow --dry-run`, 다운로드 뒤 시작 안내(설정을 바꾸면 받은 파일 이름 줄이 사라짐)와 `./workflow` 복사, 새로고침 뒤 입력 유지, 뒤로·앞으로 이동 뒤 라디오·CLI 선택과 ZIP의 일치(다른 탭이 설정을 바꾼 경우 — 이 탭은 저장을 멈춤, 브라우저 저장이 막힌 경우), 잘못된 값과 Codex에 남은 Claude Code 별칭의 칸별 오류와 표시, Chromium 접근성 트리의 펼침 상자·모델 칸 이름, 2단계 저장 구성(`workflow-studio.config.v2`)을 건드리지 않음과 읽지 못한 1단계 저장값 보관, 가로 넘침 없음. 실제 AI 모델이나 CLI 창은 실행하지 않습니다.
 
 임시 서버는 배포와 같은 보안 헤더(`dist/_headers`)를 붙이므로 CSP 위반이나 헤더 관련 콘솔 경고가 있으면 시험이 실패하고, 다른 출처의 iframe에 페이지가 뜨지 않는지도 확인합니다. 접근성은 axe-core로 첫 화면·사용법과 파일 미리보기 대화상자·입력 누락 목록·잘못된 모델 ID·담당 3명·템플릿 선택·빈 템플릿 목록에서 위반 0을 확인합니다.
 
@@ -124,7 +124,7 @@ Cloudflare 대시보드에서 Worker `ai-workflow-studio`의 빌드 설정값:
 | Root directory | `/` (저장소 최상위) |
 | Node.js 버전 | 최상위 `.node-version`(`22`) |
 
-Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트·빌드(job `test`)와, 그 뒤 브라우저 E2E(job `e2e`, 실패 시 스크린샷 업로드)를 확인하며 배포하지 않습니다. **브라우저 E2E는 Cloudflare 빌드 명령에 들어 있지 않으므로 E2E 실패는 배포를 막지 않습니다.** 위 [병합 전 확인](#main-병합-전-확인-작업-규칙)을 지킵니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
+Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트·빌드(job `test`), 그 뒤 브라우저 E2E(job `e2e`, 실패 시 스크린샷 업로드), 그리고 `windows-latest`에서 1단계 실행기 시험(job `windows`, `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창)을 확인하며 배포하지 않습니다. `windows` job은 2026-10-17에 추가했고 아직 한 번도 돌지 않았습니다. 원격에는 main만 두므로 첫 결과는 main push(곧 배포)와 함께 나옵니다([설계 9절](docs/STAGE1_DESIGN.md#9-검증-계획), 병합 전 결과를 얻을지는 사용자 결정 대기). **브라우저 E2E는 Cloudflare 빌드 명령에 들어 있지 않으므로 E2E 실패는 배포를 막지 않습니다.** 위 [병합 전 확인](#main-병합-전-확인-작업-규칙)을 지킵니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
 
 ## 문서
 

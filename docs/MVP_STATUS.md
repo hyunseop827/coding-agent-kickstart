@@ -6,8 +6,17 @@
 
 브랜치 `feature/mvp1-no-node-start`에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)대로 바꿨습니다. `/`는 새 1단계 화면(개발 OS, 담당 1~3명, 템플릿/직접 작성)이고, ZIP에는 `.mjs`가 없으며 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)로 시작합니다. 예전 생성기는 `web/stage2-builder.html`로 보관하고 공개 배포에서 뺐습니다. **이 브랜치를 main에 병합하면 배포되는 흐름이 바뀌므로**, 아래 2026-10-15 절의 `node workflow.mjs start` 흐름은 그때부터 이력(보관한 2단계 생성기의 ZIP)입니다.
 
-- 자동 시험(이 Mac, 2026-10-17, 화면 검토 지적 반영 뒤): `npm test` 530개 중 500 통과·30 skip·실패 0, `npm run test:e2e` 24/24, `node --test tests/mvp1-zip-text.test.mjs` 7/7.
-- 실제 PC(새 1단계 ZIP의 실제 Terminal·Windows 창, 실제 CLI)와 Windows CI job의 첫 결과는 아직 없습니다(설계 문서 9·10절).
+- 자동 시험(이 Mac, 2026-10-17, 화면 검토 지적 반영 뒤): `npm test` 530개 중 500 통과·30 skip·실패 0, `npm run test:e2e` 24/24, `node --test tests/mvp1-zip-text.test.mjs` 7/7. 이 실행은 pwsh 없이 돌았으므로 30 skip에 `tests/stage1-windows-format.test.mjs`의 PowerShell 7 동작 시험 14개가 모두 들어 있습니다. 즉 이 수치에는 `launch.ps1` 동작 근거가 없습니다(아래 반박형 검토 뒤 기록에서 따로 돌림).
+- **반박형 검토 1차 반영 뒤(2026-10-17, 이 Mac, macOS 27.0.1 / Node 22.23.3, `/usr/bin/unzip` 6.00 Apple):** 지적 19개를 고치거나 문서로 정리했습니다(폴더 이름의 `[ ]`·백틱 금지와 `workflow.cmd`의 경로 `[ ]` 확인, 실행기 Bypass(`PSExecutionPolicyPreference`)가 CLI·창으로 퍼지지 않게 함, 1단계 ZIP 모든 항목을 made by Unix로(macOS `unzip`이 한글 폴더를 풀지 못했음), Claude Code 창의 제목 유지, `.workflow/runtime/start` 확인을 Git 앞으로, 다른 탭 덮어쓰기 방지, 불러온 CRLF 정리, Codex에 남은 Claude Code 별칭 오류, Windows 터미널 여는 방법·CLI 신뢰 확인 안내, 첫 지시의 언어 문장과 Windows Codex 읽기 지시 보강, 문서 갱신). 근거 구분: 모두 자동 시험이며 실제 CLI·실제 창·Windows 실행은 없습니다.
+  - `npm test`(pwsh 없음): 536개 중 506 통과·30 skip·실패 0. skip: 1단계 Windows 전용 10(`tests/stage1-launcher-windows.test.mjs`), 1단계 pwsh 동작 14, 2단계 6(Windows 전용 3, Windows PowerShell 전용 1, Linux 전용 1, PATH에 pwsh 없음 1).
+  - `WORKFLOW_TEST_PWSH=<portable PowerShell 7.6.7> npm test`: 536개 중 520 통과·16 skip·실패 0. `tests/stage1-windows-format.test.mjs`는 21/21(제한 언어 모드 실행, 사본 바이트 비교, stderr 비어 있음). 이것은 PowerShell 7 근거이며 Windows PowerShell 5.1 근거가 아닙니다.
+  - `npm run test:e2e` 24/24(빌드 `38 public files`), `tests/mvp1-zip-text.test.mjs` 7/7(2단계 ZIP 바이트 불변).
+  - 새 시험이 수정 전 동작을 잡는지 일부러 되돌려 확인: `trap '' INT`, `.command`의 제목 변수 삭제, 폴더 확인을 창 단계로 되돌림, `Clear-SessionEnvironment`를 창 반복 밖으로 옮김, `PSExecutionPolicyPreference` 지우기 삭제, 창의 `-ExecutionPolicy Bypass` 복원, ZIP 항목 권한 기본값 삭제, 불러오기 CRLF 정리 삭제, 다른 탭 확인 삭제 — 각각 해당 시험이 실패했습니다.
+  - 건너뛰는 곳: Cloudflare 빌드와 GitHub `test`(ubuntu) job에는 pwsh·`script`가 없을 수 있어 그 시험은 skip될 수 있고, `windows-latest`에서는 POSIX·pwsh-on-POSIX 시험이 skip되고 Windows 전용 시험만 돕니다.
+- **반박형 검토 2차 반영 뒤(2026-10-17, 이 Mac):** 지적 4개를 고쳤습니다. (1) macOS 창은 CLI가 끝나면 Terminal이 붙인 `; exit`으로 끝났음 → CLI를 자식으로 돌리고(`trap ':' INT`) 끝나면 `exec "${SHELL:-/bin/sh}" -i`로 프로젝트 폴더의 셸을 남김. (2) 창이 실행기의 PATH를 받지 못해 npm 설치 CLI(`#!/usr/bin/env node`)가 창에서만 실패할 수 있었음 → `.command`에 실행기의 PATH를 씀. (3) `workflow.cmd`가 UNC 경로(네트워크 공유·WSL 폴더)에서 cmd의 영어 오류로만 멈췄음 → `cd` 전에 확인해 한국어 안내와 README 문제 해결 줄. (4) Windows Codex 사본이 문서마다 한 줄이라 Codex가 긴 출력의 가운데를 자르면 되읽을 수 없었음 → 문서 한 줄을 JSON 한 줄(`lines`, 500자 넘는 줄은 나눔)로, 첫 지시·START 문서에 줄 범위 읽기. 근거 구분: 모두 자동 시험이며 실제 Terminal 창·실제 CLI·Windows 실행은 없습니다(UNC 시험은 Windows 전용이라 여기서는 skip).
+  - `npm test`(pwsh 없음): 540개 중 509 통과·31 skip·실패 0. `WORKFLOW_TEST_PWSH=<portable PowerShell 7.6.7> npm test`: 540개 중 523 통과·17 skip·실패 0(`tests/stage1-windows-format.test.mjs` 22/22, 긴 한국어 역할 문서 사본의 바이트 비교 포함). `npm run test:e2e` 24/24(빌드 `38 public files`).
+  - 새 시험이 수정 전 동작을 잡는지 되돌려 확인: `.command`의 PATH 줄 삭제, `exec` 복원, `trap ':' INT` 삭제 — 각각 해당 시험이 실패했습니다.
+- 실제 PC(새 1단계 ZIP의 실제 Terminal·Windows 창, 실제 CLI)와 Windows CI job의 첫 결과는 아직 없습니다(설계 문서 9·10절). Windows CI 결과를 병합 전에 얻을지는 사용자 결정 대기입니다(설계 9절).
 
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
