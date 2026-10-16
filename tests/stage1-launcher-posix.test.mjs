@@ -21,26 +21,33 @@ const SHELLS=[null,...[DASH,BASH,ZSH].filter(Boolean)];
 const shellName=shell=>shell?path.basename(shell):'/bin/sh';
 
 const PROMPT={
-  claudeWindow:id=>`Use your Read tool to read .workflow/START-${id}.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands.`,
-  codexWindow:id=>`Read .workflow/START-${id}.md and follow its startup instructions.`,
-  claudeSetup:'Use your Read tool to read .workflow/CONTEXT-SETUP.md and follow its instructions. Read the files it lists with the Read tool, not with shell commands.',
-  codexSetup:'Read .workflow/CONTEXT-SETUP.md and follow its instructions.',
+  claudeWindow:id=>`Use your Read tool to read .workflow/START-${id}.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands. Respond to the user in the language of the project documents.`,
+  codexWindow:id=>`Read .workflow/START-${id}.md and follow its startup instructions. Respond to the user in the language of the project documents.`,
+  claudeSetup:'Use your Read tool to read .workflow/CONTEXT-SETUP.md and follow its instructions. Read the files it lists with the Read tool, not with shell commands. Respond to the user in the language of the project documents.',
+  codexSetup:'Read .workflow/CONTEXT-SETUP.md and follow its instructions. Respond to the user in the language of the project documents.',
 };
 // Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
 const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['KEEP_ME','kept']]);
-const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['KEEP_ME','kept']]);
+const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
+// A Claude Code window also gets CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1, so Claude Code keeps the 'Workflow <X>' title.
+const windowEnv=cli=>({...CLEAN,CLAUDE_CODE_DISABLE_TERMINAL_TITLE:cli==='claude'?'1':'<unset>'});
 
 function project(t,{state={},stubs={},parent='p'}={}){
   const dir=tempDir(t),base=path.join(dir,parent);
   mkdirSync(base,{recursive:true});
   const {root}=writeProject(base,stage1State(state));
-  const {bin,log}=makeStubs(path.join(dir,'stubs'),stubs);
+  const {bin,log,survived,shell}=makeStubs(path.join(dir,'stubs'),stubs);
   const home=path.join(dir,'home');mkdirSync(home);
-  return {dir,root,real:realpathSync(root),bin,log,home,env:baseEnv(bin,home)};
+  return {dir,root,real:realpathSync(root),bin,log,survived,shell,home,env:baseEnv(bin,home)};
 }
 const plan=text=>text.trimEnd().split('\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]);
 const of=(log,tool)=>calls(log).filter(item=>item.tool===tool);
 const commandPath=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.command');
+// The last lines of a .command: the CLI as a child under an empty INT handler, then the user's shell.
+const TAIL=['trap \':\' INT','exec "${SHELL:-/bin/sh}" -i'];
+const commandTail=text=>{const lines=text.trimEnd().split('\n');return {trap:lines.at(-3),cli:lines.at(-2),shell:lines.at(-1),path:lines.find(line=>line.startsWith('PATH='))};};
+/** Runs a .command as Terminal would (no terminal here), with SHELL set to the fake login shell. */
+const runCommand=(s,command,cwd,env=s.env)=>spawnSync(command,[],{cwd,env:{...env,SHELL:s.shell},encoding:'utf8',timeout:20000});
 const added=(before,after)=>after.filter(item=>!before.includes(item));
 // A git repository above the temp directory would change every git=not-repo expectation.
 function insideGit(dir){
@@ -200,7 +207,7 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
   writeFileSync(local,readFileSync(path.join(bin,'claude')));chmodSync(local,0o755);
   assert.ok(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout).some(([key,value])=>key==='path.claude'&&value===local));
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
-  assert.equal(readFileSync(commandPath(s.real,'A'),'utf8').trimEnd().split('\n').at(-1),`exec ${sq(local)} ${sq(PROMPT.claudeWindow('A'))}`);
+  assert.equal(commandTail(readFileSync(commandPath(s.real,'A'),'utf8')).cli,`${sq(local)} ${sq(PROMPT.claudeWindow('A'))}`);
   // The older local install (~/.claude/local/claude) is often only a shell alias, which sh never sees.
   const older=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
   const legacy=path.join(older.home,'.claude/local/claude');
@@ -208,7 +215,7 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
   writeFileSync(legacy,readFileSync(path.join(bin,'claude')));chmodSync(legacy,0o755);
   assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy);
   assert.equal(runLauncher(older.root,{env:older.env}).status,0);
-  assert.equal(readFileSync(commandPath(older.real,'A'),'utf8').trimEnd().split('\n').at(-1),`exec ${sq(legacy)} ${sq(PROMPT.claudeWindow('A'))}`);
+  assert.equal(commandTail(readFileSync(commandPath(older.real,'A'),'utf8')).cli,`${sq(legacy)} ${sq(PROMPT.claudeWindow('A'))}`);
   // ~/.local/bin comes first; a non-executable file does not count.
   const first=path.join(older.home,'.local/bin/claude');
   mkdirSync(path.dirname(first),{recursive:true});writeFileSync(first,'#!/bin/sh\n');
@@ -278,25 +285,59 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
   assert.deepEqual(added(before,tree(s.root)),['.workflow/runtime/','.workflow/runtime/start/',...['A','B','C'].map(id=>`.workflow/runtime/start/${id}.command`)],'runtime files only');
   const expected={A:['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')],B:[PROMPT.codexWindow('B')],C:['--model','openai/gpt-5.1:high',PROMPT.codexWindow('C')]};
   for(const [id,args] of Object.entries(expected)){
-    const file=commandPath(s.real,id),text=readFileSync(file,'utf8');
+    const file=commandPath(s.real,id),text=readFileSync(file,'utf8'),tail=commandTail(text);
     assert.equal(statSync(file).mode&0o777,0o700);
     assert.ok(text.startsWith('#!/bin/sh\n'));
-    assert.equal(text.trimEnd().split('\n').at(-1),'exec '+[path.join(s.bin,id==='A'?'claude':'codex'),...args].map(arg=>arg==='--model'?arg:sq(arg)).join(' '));
-    assert.doesNotMatch(text,/\r/);
+    // Not exec: Terminal appends "; exit" to the line it types, so the window would end with the CLI.
+    assert.deepEqual([tail.trap,tail.cli,tail.shell],[TAIL[0],[path.join(s.bin,id==='A'?'claude':'codex'),...args].map(arg=>arg==='--model'?arg:sq(arg)).join(' '),TAIL[1]]);
+    assert.equal(tail.path,`PATH=${sq(s.bin)}; export PATH`,'the PATH the CLI was found with');
+    assert.doesNotMatch(text,/\r|^exec '/m);
     // Terminal runs the file by its absolute path; a relative start from its own folder works too.
     for(const [command,cwd] of [[file,'/'],['./'+id+'.command',path.dirname(file)]]){
-      const run=spawnSync(command,[],{cwd,env:{...s.env,...DIRTY},encoding:'utf8',timeout:20000});
+      const run=runCommand(s,command,cwd,{...s.env,...DIRTY});
       assert.equal(run.status,0,run.stderr);
       assert.ok(run.stdout.includes(`\x1b]0;Workflow ${id}\x07`),'window title');
-      const call=calls(s.log).at(-1);
-      assert.deepEqual([call.tool,call.cwd,call.args,call.env],[id==='A'?'claude':'codex',s.real,args,CLEAN],id);
+      const [call,shell]=calls(s.log).slice(-2);
+      const cli=id==='A'?'claude':'codex';
+      assert.deepEqual([call.tool,call.cwd,call.args,call.env],[cli,s.real,args,windowEnv(cli)],id);
+      // When the CLI ends (/exit, /quit, or a failed start), the window stays a shell in the project folder.
+      assert.deepEqual([shell.tool,shell.cwd,shell.args,shell.env],['shell',s.real,['-i'],windowEnv(cli)],id+': the shell after the CLI');
     }
   }
   // A TERM other than dumb is kept; the next run writes the files again.
   writeFileSync(commandPath(s.real,'A'),'#!/bin/sh\nexit 9\n');
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
-  assert.equal(spawnSync(commandPath(s.real,'A'),[],{cwd:'/',env:s.env}).status,0);
-  assert.equal(calls(s.log).at(-1).env.TERM,'xterm-256color');
+  assert.equal(runCommand(s,commandPath(s.real,'A'),'/').status,0);
+  assert.equal(calls(s.log).at(-2).env.TERM,'xterm-256color');
+  // An empty SHELL falls back to /bin/sh -i (here it reads end of input and ends). An unset SHELL is
+  // not tried: bash as /bin/sh fills it in from the account, so the user's own login shell would start.
+  const fallback=spawnSync(commandPath(s.real,'B'),[],{cwd:'/',env:{...s.env,SHELL:''},input:'',encoding:'utf8',timeout:20000});
+  assert.equal(fallback.status,0,fallback.stderr);
+  assert.equal(calls(s.log).at(-1).tool,'codex','the CLI ran; the fake shell did not');
+});
+
+test('a .command keeps the PATH ./workflow found the CLI with, for a CLI started through /usr/bin/env',{skip:skip||(!existsSync('/usr/bin/env')&&'/usr/bin/env does not exist')},t=>{
+  // An npm install is a "#!/usr/bin/env node" script: the window looks node up again in its own PATH.
+  // Terminal starts the window from its own environment, not from the shell that ran ./workflow.
+  const s=project(t,{state:{count:1,clis:['codex'],context:'설명'}});
+  const npm=path.join(s.dir,'npm bin'),node=path.join(s.dir,"node 'bin'");
+  mkdirSync(npm);mkdirSync(node);
+  // The fake codex (it records to the same log) moves out of the stub folder and gets an env shebang.
+  writeFileSync(path.join(npm,'codex'),readFileSync(path.join(s.bin,'codex'),'utf8').replace(/^#!\/bin\/sh\n/,'#!/usr/bin/env fakenode\n'));
+  chmodSync(path.join(npm,'codex'),0o755);unlinkSync(path.join(s.bin,'codex'));
+  writeFileSync(path.join(node,'fakenode'),'#!/bin/sh\nexec /bin/sh "$@"\n');chmodSync(path.join(node,'fakenode'),0o755);
+  const launcherPath=[s.bin,npm,node].join(':');
+  const result=runLauncher(s.root,{env:{...s.env,PATH:launcherPath}});
+  assert.equal(result.status,0,result.stderr);
+  const text=readFileSync(commandPath(s.real,'A'),'utf8');
+  assert.equal(commandTail(text).path,`PATH=${sq(launcherPath)}; export PATH`);
+  // The window's own PATH has /usr/bin/env but not fakenode; the CLI still starts.
+  const before=calls(s.log).length;
+  const run=runCommand(s,commandPath(s.real,'A'),'/',{...s.env,PATH:'/usr/bin:/bin'});
+  assert.equal(run.status,0,run.stderr);
+  assert.doesNotMatch(run.stderr,/fakenode/);
+  const after=calls(s.log).slice(before);
+  assert.deepEqual(after.map(({tool,cwd,args})=>[tool,cwd,args]),[['codex',s.real,[PROMPT.codexWindow('A')]],['shell',s.real,['-i']]]);
 });
 
 test('a failing open is reported with the command to run by hand',{skip},t=>{
@@ -323,6 +364,37 @@ test('a .command that cannot be written opens no window at all',{skip},t=>{
   }
 });
 
+test('a project folder that cannot take .workflow/runtime/start stops before Git and the setup session',{skip},t=>{
+  // A file where the folder belongs: mkdir -p fails, also as root.
+  for(const shell of SHELLS){
+    const s=project(t,{state:{count:2}});
+    writeFileSync(path.join(s.root,'.workflow/runtime'),'not a folder');
+    const result=runLauncher(s.root,{shell,env:s.env});
+    assert.equal(result.status,1,shellName(shell)+': '+result.stderr);
+    assert.match(result.stderr,/\.workflow\/runtime\/start 폴더를 만들거나 쓸 수 없습니다\. 프로젝트 폴더에 쓸 수 있는지 확인하세요\. 창은 열지 않았습니다\.\n$/,shellName(shell));
+    assert.doesNotMatch(result.stdout,/- Git:|- 프로젝트 설명:/,shellName(shell)+': stops before the Git and description steps');
+    assert.deepEqual(calls(s.log),[],shellName(shell));
+  }
+  // --dry-run still writes nothing and does not look at the folder.
+  const dry=project(t,{state:{count:2}});
+  writeFileSync(path.join(dry.root,'.workflow/runtime'),'not a folder');
+  assert.equal(runLauncher(dry.root,{args:['--dry-run'],env:dry.env}).status,0);
+});
+
+test('with a terminal, an unwritable runtime folder stops before the Git question and the setup CLI',{skip:ttySkip||(process.getuid?.()===0&&'root may write anywhere')},t=>{
+  const s=project(t,{state:{count:2}});
+  // An existing folder without write permission: mkdir -p succeeds, the write test does not.
+  const start=path.join(s.root,'.workflow/runtime/start');
+  mkdirSync(start,{recursive:true});chmodSync(start,0o555);
+  let result;
+  try{result=tty(s,{input:'y\n\ny\n'});}finally{chmodSync(start,0o755);}
+  const {status,output}=result;
+  assert.equal(status,1,output);
+  assert.match(output,/\.workflow\/runtime\/start 폴더를 만들거나 쓸 수 없습니다/);
+  assert.doesNotMatch(output,/Git 저장소로 만들까요|누구와 정리할까요/);
+  assert.deepEqual(calls(s.log),[],'no git init, setup CLI or window');
+});
+
 test('a .command moved out of its project stops before the CLI starts',{skip},t=>{
   const s=project(t,{state:{count:1,context:'설명'}});
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
@@ -331,16 +403,17 @@ test('a .command moved out of its project stops before the CLI starts',{skip},t=
   mkdirSync(path.dirname(moved),{recursive:true});copyFileSync(commandPath(s.real,'A'),moved);chmodSync(moved,0o700);
   const before=calls(s.log).length;
   for(const [command,cwd] of [[moved,'/'],['./A.command',path.dirname(moved)]]){
-    const run=spawnSync(command,[],{cwd,env:s.env,encoding:'utf8',timeout:20000});
+    const run=runCommand(s,command,cwd);
     assert.equal(run.status,1,run.stderr);
     assert.equal(run.stderr,'프로젝트 폴더를 찾지 못했습니다. 프로젝트 폴더에서 ./workflow 를 다시 실행하세요.\n');
   }
-  assert.equal(calls(s.log).length,before,'no CLI call');
+  assert.equal(calls(s.log).length,before,'no CLI or shell call');
 });
 
 test('a hostile project path (spaces, quotes, ’, $, backticks, ;&, Korean) reaches the CLI unchanged',{skip},t=>{
-  const parent=`it's "q" ’‘ $HOME \`touch pwned\` ;& $(touch pwned2) %OS% 100% 한글 폴더`;
-  const name="한글 it's $HOME `touch pwned3` ;& ’앱 (1) [x] {y} #~=!";
+  // The project name may not hold % [ ] or a backtick (3.3), so the parent folder carries them.
+  const parent=`it's "q" ’‘ $HOME \`touch pwned\` ;& $(touch pwned2) %OS% 100% [x] \`touch pwned3\` 한글 폴더`;
+  const name="한글 it's $HOME $(touch pwned4) ;& ’앱 (1) {y} #~=!";
   const s=project(t,{parent,state:{name,count:2,clis:['claude','codex'],models:['claude-opus-4[1m]',''],context:'설명'}});
   assert.ok(s.real.endsWith(path.join(parent,name)));
   const dry=runLauncher(s.root,{args:['--dry-run'],env:s.env});
@@ -351,12 +424,13 @@ test('a hostile project path (spaces, quotes, ’, $, backticks, ;&, Korean) rea
   }
   assert.deepEqual(of(s.log,'open').map(call=>call.args[2]),SHELLS.flatMap(()=>[commandPath(s.real,'A'),commandPath(s.real,'B')]));
   for(const id of ['A','B']){
-    const run=spawnSync(commandPath(s.real,id),[],{cwd:'/',env:s.env,encoding:'utf8'});
+    const run=runCommand(s,commandPath(s.real,id),'/');
     assert.equal(run.status,0,run.stderr);
-    const call=calls(s.log).at(-1);
+    const [call,shell]=calls(s.log).slice(-2);
     assert.deepEqual([call.cwd,call.args],[s.real,id==='A'?['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')]:[PROMPT.codexWindow('B')]]);
+    assert.deepEqual([shell.tool,shell.cwd],['shell',s.real],'the shell after the CLI is in the project folder too');
   }
-  for(const file of ['pwned','pwned2','pwned3'])for(const dir of [s.dir,s.root,path.join(s.dir,parent),'/'])assert.ok(!existsSync(path.join(dir,file)),file);
+  for(const file of ['pwned','pwned2','pwned3','pwned4'])for(const dir of [s.dir,s.root,path.join(s.dir,parent),'/'])assert.ok(!existsSync(path.join(dir,file)),file);
 });
 
 test('dash, bash and zsh run the same plan as /bin/sh',{skip:skip||(SHELLS.length<2&&'neither dash, bash nor zsh is installed')},t=>{
@@ -476,7 +550,8 @@ test('the menu asks again on bad input and cancels after three tries or on EOF, 
     assert.equal(output.split('1~2 중에서 번호를 고르세요.').length-1,tries,JSON.stringify(input));
     assert.match(output,/정리할 담당을 고르지 않아 멈춥니다\. 창은 열지 않았습니다\./);
     assert.deepEqual(calls(s.log),[]);
-    assert.ok(!existsSync(path.join(s.root,'.workflow/runtime/start')));
+    // The folder is checked (made) before Git and the menu; no window file is written.
+    assert.deepEqual(tree(path.join(s.root,'.workflow/runtime/start')),[]);
   }
 });
 
@@ -491,7 +566,8 @@ test('a context still empty after the setup asks [y/N]; Ctrl+C in the setup CLI 
     assert.equal(of(s.log,'open').length,opens?2:0);
     if(!opens)assert.match(output,/창을 열지 않았습니다\. \.\/workflow 를 다시 실행하면 정리할 담당을 다시 고를 수 있습니다\./);
   }
-  // The fake CLI sends SIGINT to its whole process group, as Ctrl+C in a terminal does.
+  // The fake CLI sends SIGINT to its whole process group, as Ctrl+C in a terminal does. The launcher's empty
+  // handler keeps it alive, while the CLI still gets the default action (an ignored SIGINT would survive exec).
   for(const shell of SHELLS){
     const s=project(t,{state:{count:2},stubs:{setup:'sigint'}});
     mkdirSync(path.join(s.root,'.git'));
@@ -499,6 +575,7 @@ test('a context still empty after the setup asks [y/N]; Ctrl+C in the setup CLI 
     assert.equal(status,0,shellName(shell)+'\n'+output);
     assert.ok(output.includes(QUESTION));
     assert.deepEqual(calls(s.log).map(call=>call.tool),['claude','open','open'],shellName(shell));
+    assert.ok(!existsSync(s.survived),shellName(shell)+': the setup CLI was stopped by SIGINT, not left ignoring it');
   }
 });
 
@@ -510,4 +587,19 @@ test('a filled context opens the windows without the menu',{skip:ttySkip},t=>{
   assert.doesNotMatch(output,/누구와 정리할까요/);
   assert.match(output,/- 프로젝트 설명: 작성되어 있습니다\./);
   assert.deepEqual(calls(s.log).map(call=>call.tool),['open','open','open']);
+});
+
+test('Ctrl+C in a window CLI stops only the CLI; the window then stays a shell in the project folder',{skip:ttySkip},t=>{
+  // The fake CLI sends SIGINT to its process group, as Ctrl+C in Terminal does. The empty handler keeps
+  // the .command alive while the CLI still gets the default action (an ignored SIGINT would survive exec).
+  for(const shell of SHELLS){
+    const s=project(t,{state:{count:1,clis:['codex'],context:'설명'},stubs:{window:'sigint'}});
+    assert.equal(runLauncher(s.root,{env:s.env}).status,0);
+    const file=commandPath(s.real,'A');
+    const {status,output}=runInTerminal(path.dirname(file),shell?[shell,file]:[file],{env:{...s.env,SHELL:s.shell}});
+    assert.equal(status,0,shellName(shell)+'\n'+output);
+    assert.deepEqual(calls(s.log).filter(call=>call.tool!=='open').map(({tool,cwd,args,tty:terminal})=>[tool,cwd,args,terminal]),
+      [['codex',s.real,[PROMPT.codexWindow('A')],'yes'],['shell',s.real,['-i'],'yes']],shellName(shell));
+    assert.ok(!existsSync(s.survived),shellName(shell)+': the CLI was stopped by SIGINT, not left ignoring it');
+  }
 });

@@ -11,8 +11,9 @@ import {POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
 
 export const sq=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
 export const POSIX=process.platform!=='win32';
-// What a stub records about its process; TERM and KEEP_ME show that only the listed variables go.
-export const RECORDED_ENV=[...POSIX_ENV_VARS,'TERM','KEEP_ME'];
+// What a stub records about its process; TERM and KEEP_ME show that only the listed variables go, and
+// CLAUDE_CODE_DISABLE_TERMINAL_TITLE that a Claude Code window keeps its Workflow title.
+export const RECORDED_ENV=[...POSIX_ENV_VARS,'TERM','KEEP_ME','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
 
 /** Host tool path through the test runner's own PATH, or null. */
 export function hostTool(name){
@@ -77,26 +78,32 @@ const CONTEXT_FILLED='# 프로젝트 설명\n\n정리한 설명입니다.\n';
  * uname: what `uname -s` prints; open: exit status of the fake open; xcode: whether `xcode-select -p`
  * succeeds; git: false leaves git out; gitInit: whether `git init` succeeds; clis: fake CLIs to provide;
  * setup: what a fake CLI does when started with a CONTEXT-SETUP prompt: 'fill' rewrites
- * PROJECT_CONTEXT.md without the marker, 'sigint' sends SIGINT to its process group like Ctrl+C,
- * anything else leaves the file as it is.
+ * PROJECT_CONTEXT.md without the marker, 'sigint' sends SIGINT to its process group like Ctrl+C
+ * and, only if it is still alive afterwards (SIGINT ignored), writes the `survived` file,
+ * anything else leaves the file as it is; window: the same for any other prompt ('sigint' or nothing).
+ * `shell` is a fake login shell for SHELL: it records its call like the other stubs (tool 'shell').
  */
-export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit=true,clis=['claude','codex'],setup='fill'}={}){
-  const bin=path.join(dir,'bin'),log=path.join(dir,'calls.log');
+export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit=true,clis=['claude','codex'],setup='fill',window=null}={}){
+  const bin=path.join(dir,'bin'),log=path.join(dir,'calls.log'),survived=path.join(dir,'cli-survived-sigint'),shell=path.join(dir,'login-shell');
   mkdirSync(bin,{recursive:true});
   writeScript(path.join(bin,'uname'),`printf '%s\\n' ${sq(uname)}`);
   writeScript(path.join(bin,'open'),record('open',log)+`\nexit ${open}`);
   writeScript(path.join(bin,'xcode-select'),record('xcode-select',log)+(xcode?"\nprintf '%s\\n' /Library/Developer/CommandLineTools":'\nexit 2'));
   if(git)writeScript(path.join(bin,'git'),record('git',log)+`\nif [ "$1" = init ]; then ${gitInit?'mkdir .git':'exit 1'}; fi`);
   writeScript(path.join(bin,'cmd.exe'),record('cmd.exe',log)+'\nexit 7');
-  const onSetup={fill:`printf '%s' ${sq(CONTEXT_FILLED)} > .workflow/PROJECT_CONTEXT.md`,sigint:'kill -s INT 0; exit 0'}[setup]??':';
-  for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *CONTEXT-SETUP*) ${onSetup} ;; esac`);
+  // Outside bin, so it is never found on PATH; only SHELL names it.
+  writeScript(shell,record('shell',log));
+  const sigint=`kill -s INT 0; printf '' > ${sq(survived)}; exit 0`;
+  const onSetup={fill:`printf '%s' ${sq(CONTEXT_FILLED)} > .workflow/PROJECT_CONTEXT.md`,sigint}[setup]??':';
+  const onWindow={sigint}[window]??':';
+  for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *CONTEXT-SETUP*) ${onSetup} ;; *) ${onWindow} ;; esac`);
   // Only the external commands the launcher and these stubs need besides the fakes.
   for(const name of ['grep','chmod','mkdir','rm']){
     const found=hostTool(name);
     if(!found)throw new Error('missing host tool '+name);
     symlinkSync(found,path.join(bin,name));
   }
-  return {bin,log};
+  return {bin,log,survived,shell};
 }
 
 /** Stub invocations in call order: {tool, cwd, args, env, tty}. */

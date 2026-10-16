@@ -33,7 +33,8 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
       assert.ok(item.path.startsWith('내 프로젝트/'),item.path);
       assert.doesNotMatch(item.path,/\.mjs$|workflow\.mjs|node_modules/);
       assert.equal(typeof item.content,'string');
-      assert.equal(item.mode,item.path==='내 프로젝트/workflow'?0o755:undefined,item.path);
+      // Every entry has a Unix mode (made by Unix), so unzip without Unicode support keeps UTF-8 names.
+      assert.equal(item.mode,item.path==='내 프로젝트/workflow'?0o755:0o644,item.path);
     }
     assert.equal(file(files,'.workflow/.gitignore').content,'runtime/\n');
     const resolved=resolveStage1(input,{templates:TEMPLATES});
@@ -78,8 +79,8 @@ test('both sh scripts pass a dash syntax check',{skip:dash?false:'dash is not av
 const HOSTILE=["’‘‚‛ZQ1","$(touch ZQ2)","`ZQ3`","a;b&c|ZQ4","%PATH%ZQ5","!x!ZQ6","^ZQ7","'ZQ8\"","ZQ9 고유표식역할"];
 test('user text never appears in workflow, workflow.cmd or launch.ps1, whatever it contains',()=>{
   for(const os of ['macos','windows'])for(const count of [1,2,3]){
-    // % is not allowed in a project name (3.3); the other fields still carry %PATH%.
-    const name="’$(ZQ0)`;&!x!^ #~ 고유표식폴더";
+    // % [ ] ` are not allowed in a project name (3.3); the other fields still carry %PATH% and backticks.
+    const name="’$(ZQ0);&!x!^ #~ {y} (1) 고유표식폴더";
     const input=state({os,count,name,context:HOSTILE.join('\n')});
     input.commonInstructions=HOSTILE.join('\n')+'\n고유표식공통';
     AGENT_IDS.forEach((id,index)=>Object.assign(input.agents[id],{roleName:HOSTILE[index*3]+' '+HOSTILE[index*3+1],roleDocument:HOSTILE.join('\n')+'\n줄\n바꿈 고유표식문서'}));
@@ -104,12 +105,17 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.deepEqual(spec.optionalRootDocuments,['AGENTS.md','CLAUDE.md','PROJECT_CONTEXT.md','CONVENTIONS.md']);
   assert.deepEqual(spec.agents.map(agent=>[agent.id,agent.cli,agent.model]),[['A','claude','claude-opus-4[1m]'],['B','codex',null],['C','codex','gpt-5.1:high']]);
   const [a,b]=spec.agents;
-  assert.equal(a.windowPrompt,'Use your Read tool to read .workflow/START-A.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands.');
+  assert.equal(a.windowPrompt,'Use your Read tool to read .workflow/START-A.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands. Respond to the user in the language of the project documents.');
   assert.equal(a.fallbackWindowPrompt,a.windowPrompt);
-  assert.equal(b.windowPrompt,'Read .workflow/runtime/context/B.json first. It is ASCII-escaped JSON that holds your START document and the documents it lists. Decode it and follow the START document. Do not read the Korean .md files with shell commands.');
-  assert.match(b.setupPrompt,/^Read \.workflow\/runtime\/context\/setup-B\.json first\./);
-  assert.match(b.fallbackWindowPrompt,/^Read \.workflow\/START-B\.md and follow its startup instructions\./);
-  assert.match(b.fallbackSetupPrompt,/^Read \.workflow\/CONTEXT-SETUP\.md and follow its instructions\./);
+  // Windows Codex: read-only reads of the ASCII snapshot (by line range when a CLI cuts the long output), and the
+  // guards the stage-2 start needed in real runs (no converting command, helper script, reader file or copy, no
+  // encoding change) before any rule is read.
+  assert.equal(b.windowPrompt,'Read .workflow/runtime/context/B.json first, with read-only commands. It is ASCII-escaped JSON that holds your START document and the documents it lists, split into lines: read the escaped text directly as those documents and follow the START document. If the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, temporary reader files or converted copies of the documents, or change encoding settings. Do not read the Korean .md files with shell commands. Respond to the user in the language of the project documents.');
+  assert.equal(b.setupPrompt,'Read .workflow/runtime/context/setup-B.json first, with read-only commands. It is ASCII-escaped JSON that holds the CONTEXT-SETUP document and the documents it lists, split into lines: read the escaped text directly as those documents and follow the CONTEXT-SETUP document. If the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, temporary reader files or converted copies of the documents, or change encoding settings. Do not read the Korean .md files with shell commands. Respond to the user in the language of the project documents.');
+  assert.equal(b.fallbackWindowPrompt,'Read .workflow/START-B.md and follow its startup instructions. The files are UTF-8 Markdown, so read them as UTF-8 text (in PowerShell use Get-Content -Raw -Encoding UTF8). Do not create helper scripts, reader files or converted copies of the documents, and do not change encoding settings. Respond to the user in the language of the project documents.');
+  assert.match(b.fallbackSetupPrompt,/^Read \.workflow\/CONTEXT-SETUP\.md and follow its instructions\. The files are UTF-8 Markdown/);
+  // Every first prompt says which language to answer in: the prompt is English, the documents Korean.
+  for(const agent of spec.agents)for(const prompt of [agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(prompt.endsWith('Respond to the user in the language of the project documents.'),prompt);
   assert.deepEqual(b.documents,{window:['START-B.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/B.md'],setup:['CONTEXT-SETUP.md','PROJECT_CONTEXT.md','WORKFLOW.md']});
   for(const agent of spec.agents){
     assert.deepEqual(Object.keys(agent),['id','cli','model','windowPrompt','setupPrompt','fallbackWindowPrompt','fallbackSetupPrompt','documents']);
@@ -121,7 +127,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   const solo=buildStage1Spec(resolveStage1(state({os:'macos',count:1,clis:['codex']})));
   assert.equal(solo.hasMenu,false);
   assert.deepEqual(solo.agents.map(({setupPrompt,fallbackSetupPrompt,documents})=>[setupPrompt,fallbackSetupPrompt,documents.setup]),[[null,null,null]]);
-  assert.equal(solo.agents[0].windowPrompt,'Read .workflow/START-A.md and follow its startup instructions.');
+  assert.equal(solo.agents[0].windowPrompt,'Read .workflow/START-A.md and follow its startup instructions. Respond to the user in the language of the project documents.');
   assert.equal(solo.agents[0].fallbackWindowPrompt,solo.agents[0].windowPrompt);
   // Defense in depth: an unvalidated configuration is refused.
   for(const broken of [{...resolved,os:'linux'},{...resolved,agents:[]},{...resolved,agents:[{...resolved.agents[0],model:'bad model'}]},{...resolved,agents:[{...resolved.agents[0],id:'B'}]},{...resolved,agents:[{...resolved.agents[0],cli:'sh'}]}])
@@ -136,7 +142,7 @@ test('first prompts: every case is safe and the safety check refuses metacharact
 });
 
 test('folder-name problems block the download; the tree never throws and shows a placeholder',()=>{
-  for(const [name,pattern] of [['',/프로젝트 이름을 입력해주세요/],['a/b',/쓸 수 없습니다/],['a%OS%b',/% 를 쓸 수 없습니다/],['앱\uFFFD',/깨진 문자/],['CON',/Windows 예약 이름/],['.git',/\.으로 시작할 수 없습니다/],['x ',/앞뒤에 공백/]]){
+  for(const [name,pattern] of [['',/프로젝트 이름을 입력해주세요/],['a/b',/쓸 수 없습니다/],['a%OS%b',/% \[ \] ` 를 쓸 수 없습니다/],['[web-app] 앱',/% \[ \] ` 를 쓸 수 없습니다/],['앱\uFFFD',/깨진 문자/],['CON',/Windows 예약 이름/],['.git',/\.으로 시작할 수 없습니다/],['x ',/앞뒤에 공백/]]){
     assert.throws(()=>buildStage1Files(state({name})),pattern,name);
     assert.throws(()=>buildStage1Zip(state({name})),pattern,name);
     assert.ok(listStage1Paths(state({name})).every(item=>item.startsWith(PLACEHOLDER_FOLDER+'/')),name);
@@ -152,7 +158,7 @@ test('folder-name problems block the download; the tree never throws and shows a
   assert.deepEqual(listStage1Paths({...state({os:'windows',count:3}),project:{name:'앱',context:''}}),expectedPaths('windows',3).map(item=>'앱/'+item));
 });
 
-test('the ZIP is <folder>.zip, deterministic, and only workflow is executable',()=>{
+test('the ZIP is <folder>.zip, deterministic, every entry made by Unix, and only workflow is executable',()=>{
   const input=state({os:'windows',count:2,name:'한글 앱'});
   const {bytes,fileName}=buildStage1Zip(input);
   assert.equal(fileName,'한글 앱.zip');
@@ -165,6 +171,32 @@ test('the ZIP is <folder>.zip, deterministic, and only workflow is executable',(
     entries.push([new TextDecoder().decode(bytes.subarray(offset+46,offset+46+length)),view.getUint16(offset+4,true),view.getUint32(offset+38,true)>>>16]);
     offset+=46+length;
   }
-  assert.deepEqual(entries.filter(([,madeBy])=>madeBy!==20),[['한글 앱/workflow',0x0314,0o100755]]);
-  assert.ok(entries.every(([,madeBy,mode])=>madeBy===0x0314||mode===0));
+  assert.deepEqual(entries.filter(([,,mode])=>mode!==0o100644),[['한글 앱/workflow',0x0314,0o100755]]);
+  assert.ok(entries.every(([,madeBy])=>madeBy===0x0314),'no FAT-host (made by 20) entry');
+  assert.equal(entries.length,buildStage1Files(input).length);
+});
+
+// macOS /usr/bin/unzip is Info-ZIP 6.00 without Unicode support: it ignores the UTF-8 flag and runs the
+// DOS code page conversion on FAT-host names, so a Korean folder failed for every entry but workflow
+// (exit 2, one file). With every entry made by Unix the names are taken as they are.
+const unzip=process.platform!=='win32'&&!spawnSync('unzip',['-v']).error;
+test('unzip extracts every file of a Korean-named ZIP with workflow executable',{skip:unzip?false:'unzip is not available'},async t=>{
+  const {mkdtemp,writeFile,readFile,stat,rm}=await import('node:fs/promises');
+  const os=await import('node:os'),path=await import('node:path');
+  const base=await mkdtemp(path.join(os.tmpdir(),'stage1-unzip-'));
+  t.after(()=>rm(base,{recursive:true,force:true}));
+  for(const target of ['macos','windows'])for(const name of ['한글앱','내 앱 (1) {x}']){
+    const input=state({os:target,count:3,name}),files=buildStage1Files(input),archive=path.join(base,target+'.zip'),out=path.join(base,target+'-'+files.length+'-'+name.length);
+    await writeFile(archive,buildStage1Zip(input).bytes);
+    for(const env of [{LANG:'C',LC_ALL:'C'},{LANG:'en_US.UTF-8',LC_ALL:'en_US.UTF-8'}]){
+      await rm(out,{recursive:true,force:true});
+      const result=spawnSync('unzip',['-q',archive,'-d',out],{encoding:'utf8',env:{...process.env,...env}});
+      assert.equal(result.status,0,`${target} ${name} ${env.LANG}: ${result.stdout}${result.stderr}`);
+      for(const item of files){
+        const extracted=path.join(out,...item.path.split('/'));
+        assert.equal(await readFile(extracted,'utf8'),item.content,item.path);
+        assert.equal((await stat(extracted)).mode&0o111,item.mode===0o755?0o111:0,item.path+' execute bits');
+      }
+    }
+  }
 });

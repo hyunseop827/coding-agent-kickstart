@@ -21,7 +21,25 @@ export function encodePowerShellCommand(script){
   return out;
 }
 
-/** workflow.cmd in the Windows ZIP (ASCII, CRLF). setlocal also restores the caller's folder. */
+const BRACKET_SCRIPT="Write-Host '이 폴더의 경로(바깥 폴더 포함)에 [ 또는 ]가 들어 있어 멈춥니다. Windows PowerShell 5.1은 이런 경로의 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있습니다. 경로에 [ ]가 없는 곳으로 프로젝트 폴더를 옮긴 뒤 다시 실행하세요.'\nexit 0\n";
+const UNC_SCRIPT="Write-Host '이 폴더의 경로가 \\\\로 시작해(네트워크 공유, WSL 폴더 등) 멈춥니다. cmd는 이런 경로를 현재 폴더로 쓸 수 없어 이 폴더에서는 실행할 수 없습니다. C:\\work처럼 드라이브 문자로 시작하는 폴더로 프로젝트 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: Z:)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.'\nexit 0\n";
+/** A fixed Korean note through Windows PowerShell (an encoded command, so the .cmd stays ASCII), or
+ * one English line when it cannot run; either way exit code 1. */
+const noteLines=(label,script,english)=>[
+  ':'+label,
+  `if not exist "${POWERSHELL}" goto ${label}English`,
+  `"${POWERSHELL}" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodePowerShellCommand(script)}`,
+  `if errorlevel 1 goto ${label}English`,
+  'exit /b 1',
+  ':'+label+'English',
+  '>&2 echo workflow: '+english,
+  'exit /b 1',
+];
+/** workflow.cmd in the Windows ZIP (ASCII, CRLF). setlocal also restores the caller's folder.
+ * cmd cannot use a UNC path (\\server\share, \\wsl.localhost\...) as its current folder, so such a
+ * folder stops first with a note instead of cd's English error. Windows PowerShell 5.1 resolves a
+ * -File path as a wildcard pattern before the literal path, so [ or ] anywhere in the folder's
+ * path can stop the launcher or run another folder's launch.ps1; such a path stops here too. */
 export function windowsEntryCmd(){
   return lines([
     '@echo off',
@@ -29,13 +47,22 @@ export function windowsEntryCmd(){
     'rem Workflow Studio: runs .workflow\\start\\launch.ps1 with Windows PowerShell 5.1 and returns its exit code.',
     'rem From PowerShell 7, PSModulePath starts with modules for PowerShell 7. Unset, 5.1 builds its own default.',
     'set "PSModulePath="',
+    'set "WS_PATH=%~dp0"',
+    'rem cmd cannot enter a UNC folder, and npm CLI launchers would run elsewhere from one.',
+    'if "%WS_PATH:~0,2%"=="\\\\" goto unc',
     'cd /d "%~dp0" || exit /b 1',
     'if not exist ".workflow\\start\\launch.ps1" goto missing',
+    'rem Windows PowerShell 5.1 resolves the script path as a wildcard pattern first, so the path may not hold [ or ].',
+    'set "WS_PLAIN=%WS_PATH:[=%"',
+    'set "WS_PLAIN=%WS_PLAIN:]=%"',
+    'if not "%WS_PLAIN%"=="%WS_PATH%" goto brackets',
     `"${POWERSHELL}" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\\start\\launch.ps1" %*`,
     'exit /b %ERRORLEVEL%',
     ':missing',
     '>&2 echo workflow: .workflow\\start\\launch.ps1 was not found. Extract the whole ZIP first, then run workflow in the extracted folder.',
     'exit /b 1',
+    ...noteLines('brackets',BRACKET_SCRIPT,'The folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.'),
+    ...noteLines('unc',UNC_SCRIPT,'The folder path starts with \\\\, such as a network share or a WSL folder, which cmd cannot use. Move the project folder to a drive letter path such as C:\\work, then run workflow again.'),
   ]);
 }
 
@@ -131,9 +158,12 @@ $LF = [string][char]10
 $CliLabels = @{ claude = 'Claude Code'; codex = 'Codex' }
 $SessionVariables = @('CLAUDECODE', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CODEX_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_INTERNAL_ORIGINATOR_OVERRIDE', 'CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY')
 $StartVariables = @('WORKFLOW_STUDIO_CLI', 'WORKFLOW_STUDIO_MODEL', 'WORKFLOW_STUDIO_PROMPT', 'WORKFLOW_STUDIO_TITLE', 'WORKFLOW_STUDIO_ROOT')
+$LauncherVariables = @('PSExecutionPolicyPreference')
 $ContextFile = '.workflow/PROJECT_CONTEXT.md'
 $DeclinedMarker = '.workflow/runtime/state/git-init-declined'
 $SnapshotLimit = 2097152
+$SnapshotLineLimit = 500
+$SnapshotLinePattern = '(?s)((?:[\ud800-\udbff][\udc00-\udfff]|.){1,500})'
 $ScriptArgs = @($args)
 
 # Messages go to the console with Write-Host: Constrained Language Mode allows no stderr writer.
@@ -197,8 +227,11 @@ function Test-InRepository {
   return $false
 }
 
+# workflow.cmd starts this launcher with -ExecutionPolicy Bypass, which powershell.exe keeps in
+# PSExecutionPolicyPreference (the Process scope). It is removed here so the Bypass covers this
+# script only, not the CLIs, the shells they start or the window that stays open after them.
 function Clear-SessionEnvironment {
-  foreach ($name in ($SessionVariables + $StartVariables)) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
+  foreach ($name in ($SessionVariables + $StartVariables + $LauncherVariables)) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
   if ($env:TERM -eq 'dumb') { Remove-Item -LiteralPath 'Env:TERM' -ErrorAction SilentlyContinue }
 }
 
@@ -229,6 +262,18 @@ function ConvertTo-JsonString([string]$Text) {
   }
   return ('"' + ($escaped -join '') + '"')
 }
+# A document as a JSON array of its lines (each keeps its line break), one item per output line, so an
+# agent whose tool cuts long output can read the rest by line range. A line of more than
+# $SnapshotLineLimit characters is cut into parts of at most that many, never inside a surrogate pair.
+function ConvertTo-JsonLines([string]$Text) {
+  $parts = @(foreach ($line in ($Text -csplit '(?<=\n)')) {
+    if ($line.Length -le $SnapshotLineLimit) { if ($line.Length -gt 0) { $line } }
+    else { foreach ($part in ($line -csplit $SnapshotLinePattern)) { if ($part.Length -gt 0) { $part } } }
+  })
+  if ($parts.Count -eq 0) { return '[]' }
+  $escaped = @(foreach ($part in $parts) { '        ' + (ConvertTo-JsonString $part) })
+  return ('[' + $LF + ($escaped -join (',' + $LF)) + $LF + '      ]')
+}
 
 # Writes the ASCII-escaped document bundle for a Codex agent. Returns $null, or why it failed.
 function Write-Snapshot([string]$AgentId, $Documents, [string]$Target) {
@@ -255,7 +300,7 @@ function Write-Snapshot([string]$AgentId, $Documents, [string]$Target) {
     $text = [string]$text
     # Get-Content turns invalid UTF-8 into U+FFFD, so a decode error and a literal U+FFFD look the same.
     if ($text.Contains([string][char]65533)) { return ($path + ' 파일이 올바른 UTF-8이 아니거나 깨진 문자(U+FFFD)가 들어 있습니다.') }
-    $items += ('    {' + $LF + '      "path": ' + (ConvertTo-JsonString $path) + ',' + $LF + '      "content": ' + (ConvertTo-JsonString $text) + $LF + '    }')
+    $items += ('    {' + $LF + '      "path": ' + (ConvertTo-JsonString $path) + ',' + $LF + '      "lines": ' + (ConvertTo-JsonLines $text) + $LF + '    }')
   }
   $documentsJson = '[]'
   if ($items.Count -gt 0) { $documentsJson = '[' + $LF + ($items -join (',' + $LF)) + $LF + '  ]' }
@@ -452,12 +497,22 @@ if (-not $SystemRoot) { $SystemRoot = $env:windir }
 if (-not $SystemRoot) { $SystemRoot = 'C:\Windows' }
 $PowerShellPath = $SystemRoot + '\System32\WindowsPowerShell\v1.0\powershell.exe'
 $WorkingDirectory = ConvertTo-WildcardLiteral $Root
-$ChildArguments = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-EncodedCommand', $ChildCommand)
+# No -ExecutionPolicy: an -EncodedCommand is not a script file, so the user's own policy applies in the window.
+$ChildArguments = @('-NoLogo', '-NoProfile', '-NoExit', '-EncodedCommand', $ChildCommand)
 $Prompts = @{}
 foreach ($agent in $Agents) { $Prompts[$agent.Id] = Get-StartPrompt $agent $false }
+# Claude Code rewrites the window title unless CLAUDE_CODE_DISABLE_TERMINAL_TITLE is set, so its
+# windows get it and keep their Workflow title. Codex windows and this console keep the user's value.
+$TitleSetting = [string]$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE
+function Set-TitleSetting([bool]$Keep) {
+  if ($Keep) { $env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1' }
+  elseif ($TitleSetting) { $env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE = $TitleSetting }
+  else { Remove-Item -LiteralPath 'Env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE' -ErrorAction SilentlyContinue }
+}
 $Opened = @()
 foreach ($agent in $Agents) {
   Clear-SessionEnvironment
+  Set-TitleSetting ($agent.Cli -eq 'claude')
   $env:WORKFLOW_STUDIO_CLI = $CliPaths[$agent.Cli]
   if ($agent.Model) { $env:WORKFLOW_STUDIO_MODEL = $agent.Model }
   $env:WORKFLOW_STUDIO_PROMPT = $Prompts[$agent.Id]
@@ -466,11 +521,13 @@ foreach ($agent in $Agents) {
   try { Start-Process -FilePath $PowerShellPath -WorkingDirectory $WorkingDirectory -ArgumentList $ChildArguments -ErrorAction Stop; $Opened += $agent.Id }
   catch {
     Clear-SessionEnvironment
+    Set-TitleSetting $false
     if ($Opened.Count -gt 0) { Write-Host ('담당 창을 열었습니다: ' + ($Opened -join ' ')) }
     Stop-Launcher ($agent.Id + ' 담당 창을 열지 못했습니다: ' + $_.Exception.Message) 1
   }
 }
 Clear-SessionEnvironment
+Set-TitleSetting $false
 Write-Host ''
 Write-Host ('담당 창을 열었습니다: ' + ($Opened -join ' '))
 Write-Host '각 창에서 담당이 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다.'

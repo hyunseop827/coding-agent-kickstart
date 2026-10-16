@@ -83,8 +83,10 @@ async function extracted(t,tool,args,folder){
   assert.equal(result.status,0,result.stderr);
   return path.join(out,folder);
 }
-// Info-ZIP unzip depends on the locale for non-ASCII names, so it checks the permission only;
-// ditto (macOS Archive Utility's engine) also checks the Korean folder name.
+// The README entry here has no mode (a FAT-host entry), and Info-ZIP unzip without Unicode support
+// (macOS /usr/bin/unzip) converts such names from the DOS code page whatever the locale, so unzip gets
+// an ASCII folder; the stage-1 ZIP gives every entry a mode, and tests/stage1-package.test.mjs runs
+// unzip on a Korean folder. ditto (macOS Archive Utility's engine) also checks the Korean name here.
 for(const [tool,args,folder] of [['unzip',(archive,out)=>['-q',archive,'-d',out],'folder'],['ditto',(archive,out)=>['-x','-k',archive,out],'한글 폴더']]){
   test(`${tool} restores the executable bit${folder==='folder'?'':' and the UTF-8 folder name'}`,{skip:process.platform==='win32'||!available(tool)?`${tool} is not available`:false},async t=>{
     const root=await extracted(t,tool,args,folder);

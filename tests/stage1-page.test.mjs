@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,createStage1Defaults,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
+import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,CLAUDE_MODEL_ALIASES,createStage1Defaults,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
 
 // The stage-1 page (web/index.html + web/stage1-app.mjs, docs/STAGE1_DESIGN.md 8): static checks on the
@@ -174,7 +174,17 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false}={
   const click=id=>fire('click',$(id));
   // The browser's pageshow (after load, and on a back/forward visit).
   const pageshow=persisted=>{for(const listener of page.windowListeners.pageshow??[])listener({persisted});};
-  return {...page,storage,$,fire,type,choose,select,click,pageshow,saved:()=>JSON.parse(storage.get(KEY))};
+  // Another tab writing the shared storage: the value changes, then this page gets a storage event.
+  const otherTab=(key,value,{event=true}={})=>{if(value===null)storage.delete(key);else storage.set(key,value);if(event)for(const listener of page.windowListeners.storage??[])listener({key});};
+  // 파일 불러오기 for `target` with a file whose text is `text`.
+  const importText=async(target,text,name='file.md')=>{
+    const button=new FakeElement(page,'button');button.dataset.importTarget=target;
+    await fire('click',button);
+    $('text-file').files=[{name,size:text.length,text:async()=>text}];
+    await fire('change',$('text-file'));
+    for(let i=0;i<20;i++)await Promise.resolve();
+  };
+  return {...page,storage,$,fire,type,choose,select,click,pageshow,otherTab,importText,saved:()=>JSON.parse(storage.get(KEY))};
 }
 const STAGE_TWO={[V1]:'{"schemaVersion":1,"stage":"two"}',[V2]:'{"schemaVersion":2,"stage":"two"}'};
 function assertStageTwoUntouched(page){
@@ -448,4 +458,94 @@ test('back/forward cannot leave the radios and selects on a choice the state doe
   assert.equal(page.$('cli-A').value,'claude');
   assert.equal(page.saved().agents.A.cli,'claude');
   assert.deepEqual(page.writes,[['set',KEY]],'pageshow writes nothing');
+});
+
+test('another tab that saves other settings stops this tab from saving over them, and the page says so',async t=>{
+  const state=createStage1Defaults();
+  Object.assign(state,{os:'macos',project:{name:'앱',context:''}});
+  const raw=JSON.stringify(state);
+  // With the storage event: this tab stops saving at once.
+  const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:raw}});
+  await page.type('role-name-A','설계');
+  assert.equal(page.$('save-state').textContent,'이 브라우저에 저장됨');
+  const newer=JSON.stringify({...page.saved(),agents:{...page.saved().agents,A:{...page.saved().agents.A,roleName:'다른 탭의 이름',roleDocument:'다른 탭에서 오래 쓴 문서'}}});
+  page.otherTab(KEY,newer);
+  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 다른 탭에서 설정이 바뀌었습니다(새로 고치면 불러옵니다)');
+  assert.match(page.$('toast').textContent,/다른 탭에서 설정이 바뀌었습니다\. 이 탭의 변경은 저장하지 않습니다/);
+  assert.match(page.$('announcer').textContent,/새로 고치면 그 설정을 불러옵니다/);
+  const writes=page.writes.length;
+  await page.choose('os-windows');
+  await page.type('project-name','이 탭의 이름');
+  assert.equal(page.storage.get(KEY),newer,'the other tab\'s settings stay');
+  assert.equal(page.writes.length,writes,'nothing written');
+  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 다른 탭에서 설정이 바뀌었습니다(새로 고치면 불러옵니다)');
+  // The page still works from its own settings.
+  assert.equal(page.$('folder-preview-name').textContent,'이 탭의 이름/');
+  assertStageTwoUntouched(page);
+  // Without an event (missed while the page was away): the next save looks first and stops too.
+  const missed=await openPage(t,{stored:{[KEY]:raw}});
+  missed.otherTab(KEY,newer,{event:false});
+  await missed.type('project-name','덮어쓰면 안 됨');
+  assert.equal(missed.storage.get(KEY),newer);
+  assert.match(missed.$('save-state').textContent,/다른 탭에서 설정이 바뀌었습니다/);
+  // pageshow (a back/forward visit) also looks.
+  const restored=await openPage(t,{stored:{[KEY]:raw}});
+  restored.otherTab(KEY,newer,{event:false});
+  restored.pageshow(true);
+  assert.match(restored.$('save-state').textContent,/다른 탭에서 설정이 바뀌었습니다/);
+  // Another tab's write of the same settings, or a removed key, loses nothing: saving goes on.
+  const same=await openPage(t,{stored:{[KEY]:raw}});
+  same.otherTab(KEY,raw);
+  await same.type('project-name','계속 저장');
+  assert.equal(same.saved().project.name,'계속 저장');
+  same.otherTab(KEY,null);
+  await same.type('project-name','다시 저장');
+  assert.equal(same.saved().project.name,'다시 저장');
+  assert.equal(same.$('save-state').textContent,'이 브라우저에 저장됨');
+  // Other keys (the stage-2 ones, .unreadable) do not matter.
+  same.otherTab(V2,'{"schemaVersion":2}');
+  await same.type('project-name','또 저장');
+  assert.equal(same.saved().project.name,'또 저장');
+});
+
+test('an imported file with CRLF or CR line ends is kept as the field shows it (LF), so the ZIP matches the screen',async t=>{
+  const page=await openPage(t);
+  await page.importText('role-doc-A','# 역할\r\n\r\n- 첫째\r\n- 둘째\r\n','role.md');
+  assert.equal(page.saved().agents.A.roleDocument,'# 역할\n\n- 첫째\n- 둘째\n');
+  assert.equal(page.$('role-doc-A').value,'# 역할\n\n- 첫째\n- 둘째\n');
+  assert.equal(page.$('toast').textContent,'role.md 내용을 불러왔습니다.');
+  assert.equal(page.document.activeElement,page.$('role-doc-A'));
+  await page.importText('common-instructions','line1\rline2\r\nline3');
+  assert.equal(page.saved().commonInstructions,'line1\nline2\nline3');
+  await page.importText('project-context','설명\r\n');
+  assert.equal(page.saved().project.context,'설명\n');
+  // The same text typed again (what a textarea would send) is no change: the download line stays.
+  await page.choose('os-macos');await page.type('project-name','앱');await page.type('role-name-A','A');await page.type('role-name-B','B');await page.type('role-doc-B','B 문서');
+  await page.click('download-zip');
+  assert.equal(page.downloads.length,1);
+  assert.equal(page.$('next-steps-done').hidden,false);
+  await page.type('role-doc-A',page.$('role-doc-A').value);
+  assert.equal(page.$('next-steps-done').hidden,false,'no hidden CR made the settings differ');
+  const files=buildStage1Files(page.saved());
+  assert.doesNotMatch(files.find(item=>item.path==='앱/.workflow/agents/A.md').content,/\r/);
+});
+
+test('a Claude Code alias left under Codex is said under the model field; the Windows guide also names the address bar',async t=>{
+  // The page suggests exactly the aliases the check refuses for Codex.
+  assert.deepEqual([...html.matchAll(/<datalist id="claude-model-aliases">(.*?)<\/datalist>/g)].flatMap(([,list])=>[...list.matchAll(/value="([^"]+)"/g)].map(match=>match[1])),[...CLAUDE_MODEL_ALIASES]);
+  const page=await openPage(t);
+  await page.select('cli-B','claude');
+  await page.type('model-B','opus');
+  assert.equal(page.$('model-B-error').hidden,true,'an alias is fine for Claude Code');
+  await page.select('cli-B','codex');
+  assert.equal(page.$('model-B').value,'opus','the text stays');
+  assert.equal(page.$('model-B-error').hidden,false,'said at once: it is typed text');
+  assert.equal(page.$('model-B-error').textContent,'B 담당은 Codex인데 모델이 Claude Code 별칭(opus)입니다. Codex 모델 ID를 적거나 비워 두세요.');
+  assert.equal(page.$('model-B').getAttribute('aria-invalid'),'true');
+  await page.type('model-B','gpt-5.1-codex');
+  assert.equal(page.$('model-B-error').hidden,true);
+  // Windows 10 without Windows Terminal has no "터미널에서 열기"; the address bar opens PowerShell everywhere.
+  await page.choose('os-windows');
+  assert.match(page.$('step-open').textContent,/"터미널에서 열기"를 고르거나 주소 표시줄에 powershell을 입력하고 Enter를 누릅니다\./);
+  assert.match(page.$('step-windows').textContent,/폴더 신뢰나 로그인을 물으면 그 창에서 답하세요/);
 });

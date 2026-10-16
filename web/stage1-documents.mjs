@@ -19,6 +19,10 @@ const rootList=OPTIONAL_ROOT_DOCUMENTS.map(name=>'`'+name+'`').join(', ');
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태';
 const SHELL_WRITE='셸 명령(Set-Content, Out-File, >)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
+// How Windows Codex reads its snapshot: the same guards as its first prompt (stage1-prompts.mjs). The
+// escaped copy is several times the size of the documents, so it may be read by line range.
+const SNAPSHOT_READ='문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다). 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요(예: `Get-Content <파일> | Select-Object -Skip 30 -First 30`). 다른 명령(ConvertFrom-Json 등)으로 바꾸지 마세요(바꾼 한국어는 PowerShell 출력에서 깨질 수 있습니다). 읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요. 한국어 `.md` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1은 UTF-8 문서를 잘못 읽을 수 있습니다).';
+const LANGUAGE='사용자에게는 이 문서와 같은 언어(한국어)로 답하세요.';
 
 function agentTable(config){
   return '| ID | 역할 이름 | CLI | 모델 |\n| --- | --- | --- | --- |\n'+config.agents.map(agent=>`| ${agent.id} | ${cell(agent.roleName)} | ${CLI_LABELS[agent.cli]} | ${agent.model?cell(agent.model):'CLI 기본값'} |`).join('\n')+'\n';
@@ -46,6 +50,8 @@ export function readmeDocument(config){
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다.',
     '- **PowerShell에서 `./workflow`가 실행되지 않을 때:** `.\\workflow.cmd`를 실행하세요. cmd에서는 `workflow`입니다. 폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd(명령 프롬프트)에서 `workflow`를 실행하세요.',
     '- **폴더가 한 겹 더 생겼을 때:** 탐색기의 "압축 풀기"는 '+code(folder+'\\'+folder)+'처럼 바깥 폴더를 하나 더 만들 수 있습니다. 그때는 `workflow.cmd`가 들어 있는 안쪽 '+code(folder)+' 폴더에서 실행하세요.',
+    '- **폴더 경로에 `[` 또는 `]`가 있다고 멈출 때:** Windows PowerShell 5.1은 실행기 경로의 `[ ]`를 와일드카드로 읽어 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있어서, `workflow`가 PowerShell을 부르기 전에 멈춥니다. 바깥 폴더까지 포함한 경로에 `[ ]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요.',
+    '- **폴더 경로가 `\\\\`로 시작한다고 멈출 때:** 네트워크 공유(`\\\\서버\\공유\\…`, 회사에서 문서 폴더를 공유로 옮겨 둔 경우 포함)나 WSL 폴더(`\\\\wsl.localhost\\…`)는 cmd가 현재 폴더로 쓸 수 없어 실행할 수 없습니다. `C:\\work`처럼 드라이브 문자로 시작하는 폴더로 이 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: `Z:`)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.',
     '- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.',
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ];
@@ -73,7 +79,7 @@ ${agentTable(config)}
    2. **CLI:** 설정한 CLI(${cliList(config)})가 설치되어 있는지 확인합니다. 없으면 무엇이 없는지 알려 주고 창을 열지 않습니다.
    3. **Git:** Git이 있고 이 폴더가 아직 Git 저장소가 아니면 \`Git 저장소로 만들까요? (git init) [Y/n]\`를 묻습니다. 거절하면 다음부터 묻지 않습니다. Git이 없으면 한 줄 안내만 하고 계속합니다.
    4. **프로젝트 설명:** ${context}
-4. 담당 수만큼 ${windows}이 한 번에 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다. 각 담당은 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다.
+4. 담당 수만큼 ${windows}이 한 번에 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다. 각 담당은 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다. 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창(정리 단계에서는 지금 터미널)에서 답하면 담당이 문서를 읽기 시작합니다.
 
 \`./workflow\`를 다시 실행하면 창이 새로 열립니다.
 
@@ -166,7 +172,7 @@ export function agentDocument(config,agent){
 function readingNote(config,agent){
   if(agent.cli==='claude')return '문서는 Read 도구로 읽으세요. 셸 명령(cat, Get-Content 등)으로 읽지 마세요. 없는 파일은 건너뜁니다.';
   if(!snapshotAgent(config,agent))return '다음 문서를 차례로 읽으세요. 없는 파일은 건너뜁니다.';
-  return `당신의 문서는 \`.workflow/runtime/context/${agent.id}.json\`에 들어 있습니다. 이 파일은 이 안내와 아래 문서(있는 것만)를 ASCII로 이스케이프한 JSON입니다. 디코드해서 읽고, 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1은 UTF-8 문서를 잘못 읽을 수 있습니다). 문서가 바뀐 뒤 다시 읽어야 하면 PowerShell에서 \`./workflow context ${agent.id}\`를 실행해 사본을 새로 만든 뒤 그 JSON을 다시 읽으세요. 사본이 없어 이 안내를 \`.md\`로 직접 받았다면 문서를 ${UTF8_READ}.`;
+  return `당신의 문서는 \`.workflow/runtime/context/${agent.id}.json\`에 들어 있습니다. 이 파일은 이 안내와 아래 문서(있는 것만)를 ASCII로 이스케이프한 JSON입니다. ${SNAPSHOT_READ} 다시 읽어야 하면 PowerShell에서 \`./workflow context ${agent.id}\`를 실행해 사본을 새로 만든 뒤 그 JSON을 다시 읽으세요. 사본이 없어 이 안내를 \`.md\`로 직접 받았다면 문서를 ${UTF8_READ}.`;
 }
 
 export function startDocument(config,agent){
@@ -180,8 +186,10 @@ export function startDocument(config,agent){
 2. 정리한 내용을 짧게 요약해 맞는지 확인받으세요.
 3. 확인받은 내용으로 \`.workflow/PROJECT_CONTEXT.md\`를 다시 쓰세요. 표식은 파일 어디에도 남기지 말고(설명 안에 인용하지도 마세요), ${TOPICS}를 절로 나눠 분명하게 씁니다. ${write}
 4. 그다음 4로 넘어갑니다.`;
+  // A Windows Codex agent cannot tell from the escaped copy whether the .md files changed, so it always refreshes it.
   const later=[
-    '- 새 작업을 받을 때마다 `.workflow/PROJECT_CONTEXT.md`를 다시 읽으세요.'+(snapshot?` 문서가 바뀌었으면 먼저 \`./workflow context ${agent.id}\`로 사본을 새로 만드세요.`:''),
+    snapshot?`- 새 작업을 받을 때마다 PowerShell에서 \`./workflow context ${agent.id}\`로 사본을 새로 만든 뒤 \`.workflow/runtime/context/${agent.id}.json\`을 다시 읽으세요(\`.workflow/PROJECT_CONTEXT.md\`가 들어 있습니다).`
+      :'- 새 작업을 받을 때마다 `.workflow/PROJECT_CONTEXT.md`를 다시 읽으세요.',
     ...(multi?['- 다른 담당에게 넘길 내용은 짧게 정리해 사용자에게 보여 주고, 그 담당의 창에 옮겨 달라고 부탁하세요. 다른 담당의 CLI를 직접 실행하지 마세요.']:[]),
   ];
   return `# 시작 안내 — ${agent.id} 담당
@@ -214,7 +222,7 @@ ${empty}
 
 ## 4. 요약하고 기다리기
 
-읽은 내용으로 이해한 역할을 짧게 요약하고, 사용자의 요청을 기다리세요. 다음 할 일을 스스로 정해 시작하지 마세요.
+읽은 내용으로 이해한 역할을 짧게 요약하고, 사용자의 요청을 기다리세요. 다음 할 일을 스스로 정해 시작하지 마세요. ${LANGUAGE}
 
 ## 이후
 
@@ -234,7 +242,7 @@ export function contextSetupDocument(config){
   const claude=config.agents.some(agent=>agent.cli==='claude'),snapshot=config.agents.some(agent=>snapshotAgent(config,agent));
   const notes=[
     ...(claude?['- Claude Code라면 문서는 Read 도구로 읽으세요. 셸 명령으로 읽지 마세요.']:[]),
-    ...(snapshot?['- Windows의 Codex라면 이 안내와 아래 문서(있는 것만)는 `.workflow/runtime/context/setup-<당신의 ID>.json`에 ASCII로 이스케이프한 JSON으로 들어 있습니다. 디코드해서 읽고, 한국어 `.md` 파일을 셸 명령으로 직접 읽지 마세요. 사본이 없어 이 안내를 `.md`로 직접 받았다면 문서를 '+UTF8_READ+'.']:[]),
+    ...(snapshot?['- Windows의 Codex라면 이 안내와 아래 문서(있는 것만)는 `.workflow/runtime/context/setup-<당신의 ID>.json`에 ASCII로 이스케이프한 JSON으로 들어 있습니다. '+SNAPSHOT_READ+' 사본이 없어 이 안내를 `.md`로 직접 받았다면 문서를 '+UTF8_READ+'.']:[]),
     '- 없는 파일은 건너뜁니다.',
   ];
   return `# 프로젝트 설명 정리 안내
@@ -251,7 +259,7 @@ ${notes.join('\n')}
 
 ## 2. 사용자에게 묻기
 
-다음을 하나씩 물으세요. 문서에 이미 있는 내용은 다시 묻지 말고 맞는지만 확인하세요.
+다음을 하나씩 물으세요. 문서에 이미 있는 내용은 다시 묻지 말고 맞는지만 확인하세요. ${LANGUAGE}
 
 - 목적: 무엇을 왜 만드는지
 - 사용자: 누가 쓰는지

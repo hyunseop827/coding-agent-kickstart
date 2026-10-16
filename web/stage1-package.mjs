@@ -26,6 +26,10 @@ export function buildStage1Spec(config){
 
 const menuText=config=>config.agents.map(agent=>`${agent.id} · ${agent.roleName} (${CLI_LABELS[agent.cli]})\n`).join('');
 
+// Every entry has a Unix mode, so the central directory says "made by Unix" (0x0314) for all of them:
+// Info-ZIP unzip 6.00 without Unicode support (macOS /usr/bin/unzip) ignores the UTF-8 flag and
+// converts the names of FAT-host entries from the DOS code page, which cannot create a Korean folder.
+const FILE_MODE=0o644;
 // One table for downloads and draft trees. `os` may be null in a draft (no launch.ps1 then).
 function layout(os,ids){
   const multi=ids.length>1,agent=(c,id)=>c.config.agents.find(item=>item.id===id);
@@ -47,7 +51,7 @@ function layout(os,ids){
 
 export function buildStage1Files(state,{templates=STAGE1_TEMPLATES}={}){
   const config=resolveStage1(state,{templates}),context={config,spec:buildStage1Spec(config)};
-  return layout(config.os,config.agents.map(agent=>agent.id)).map(entry=>({path:config.folderName+'/'+entry.path,content:entry.make(context),...(entry.mode===undefined?{}:{mode:entry.mode})}));
+  return layout(config.os,config.agents.map(agent=>agent.id)).map(entry=>({path:config.folderName+'/'+entry.path,content:entry.make(context),mode:entry.mode??FILE_MODE}));
 }
 
 /** Paths for the page's file tree. Never throws: a draft that cannot be read lists the defaults,

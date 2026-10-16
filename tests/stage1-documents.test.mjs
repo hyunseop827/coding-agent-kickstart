@@ -45,8 +45,18 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   const solo=readmeDocument(resolved({count:1}));
   assert.doesNotMatch(solo,/누구와 정리할까요|담당끼리 주고받기/);assert.match(solo,/A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다/);
   assert.match(solo,/설정한 CLI\(Claude Code\)/);
-  // A folder name with a backtick is not put in a code span.
-  assert.match(readmeDocument(resolved({os:'windows',name:'a`b'})),/는 a`b\\a`b처럼/);
+  // The CLI's own trust, login and approval questions come before it reads anything.
+  for(const readme of [mac,windows,solo])assert.match(readme,/CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다\. 그 창\(정리 단계에서는 지금 터미널\)에서 답하면 담당이 문서를 읽기 시작합니다\./);
+  // workflow.cmd stops on [ ] in the path; README says why and what to do.
+  assert.match(windows,/\*\*폴더 경로에 `\[` 또는 `\]`가 있다고 멈출 때:\*\* Windows PowerShell 5\.1은 실행기 경로의 `\[ \]`를 와일드카드로 읽어 .*바깥 폴더까지 포함한 경로에 `\[ \]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요\./);
+  assert.doesNotMatch(mac,/와일드카드/);
+  // workflow.cmd stops on a UNC path (a network share, a redirected Documents folder, WSL); README says what to do.
+  assert.ok(windows.includes('- **폴더 경로가 `\\\\`로 시작한다고 멈출 때:** 네트워크 공유(`\\\\서버\\공유\\…`, 회사에서 문서 폴더를 공유로 옮겨 둔 경우 포함)나 WSL 폴더(`\\\\wsl.localhost\\…`)는 cmd가 현재 폴더로 쓸 수 없어 실행할 수 없습니다. `C:\\work`처럼 드라이브 문자로 시작하는 폴더로 이 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: `Z:`)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.'));
+  assert.doesNotMatch(mac,/wsl\.localhost|네트워크 드라이브/);
+  // A folder name with a backtick is not put in a code span (the page refuses such names, 3.3; the
+  // helper still guards a configuration built another way).
+  const config=resolved({os:'windows'});
+  assert.match(readmeDocument({...config,folderName:'a`b',project:{...config.project,name:'a`b'}}),/는 a`b\\a`b처럼/);
 });
 
 test('WORKFLOW.md: project, template, agent table, common instructions, file layout and the manual exchange rule',()=>{
@@ -94,6 +104,18 @@ test('START-X.md: who the agent is, what to read, read-only startup, empty-conte
   assert.match(claude,/문서는 Read 도구로 읽으세요\. 셸 명령\(cat, Get-Content 등\)으로 읽지 마세요/);assert.doesNotMatch(claude,/runtime\/context/);
   assert.match(codex,/`\.workflow\/runtime\/context\/B\.json`에 들어 있습니다/);assert.match(codex,/한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요/);
   assert.match(codex,/PowerShell에서 `\.\/workflow context B`를 실행해 사본을 새로 만든 뒤/);assert.match(codex,/Get-Content -Raw -Encoding UTF8/);assert.doesNotMatch(codex,/Read 도구/);
+  // The guards of its first prompt (no converting command, helper script, copy or encoding change), and
+  // the snapshot is always rebuilt before reading again (the escaped copy cannot show a change).
+  assert.match(codex,/읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
+  // The escaped copy is several times the documents' size: one document line per JSON line, so a cut output can be read on by range.
+  assert.match(codex,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\./);
+  assert.match(codex,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
+  assert.doesNotMatch(codex,/디코드/);
+  assert.match(codex,/## 이후\n\n- 새 작업을 받을 때마다 PowerShell에서 `\.\/workflow context B`로 사본을 새로 만든 뒤 `\.workflow\/runtime\/context\/B\.json`을 다시 읽으세요/);
+  assert.doesNotMatch(codex,/문서가 바뀌었으면/);
+  assert.match(claude,/## 이후\n\n- 새 작업을 받을 때마다 `\.workflow\/PROJECT_CONTEXT\.md`를 다시 읽으세요\.\n/);
+  // The first prompt is English, the documents Korean: every agent is told which language to answer in.
+  for(const text of [claude,codex])assert.match(text,/사용자의 요청을 기다리세요\. 다음 할 일을 스스로 정해 시작하지 마세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
   // macOS Codex reads the files directly; nothing about snapshots.
   const mac=resolved({clis:['codex','codex','claude']}),macCodex=startDocument(mac,mac.agents[0]);
   assert.match(macCodex,/다음 문서를 차례로 읽으세요/);assert.doesNotMatch(macCodex,/runtime\/context|Read 도구|workflow context/);
@@ -128,6 +150,8 @@ test('CONTEXT-SETUP.md: the setup agent asks, confirms, rewrites PROJECT_CONTEXT
   assert.match(text,/구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요/);
   assert.match(text,/CLI를 종료하라고 안내하세요\(Claude Code는 `\/exit`, Codex는 `\/quit`\)\. 종료하면 담당 창들이 열립니다/);
   assert.match(text,/Claude Code라면 문서는 Read 도구로/);assert.match(text,/setup-<당신의 ID>\.json/);assert.match(text,/apply_patch/);
+  assert.match(text,/setup-<당신의 ID>\.json`에 ASCII로 이스케이프한 JSON으로 들어 있습니다\. 문서마다 `lines`에 .*읽기 전용 명령으로 읽고, .*줄 범위로 나눠 읽으세요.*ConvertFrom-Json.*도우미 스크립트/);assert.doesNotMatch(text,/디코드/);
+  assert.match(text,/맞는지만 확인하세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
   const macClaude=contextSetupDocument(resolved({clis:['claude','claude']}));
   assert.doesNotMatch(macClaude,/setup-<|apply_patch|Codex라면/);
   for(const pattern of FORBIDDEN){assert.doesNotMatch(text,pattern);assert.doesNotMatch(macClaude,pattern);}

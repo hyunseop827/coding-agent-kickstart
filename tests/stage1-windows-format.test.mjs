@@ -7,7 +7,7 @@ import path from 'node:path';
 import {resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files,buildStage1Spec} from '../web/stage1-package.mjs';
 import {windowsEntryCmd,windowsLauncherPs1,windowsMacStubCmd,encodePowerShellCommand,WINDOW_CHILD_SCRIPT,WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
-import {windowsState,fileOf,writeProject,snapshotJson,expectedSnapshot,parsePlan,decodePowerShellCommand,findPwsh,powerShellCode,listTree,CONTEXT_CASES} from './stage1-windows-helpers.mjs';
+import {windowsState,fileOf,writeProject,snapshotJson,snapshotLines,expectedSnapshot,parsePlan,decodePowerShellCommand,findPwsh,powerShellCode,listTree,CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // Format and source checks run everywhere. The behavior checks run launch.ps1 with PowerShell 7
 // (pwsh) where it is available: WORKFLOW_TEST_PWSH or pwsh on PATH. They set OS=Windows_NT in the
@@ -28,16 +28,39 @@ test('workflow.cmd is ASCII with CRLF and no BOM, enters its folder and returns 
   const lines=cmd.split('\r\n');
   assert.equal(lines[0],'@echo off');assert.equal(lines[1],'setlocal DisableDelayedExpansion');
   assert.ok(lines.includes('cd /d "%~dp0" || exit /b 1'));
+  // cmd cannot use a UNC folder (\\server\share, \\wsl.localhost\...) as its current folder: such a path
+  // stops before cd, whose English error would be all the user saw, with a Korean note or English.
+  const unc=lines.indexOf('if "%WS_PATH:~0,2%"=="\\\\" goto unc');
+  assert.ok(unc>0&&lines[unc-2]==='set "WS_PATH=%~dp0"'&&lines[unc+1]==='cd /d "%~dp0" || exit /b 1',lines.slice(unc-2,unc+2).join('\n'));
+  const uncNote=lines.slice(lines.indexOf(':unc'),lines.indexOf(':uncEnglish')+3);
+  assert.equal(uncNote[1],'if not exist "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" goto uncEnglish');
+  const uncEncoded=uncNote[2].match(/^"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$/)[1];
+  assert.match(decodePowerShellCommand(uncEncoded),/^Write-Host '이 폴더의 경로가 \\\\로 시작해\(네트워크 공유, WSL 폴더 등\) 멈춥니다\. [^']*C:\\work처럼 드라이브 문자로 시작하는 폴더로 [^']*다시 실행하세요\.'\nexit 0\n$/);
+  assert.deepEqual(uncNote.slice(3),['if errorlevel 1 goto uncEnglish','exit /b 1',':uncEnglish','>&2 echo workflow: The folder path starts with \\\\, such as a network share or a WSL folder, which cmd cannot use. Move the project folder to a drive letter path such as C:\\work, then run workflow again.','exit /b 1']);
+  assert.match(uncNote[6],/^>&2 echo [A-Za-z][^&|<>^%!()]*$/,'one English line without cmd metacharacters');
+  assert.equal(lines.at(-2),'exit /b 1','the note is the last block');
   // PowerShell 7 puts its own module folders first in PSModulePath for its children; unset, 5.1 builds its own.
   assert.ok(lines.indexOf('set "PSModulePath="')>lines.indexOf('setlocal DisableDelayedExpansion'));
-  assert.ok(lines.indexOf('set "PSModulePath="')<lines.findIndex(line=>line.includes('-File')));
+  assert.ok(lines.indexOf('set "PSModulePath="')<lines.findIndex(line=>line.startsWith('"')&&line.includes(' -File ')));
   assert.ok(lines.includes('if not exist ".workflow\\start\\launch.ps1" goto missing'));
-  assert.ok(lines.includes('"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\\start\\launch.ps1" %*'));
-  assert.equal(lines[lines.indexOf(lines.find(line=>line.includes('-File')))+1],'exit /b %ERRORLEVEL%');
+  const file=lines.findIndex(line=>line.startsWith('"')&&line.includes(' -File '));
+  assert.equal(lines[file],'"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\\start\\launch.ps1" %*');
+  assert.equal(lines[file+1],'exit /b %ERRORLEVEL%');
+  // Windows PowerShell 5.1 resolves the -File path as a wildcard pattern first: [ or ] anywhere in the
+  // folder's path stops here, before PowerShell, with the Korean note (an encoded command) or English.
+  assert.deepEqual(lines.slice(file-3,file),['set "WS_PLAIN=%WS_PATH:[=%"','set "WS_PLAIN=%WS_PLAIN:]=%"','if not "%WS_PLAIN%"=="%WS_PATH%" goto brackets']);
+  assert.ok(lines.indexOf('if not exist ".workflow\\start\\launch.ps1" goto missing')<file-3,'an unextracted ZIP is still named first');
   const missing=lines.slice(lines.indexOf(':missing'));
   assert.match(missing[1],/^>&2 echo [A-Za-z][^&|<>^%!()]*$/,'one English line without cmd metacharacters');
   assert.equal(missing[2],'exit /b 1');
-  assert.equal(cmd.split('%').length-1,6,'only %~dp0, %SystemRoot%, %* and %ERRORLEVEL%');
+  const brackets=lines.slice(lines.indexOf(':brackets'),lines.indexOf(':unc'));
+  assert.equal(brackets[1],'if not exist "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" goto bracketsEnglish');
+  const encoded=brackets[2].match(/^"%SystemRoot%\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoLogo -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$/)[1];
+  assert.match(decodePowerShellCommand(encoded),/^Write-Host '이 폴더의 경로\(바깥 폴더 포함\)에 \[ 또는 \]가 들어 있어 멈춥니다\. [^']*옮긴 뒤 다시 실행하세요\.'\nexit 0\n$/);
+  assert.deepEqual(brackets.slice(3),['if errorlevel 1 goto bracketsEnglish','exit /b 1',':bracketsEnglish','>&2 echo workflow: The folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.','exit /b 1']);
+  assert.match(brackets.at(-2),/^>&2 echo [A-Za-z][^&|<>^%!()]*$/);
+  // % only in %~dp0, %SystemRoot%, %*, %ERRORLEVEL% and the variables of the UNC and bracket checks.
+  assert.equal(cmd.replace(/%~dp0|%SystemRoot%|%\*|%ERRORLEVEL%|%WS_PATH:~0,2%|%WS_PATH:\[=%|%WS_PLAIN:\]=%|%WS_PLAIN%|%WS_PATH%/g,'').includes('%'),false);
   assert.doesNotMatch(cmd,/!|`/);
 });
 
@@ -99,7 +122,12 @@ test('the window command is a constant UTF-16LE base64 script that reads, clears
   for(const state of STATES){
     const ps1=ps1Of(state);
     assert.ok(ps1.includes("\r\n$ChildCommand = '"+WINDOW_CHILD_COMMAND+"'\r\n"));
-    assert.ok(ps1.includes("$ChildArguments = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-EncodedCommand', $ChildCommand)"));
+    // No -ExecutionPolicy for the windows (an -EncodedCommand is not a script file), and the launcher's own
+    // Bypass (PSExecutionPolicyPreference, set by powershell.exe -ExecutionPolicy) is removed before any CLI or window.
+    assert.ok(ps1.includes("$ChildArguments = @('-NoLogo', '-NoProfile', '-NoExit', '-EncodedCommand', $ChildCommand)"));
+    assert.equal(powerShellCode(ps1).match(/ExecutionPolicy/g),null);
+    assert.ok(ps1.includes("\r\n$LauncherVariables = @('PSExecutionPolicyPreference')\r\n"));
+    assert.ok(ps1.includes("  foreach ($name in ($SessionVariables + $StartVariables + $LauncherVariables)) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }\r\n"));
     assert.ok(ps1.includes("$PowerShellPath = $SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'"));
     assert.ok(ps1.includes('$WorkingDirectory = ConvertTo-WildcardLiteral $Root\r\n'));
     assert.ok(ps1.includes('Start-Process -FilePath $PowerShellPath -WorkingDirectory $WorkingDirectory -ArgumentList $ChildArguments -ErrorAction Stop'));
@@ -111,7 +139,7 @@ test('the window command is a constant UTF-16LE base64 script that reads, clears
 test('launch.ps1 embeds the validated spec only, and the same tokens give the same script whatever the user wrote',()=>{
   const plain=windowsState({count:3,clis:['claude','codex','claude'],models:['','gpt-5.1:high','claude-opus-4[1m]']});
   const hostile=structuredClone(plain);
-  hostile.project={name:"’$(ZQ0)`;&!x!^ [1] 고유표식",context:"‘$(touch ZQ1)’\n`ZQ2`\n%PATH%\n"};
+  hostile.project={name:"’$(ZQ0);&!x!^ (1) {2} 고유표식",context:"‘$(touch ZQ1)’\n`ZQ2`\n%PATH%\n[3]\n"};
   hostile.commonInstructions="'; Remove-Item -Recurse C:\\ ZQ3 #";
   for(const id of ['A','B','C'])Object.assign(hostile.agents[id],{roleName:"$(ZQ4) ‛"+id,roleDocument:"\"ZQ5\" `n $env:PATH"});
   const ps1=ps1Of(plain);
@@ -144,9 +172,20 @@ test('launch.ps1 embeds the validated spec only, and the same tokens give the sa
 });
 
 test('the JS cross-check escapes like the stage-2 context command',()=>{
-  const value={schemaVersion:1,agentId:'B',documents:[{path:'AGENTS.md',content:'가"\\\b\f\n\r\t\u0000\u001b\u007f\u0080\u2028😀'}],missingOptionalDocuments:[]};
-  assert.equal(snapshotJson(value),'{\n  "schemaVersion": 1,\n  "agentId": "B",\n  "documents": [\n    {\n      "path": "AGENTS.md",\n      "content": "\\uac00\\"\\\\\\b\\f\\n\\r\\t\\u0000\\u001b\u007f\\u0080\\u2028\\ud83d\\ude00"\n    }\n  ],\n  "missingOptionalDocuments": []\n}');
+  const value={schemaVersion:1,agentId:'B',documents:[{path:'AGENTS.md',lines:['가"\\\b\f\n','\r\t\u0000\u001b\u007f\u0080\u2028😀']}],missingOptionalDocuments:[]};
+  assert.equal(snapshotJson(value),'{\n  "schemaVersion": 1,\n  "agentId": "B",\n  "documents": [\n    {\n      "path": "AGENTS.md",\n      "lines": [\n        "\\uac00\\"\\\\\\b\\f\\n",\n        "\\r\\t\\u0000\\u001b\u007f\\u0080\\u2028\\ud83d\\ude00"\n      ]\n    }\n  ],\n  "missingOptionalDocuments": []\n}');
   assert.deepEqual(JSON.parse(snapshotJson(value)),value);
+});
+
+test('the snapshot keeps every document line on its own JSON line, cutting a long line at 500 code points',()=>{
+  assert.deepEqual(snapshotLines(''),[]);
+  assert.deepEqual(snapshotLines('a\r\nb\n\nc'),['a\r\n','b\n','\n','c']);
+  assert.deepEqual(snapshotLines('x\ry\n'),['x\ry\n'],'only LF ends a line');
+  // 499 Hangul and an emoji fill the first part (the pair is one code point); the rest goes on.
+  const long='가'.repeat(499)+'😀'+'나'.repeat(600)+'\n';
+  assert.deepEqual(snapshotLines(long),['가'.repeat(499)+'😀','나'.repeat(500),'나'.repeat(100)+'\n']);
+  assert.deepEqual(snapshotLines('😀'.repeat(501)),['😀'.repeat(500),'😀']);
+  for(const text of [long,'a\r\nb\n\nc','😀'.repeat(501)])assert.equal(snapshotLines(text).join(''),text);
 });
 
 // --- PowerShell 7 behavior checks ------------------------------------------------------------
@@ -165,6 +204,10 @@ function run(file,args,{input='',timeout=60000,...options}={}){
 const PWSH=findPwsh();
 const SKIP=PWSH?false:'PowerShell 7 not found (set WORKFLOW_TEST_PWSH or put pwsh on PATH)';
 const sh=(file,body)=>{writeFileSync(file,'#!/bin/sh\n'+body);chmodSync(file,0o755);};
+// powershell.exe keeps -ExecutionPolicy Bypass in PSExecutionPolicyPreference (the Process scope), which
+// pwsh on POSIX does not, so setup() sets it as workflow.cmd's 5.1 would; the launcher removes it before
+// any CLI or window. Claude Code windows get CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 to keep their title.
+const WATCHED=['PSExecutionPolicyPreference','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
 // Logs every call; with WS_TEST_FILL a setup session also writes a project description.
 const fakeCli=name=>[
   'log="$WS_TEST_DIR/call-'+name+'-$$.log"',
@@ -173,7 +216,7 @@ const fakeCli=name=>[
   "printf 'name=%s\\n' "+name,
   "printf 'pwd=%s\\n' \"$(pwd)\"",
   'for a in "$@"; do printf \'arg=%s\\n\' "$a"; done',
-  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT'].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
+  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT',...WATCHED].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
   "printf 'end\\n'",
   '} > "$log"',
   '',
@@ -183,7 +226,7 @@ const fakePowerShell=[
   "printf 'name=powershell\\n'",
   'for a in "$@"; do printf \'arg=%s\\n\' "$a"; done',
   "printf 'pwd=%s\\n' \"$(pwd)\"",
-  ...['CLI','MODEL','PROMPT','TITLE','ROOT'].map(key=>`printf 'env.WORKFLOW_STUDIO_${key}=%s\\n' "\${WORKFLOW_STUDIO_${key}-unset}"`),
+  ...[...['CLI','MODEL','PROMPT','TITLE','ROOT'].map(key=>'WORKFLOW_STUDIO_'+key),...WATCHED].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
   "printf 'end\\n'",
   '} > "$WS_TEST_DIR/window-$$.log"',
   'prev=; encoded=',
@@ -213,7 +256,7 @@ function setup(t,state,{clis=['claude','codex'],git=true,home=null}={}){
   sh(path.join(system,'root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'),fakePowerShell);
   writeFileSync(path.join(base,'runner.ps1'),RUNNER);
   const env={PATH:stub,HOME:PWSH_HOME,TMPDIR:process.env.TMPDIR||tmpdir(),OS:'Windows_NT',SystemRoot:path.join(system,'root'),WS_TEST_DIR:logs,WS_TEST_PWSH:PWSH,
-    CLAUDECODE:'1',CODEX_THREAD_ID:'thread',TERM:'xterm-256color',WORKFLOW_STUDIO_PROMPT:'stale',...(home?{USERPROFILE:path.join(base,'profile')}:{})};
+    CLAUDECODE:'1',CODEX_THREAD_ID:'thread',TERM:'xterm-256color',WORKFLOW_STUDIO_PROMPT:'stale',PSExecutionPolicyPreference:'Bypass',...(home?{USERPROFILE:path.join(base,'profile')}:{})};
   if(home)mkdirSync(path.join(base,'profile'));
   const launch=async(args,{input='',extraEnv={},constrained=true,omit=[],flags=[]}={})=>{
     const script=path.join(root,'.workflow','start','launch.ps1');
@@ -342,9 +385,22 @@ describe('pwsh',{concurrency:true},()=>{
     assert.match(written,/^[\x00-\x7f]*$/);
     const parsed=JSON.parse(written);
     assert.deepEqual(parsed.documents.map(item=>item.path),['.workflow/START-B.md','.workflow/PROJECT_CONTEXT.md','.workflow/WORKFLOW.md','.workflow/agents/B.md','AGENTS.md','PROJECT_CONTEXT.md','CONVENTIONS.md']);
-    assert.equal(parsed.documents[4].content,HARD_TEXT);assert.equal(parsed.documents[5].content,'');assert.equal(parsed.documents[6].content,'관례\n');
+    const text=item=>item.lines.join('');
+    assert.equal(text(parsed.documents[4]),HARD_TEXT);assert.deepEqual(parsed.documents[5].lines,[]);assert.deepEqual(parsed.documents[6].lines,['관례\n']);
+    assert.deepEqual(parsed.documents[4].lines,['# 규칙 😀\r\n','"따옴표" \\역슬래시\\ \t탭 \b\f\u0000\u001b\u007f\u0080 \u2028\u2029 끝\n']);
     assert.deepEqual(parsed.missingOptionalDocuments,['CLAUDE.md']);
-    assert.equal(parsed.documents[0].content,fileOf(project.files,'.workflow/START-B.md').content);
+    assert.equal(text(parsed.documents[0]),fileOf(project.files,'.workflow/START-B.md').content);
+    // A long Korean role document: every snapshot line stays short, so a tool that cuts long output can be
+    // followed by reads of line ranges; the parts join back into the document.
+    const role='# 역할\n\n'+('한국어 역할 문서의 긴 문단입니다. 😀 '.repeat(120)+'\n').repeat(3)+'끝 줄';
+    writeFileSync(path.join(project.root,'.workflow','agents','B.md'),role);
+    result=await project.launch(['context','B']);
+    assert.equal(result.status,0,result.stdout);
+    const long=readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1');
+    assert.equal(long,expectedSnapshot(project.root,'B',project.spec.agents[1].documents.window));
+    assert.ok(long.length>40000,'a document far over a 10 KiB tool-output cap: '+long.length);
+    assert.ok(Math.max(...long.split('\n').map(line=>line.length))<=500*12+16,'no line over 500 code points (at most 12 bytes each escaped)');
+    assert.equal(text(JSON.parse(long).documents[3]),role);
     // Invalid UTF-8 and more than 2 MiB are refused, and the old snapshot is removed.
     // Get-Content decodes both an invalid byte and a literal U+FFFD to U+FFFD; the message names both.
     for(const bytes of [Buffer.from([0x61,0xff,0x62]),Buffer.from('a\uFFFDb')]){
@@ -362,7 +418,8 @@ describe('pwsh',{concurrency:true},()=>{
   });
 
   test('a full run declines Git, picks the setup agent, writes snapshots and opens one clean window per agent',{skip:SKIP},async t=>{
-    const state=windowsState({count:3,clis:['claude','codex','claude'],models:['','gpt-5.1:high','claude-opus-4[1m]']});
+    // A model before an agent without one: each window starts from a clean set of start values.
+    const state=windowsState({count:3,clis:['claude','codex','claude'],models:['claude-opus-4[1m]','','claude-sonnet-4-5']});
     const project=setup(t,state);
     writeFileSync(path.join(project.root,'AGENTS.md'),HARD_TEXT);
     const setupSnapshot=expectedSnapshot(project.root,'B',project.spec.agents[1].documents.setup);
@@ -381,19 +438,22 @@ describe('pwsh',{concurrency:true},()=>{
     assert.match(readFileSync(path.join(project.root,'.workflow','PROJECT_CONTEXT.md'),'utf8'),/정리됨/,'the window snapshot was taken after the setup session');
     const logs=await waitForLogs(project,7);
     // pwsh on POSIX gives children TERM=dumb when TERM is unset, so only Windows checks TERM=dumb removal.
-    const clean={'env.CLAUDECODE':'unset','env.CODEX_THREAD_ID':'unset','env.TERM':'xterm-256color','env.WORKFLOW_STUDIO_CLI':'unset','env.WORKFLOW_STUDIO_PROMPT':'unset','env.WORKFLOW_STUDIO_ROOT':'unset'};
+    const clean={'env.CLAUDECODE':'unset','env.CODEX_THREAD_ID':'unset','env.TERM':'xterm-256color','env.WORKFLOW_STUDIO_CLI':'unset','env.WORKFLOW_STUDIO_PROMPT':'unset','env.WORKFLOW_STUDIO_ROOT':'unset',
+      'env.PSExecutionPolicyPreference':'unset','env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE':'unset'};
     const [a,b,c]=project.spec.agents,cli=name=>path.join(project.stub,name+'.cmd');
     const sessions=logs.filter(item=>item.name!=='powershell').map(({name,pwd,args,...env})=>({name,pwd,args,env}));
+    const titled={...clean,'env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE':'1'};
     const expected=[
-      {name:'codex',args:['--model','gpt-5.1:high',b.setupPrompt]},
-      {name:'claude',args:[a.windowPrompt]},{name:'codex',args:['--model','gpt-5.1:high',b.windowPrompt]},{name:'claude',args:['--model','claude-opus-4[1m]',c.windowPrompt]},
-    ].map(item=>({...item,pwd:project.root,env:clean}));
+      {name:'codex',args:[b.setupPrompt],env:clean},
+      {name:'claude',args:['--model','claude-opus-4[1m]',a.windowPrompt],env:titled},{name:'codex',args:[b.windowPrompt],env:clean},{name:'claude',args:['--model','claude-sonnet-4-5',c.windowPrompt],env:titled},
+    ].map(item=>({...item,pwd:project.root}));
     const order=item=>JSON.stringify([item.args.includes(b.setupPrompt),item.args]);
     assert.deepEqual(sessions.sort((x,y)=>order(x)<order(y)?-1:1),expected.sort((x,y)=>order(x)<order(y)?-1:1));
     const windows=logs.filter(item=>item.name==='powershell').sort((x,y)=>x['env.WORKFLOW_STUDIO_TITLE']<y['env.WORKFLOW_STUDIO_TITLE']?-1:1);
-    assert.deepEqual(windows,[[a,'unset','Claude Code','claude'],[b,'gpt-5.1:high','Codex','codex'],[c,'claude-opus-4[1m]','Claude Code','claude']].map(([agent,model,label,name])=>({
-      name:'powershell',args:['-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-NoExit','-EncodedCommand',WINDOW_CHILD_COMMAND],pwd:project.root,
-      'env.WORKFLOW_STUDIO_CLI':cli(name),'env.WORKFLOW_STUDIO_MODEL':model,'env.WORKFLOW_STUDIO_PROMPT':agent.windowPrompt,'env.WORKFLOW_STUDIO_TITLE':'Workflow '+agent.id+' - '+label,'env.WORKFLOW_STUDIO_ROOT':project.root})));
+    assert.deepEqual(windows,[[a,'claude-opus-4[1m]','Claude Code','claude'],[b,'unset','Codex','codex'],[c,'claude-sonnet-4-5','Claude Code','claude']].map(([agent,model,label,name])=>({
+      name:'powershell',args:['-NoLogo','-NoProfile','-NoExit','-EncodedCommand',WINDOW_CHILD_COMMAND],pwd:project.root,
+      'env.WORKFLOW_STUDIO_CLI':cli(name),'env.WORKFLOW_STUDIO_MODEL':model,'env.WORKFLOW_STUDIO_PROMPT':agent.windowPrompt,'env.WORKFLOW_STUDIO_TITLE':'Workflow '+agent.id+' - '+label,'env.WORKFLOW_STUDIO_ROOT':project.root,
+      'env.PSExecutionPolicyPreference':'unset','env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE':name==='claude'?'1':'unset'})));
   });
 
   test('Enter accepts git init and A; an empty description after setup asks before opening',{skip:SKIP},async t=>{
@@ -467,7 +527,8 @@ describe('pwsh',{concurrency:true},()=>{
 
   test('without input nothing is asked or recorded and the windows still open',{skip:SKIP},async t=>{
     const project=setup(t,windowsState({count:2,clis:['claude','codex']}));
-    const result=await project.launch([]);
+    // The user's own title setting stays for the Codex window; the Claude Code window gets 1.
+    const result=await project.launch([],{extraEnv:{CLAUDE_CODE_DISABLE_TERMINAL_TITLE:'mine'}});
     assert.equal(result.status,0,result.stdout+result.stderr);
     assert.match(result.stdout,/- Git: 답이 없어 이번에는 건너뜁니다\./);
     assert.match(result.stdout,/- 프로젝트 설명: 입력을 받을 수 없어 정리 단계를 건너뜁니다/);
@@ -475,6 +536,7 @@ describe('pwsh',{concurrency:true},()=>{
     assert.ok(!existsSync(path.join(project.logs,'git.log')));
     const logs=await waitForLogs(project,4);
     assert.deepEqual(logs.filter(item=>item.name!=='powershell').map(item=>item.args.at(-1)).sort(),project.spec.agents.map(agent=>agent.windowPrompt).sort());
+    assert.deepEqual(logs.filter(item=>item.name!=='powershell').map(item=>[item.name,item['env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE'],item['env.PSExecutionPolicyPreference']]).sort(),[['claude','1','unset'],['codex','mine','unset']]);
     // -NonInteractive makes Read-Host throw, which also counts as no input.
     const again=await project.launch([],{input:'y\nA\n',flags:['-NonInteractive']});
     assert.equal(again.status,0,again.stdout+again.stderr);

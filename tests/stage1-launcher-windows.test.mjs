@@ -5,6 +5,8 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,readd
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
+import {resolveStage1} from '../web/stage1-config.mjs';
+import {buildStage1Spec} from '../web/stage1-package.mjs';
 import {windowsState,writeProject,expectedSnapshot,parsePlan} from './stage1-windows-helpers.mjs';
 
 // Windows only (a windows-latest CI runner): the real workflow.cmd and launch.ps1 under cmd and
@@ -33,7 +35,7 @@ const fakeCli=name=>[
   'set "WS_OUT=%WS_TEST_DIR%\\call-%WS_ID%\\log.txt"',
   'set "WS_CWD=other"',
   'if exist ".workflow\\WORKFLOW.md" set "WS_CWD=root"',
-  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT'].flatMap(key=>[`set "WS_V=unset"`,`if defined ${key} set "WS_V=set"`,`>>"%WS_OUT%" echo env.${key}=%WS_V%`]),
+  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'].flatMap(key=>[`set "WS_V=unset"`,`if defined ${key} set "WS_V=set"`,`>>"%WS_OUT%" echo env.${key}=%WS_V%`]),
   `>>"%WS_OUT%" echo name=${name}`,
   '>>"%WS_OUT%" echo cwd=%WS_CWD%',
   '>>"%WS_OUT%" echo args=%*',
@@ -70,7 +72,7 @@ function setup(t,state,{clis=['claude','codex'],git=true,parent='작업 & 100% !
   const calls=()=>readdirSync(logs).filter(name=>name.startsWith('call-')).map(name=>{
     try{return readFileSync(path.join(logs,name,'log.txt'),'utf8');}catch{return '';}
   });
-  return {base,root,files,stub,logs,env,cmd,calls};
+  return {base,root,files,stub,logs,env,cmd,calls,state};
 }
 function parseCall(text){
   const value={};
@@ -136,18 +138,55 @@ test('PowerShell with the Restricted policy runs ./workflow as workflow.cmd, not
   assert.equal(failed.status,2);
 });
 
-test('a folder name with brackets still runs from cmd and PowerShell',{skip:SKIP},t=>{
-  // Folder names may contain [ ]; PowerShell treats them as wildcards in some path parameters.
-  const project=setup(t,windowsState({count:1,clis:['claude'],name:'앱 [1]'}),{clis:['claude'],parent:'p [x]'});
-  const viaCmd=project.cmd('workflow --dry-run');
-  assert.equal(viaCmd.status,0,viaCmd.stdout+viaCmd.stderr);
-  const viaPowerShell=spawnSync(POWERSHELL,['-NoLogo','-NoProfile','-Command','./workflow --dry-run; exit $LASTEXITCODE'],{cwd:project.root,encoding:'utf8',env:project.env,timeout:RUN_LIMIT});
-  assert.equal(viaPowerShell.status,0,viaPowerShell.stdout+viaPowerShell.stderr);
+test('a path with [ or ] stops in workflow.cmd before Windows PowerShell 5.1, which would read it as a wildcard pattern',{skip:SKIP},t=>{
+  // 5.1 resolves the -File path as a pattern before the literal path: '[web-app]' (a reversed range) and
+  // 'app [1' are invalid patterns, and 'set [2]' matches a sibling 'set 2', whose launch.ps1 it would run.
+  // Project names cannot hold [ ] (3.3), but the folders above them can.
+  for(const parent of ['[web-app] 사이트','app [1','p [x]','set [2]']){
+    const project=setup(t,windowsState({count:1,clis:['claude'],name:'앱'}),{clis:['claude'],parent});
+    const sibling=parent==='set [2]'?writeProject(path.join(project.base,'set 2'),windowsState({count:1,clis:['claude'],name:'앱'})).root:null;
+    const viaCmd=project.cmd('workflow --dry-run');
+    assert.equal(viaCmd.status,1,parent+' cmd: '+viaCmd.stdout+viaCmd.stderr);
+    assert.doesNotMatch(viaCmd.stdout,/mode=dry-run/,parent+' cmd: no launcher ran');
+    assert.ok(viaCmd.stdout.trim().length>0||/contains \[ or \]/.test(viaCmd.stderr),parent+' cmd: the note was shown');
+    // From PowerShell, ./workflow reaches workflow.cmd (or 5.1 may not resolve it at all): no launcher runs either way.
+    const viaPowerShell=spawnSync(POWERSHELL,['-NoLogo','-NoProfile','-Command','./workflow --dry-run; if ($null -eq $LASTEXITCODE) { exit 99 }; exit $LASTEXITCODE'],{cwd:project.root,encoding:'utf8',env:project.env,timeout:RUN_LIMIT});
+    t.diagnostic(parent+' PowerShell exit '+viaPowerShell.status);
+    assert.notEqual(viaPowerShell.status,0,parent+' PowerShell: '+viaPowerShell.stdout+viaPowerShell.stderr);
+    assert.doesNotMatch(viaPowerShell.stdout,/mode=dry-run/,parent+' PowerShell: no launcher ran');
+    assert.ok(!existsSync(path.join(project.root,'.workflow','runtime')),parent);
+    if(sibling)assert.ok(!existsSync(path.join(sibling,'.workflow','runtime')),'the sibling project is untouched');
+  }
+});
+
+// The same folder through the administrative share of its drive (\\localhost\C$\...): a UNC path, as a
+// network share or \\wsl.localhost\... folder is. cmd cannot use one as its current folder.
+const uncPath=local=>/^[A-Za-z]:\\/.test(local)?'\\\\localhost\\'+local[0]+'$'+local.slice(2):null;
+const uncSkip=()=>{
+  if(!WINDOWS)return 'Windows only';
+  const share=uncPath(tmpdir());
+  return share&&existsSync(share)?false:'the administrative share of the temp folder is not reachable';
+};
+test('a folder on a UNC path stops in workflow.cmd with a note, from cmd and from PowerShell',{skip:uncSkip()},t=>{
+  // Plain ASCII names: the typed cmd line holds the path, and cmd would expand a % in it.
+  const project=setup(t,windowsState({count:1,clis:['claude'],name:'unc-app'}),{clis:['claude'],parent:'unc'});
+  const share=uncPath(project.root);
+  assert.ok(existsSync(path.join(share,'workflow.cmd')),share);
+  const viaCmd=spawnSync(CMD,['/d','/c','"'+path.join(share,'workflow.cmd')+'" --dry-run'],{cwd:project.base,encoding:'utf8',env:project.env,timeout:RUN_LIMIT,windowsVerbatimArguments:true});
+  assert.equal(viaCmd.status,1,viaCmd.stdout+viaCmd.stderr);
+  assert.doesNotMatch(viaCmd.stdout,/mode=dry-run/,'no launcher ran');
+  assert.ok(viaCmd.stdout.trim().length>0||/starts with \\\\/.test(viaCmd.stderr),'the note was shown: '+viaCmd.stdout+viaCmd.stderr);
+  // PowerShell can stand in a UNC folder; ./workflow then starts cmd there, which falls back to C:\Windows.
+  const viaPowerShell=spawnSync(POWERSHELL,['-NoLogo','-NoProfile','-Command','Set-Location -LiteralPath $env:WS_SHARE; ./workflow --dry-run; exit $LASTEXITCODE'],
+    {cwd:project.base,encoding:'utf8',env:{...project.env,WS_SHARE:share},timeout:RUN_LIMIT});
+  assert.equal(viaPowerShell.status,1,viaPowerShell.stdout+viaPowerShell.stderr);
+  assert.doesNotMatch(viaPowerShell.stdout,/mode=dry-run/);
+  assert.ok(!existsSync(path.join(project.root,'.workflow','runtime')));
 });
 
 test('a full run opens one real window per agent with exact arguments and a clean environment',{skip:SKIP},async t=>{
-  // The brackets in the folder name check the escaped Start-Process -WorkingDirectory.
-  const state=windowsState({count:3,clis:['claude','codex','claude'],models:['','gpt-5.1:high','claude-opus-4[1m]'],context:'이미 정리된 설명 😀',name:'윈도우 [1] 앱'});
+  // A model before an agent without one: each window starts from a clean set of start values.
+  const state=windowsState({count:3,clis:['claude','codex','claude'],models:['claude-opus-4[1m]','','claude-sonnet-4-5'],context:'이미 정리된 설명 😀',name:'윈도우 (1) 앱'});
   const project=setup(t,state);
   try{await fullRun(project);}finally{closeWindows();}
 });
@@ -161,16 +200,15 @@ async function fullRun(project){
   assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','state')),'no decline marker without an answer');
   const calls=await waitForCalls(project,3);
   const byPrompt=Object.fromEntries(calls.map(call=>[call.argv.at(-1),call]));
-  const expected=[
-    ['claude',[],'Use your Read tool to read .workflow/START-A.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands.'],
-    ['codex',['--model','gpt-5.1:high'],'Read .workflow/runtime/context/B.json first. It is ASCII-escaped JSON that holds your START document and the documents it lists. Decode it and follow the START document. Do not read the Korean .md files with shell commands.'],
-    ['claude',['--model','claude-opus-4[1m]'],'Use your Read tool to read .workflow/START-C.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands.'],
-  ];
+  const spec=buildStage1Spec(resolveStage1(project.state));
+  const expected=[['claude',['--model','claude-opus-4[1m]'],spec.agents[0].windowPrompt],['codex',[],spec.agents[1].windowPrompt],['claude',['--model','claude-sonnet-4-5'],spec.agents[2].windowPrompt]];
   for(const [name,options,prompt] of expected){
     const call=byPrompt[prompt];
     assert.ok(call,'window for '+prompt);
     assert.deepEqual({name:call.name,argv:call.argv,cwd:call.cwd},{name,argv:[...options,prompt],cwd:'root'});
-    for(const key of ['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT'])assert.equal(call['env.'+key],'unset',name+' '+key);
+    // The launcher's -ExecutionPolicy Bypass (PSExecutionPolicyPreference) never reaches a window or CLI.
+    for(const key of ['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference'])assert.equal(call['env.'+key],'unset',name+' '+key);
+    assert.equal(call['env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE'],name==='claude'?'set':'unset',name+': Claude Code keeps the Workflow title');
   }
   assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1'),
     expectedSnapshot(project.root,'B',['START-B.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/B.md']));
@@ -207,8 +245,8 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   assert.ok(existsSync(path.join(project.root,'.workflow','runtime','state','git-init-declined')));
   assert.ok(!existsSync(path.join(project.logs,'git.log')));
   let calls=project.calls().map(parseCall);
-  assert.deepEqual(calls.map(call=>[call.name,call.argv,call.cwd,call['env.CLAUDECODE'],call['env.TERM']]),
-    [['codex',['Read .workflow/runtime/context/setup-B.json first. It is ASCII-escaped JSON that holds the CONTEXT-SETUP document and the documents it lists. Decode it and follow the CONTEXT-SETUP document. Do not read the Korean .md files with shell commands.'],'root','unset','unset']]);
+  assert.deepEqual(calls.map(call=>[call.name,call.argv,call.cwd,call['env.CLAUDECODE'],call['env.TERM'],call['env.PSExecutionPolicyPreference']]),
+    [['codex',[buildStage1Spec(resolveStage1(project.state)).agents[1].setupPrompt],'root','unset','unset','unset']]);
   assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),expectedSnapshot(project.root,'B',['CONTEXT-SETUP.md','PROJECT_CONTEXT.md','WORKFLOW.md']));
   assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','context','B.json')),'no window snapshot when no window opens');
   // A fresh folder: Enter accepts git init, Enter picks A, and an unanswered [y/N] keeps the windows closed.
@@ -217,7 +255,7 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   assert.equal(result.status,1,result.stdout+result.stderr);
   assert.equal(readFileSync(path.join(second.logs,'git.log'),'utf8').trim(),'git init -q');
   calls=second.calls().map(parseCall);
-  assert.deepEqual(calls.map(call=>[call.name,call.argv]),[['claude',['Use your Read tool to read .workflow/CONTEXT-SETUP.md and follow its instructions. Read the files it lists with the Read tool, not with shell commands.']]]);
+  assert.deepEqual(calls.map(call=>[call.name,call.argv]),[['claude',[buildStage1Spec(resolveStage1(second.state)).agents[0].setupPrompt]]]);
   // Three answers that name no agent stop the run.
   unlinkSync(path.join(second.logs,'git.log'));
   mkdirSync(path.join(second.root,'.git'));

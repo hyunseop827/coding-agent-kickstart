@@ -19,6 +19,9 @@ const TEXT_TARGETS={'project-context':['project','context'],'common-instructions
   ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-doc-'+id,['agents',id,'roleDocument']]]))};
 
 let state=createStage1Defaults(),storage=null,saveBlocked=false,startNotice=null;
+// What this page last read from or wrote to STAGE1_STORAGE_KEY. Another tab that writes the key makes
+// this page stale: it stops saving, so its older settings never overwrite the other tab's newer ones.
+let lastStored=null,staleTab=false;
 let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
 const templateRadios=[],treeFolders=new Map();
 
@@ -39,11 +42,12 @@ function load(){
   let raw=null;
   try{if(storage)raw=storage.getItem(STAGE1_STORAGE_KEY);}catch{storage=null;}
   if(!storage){startNotice='이 브라우저에서는 설정을 저장할 수 없습니다.';return;}
+  lastStored=raw;
   if(raw===null)return;
   try{state=normalizeStage1State(JSON.parse(raw));return;}catch{state=createStage1Defaults();}
   // Keep what could not be read before anything overwrites it.
   if(!keepUnreadable(raw)){saveBlocked=true;startNotice='저장된 설정을 읽지 못했습니다. 그 내용을 지키려고 이 화면의 설정은 저장하지 않습니다.';return;}
-  try{storage.removeItem(STAGE1_STORAGE_KEY);}catch{}
+  try{storage.removeItem(STAGE1_STORAGE_KEY);lastStored=null;}catch{}
   startNotice='저장된 설정을 읽지 못해 새로 시작합니다. 이전 내용은 따로 보관했습니다.';
 }
 
@@ -53,12 +57,27 @@ function setText(element,text){if(element.textContent!==text)element.textContent
 function showNoSaveState(){
   if(saveBlocked)setText($('save-state'),'저장하지 않음 · 읽지 못한 설정을 보관 중');
   else if(!storage)setText($('save-state'),'이 브라우저에서는 저장할 수 없습니다');
+  else if(staleTab)setText($('save-state'),'저장하지 않음 · 다른 탭에서 설정이 바뀌었습니다(새로 고치면 불러옵니다)');
   else return false;
   return true;
 }
+/** True (and the page says so once) when another tab wrote other settings since this page read or wrote them.
+ * A removed key holds nothing to lose, so this page may write it again. */
+function checkStale(){
+  if(staleTab)return true;
+  if(!storage||saveBlocked)return false;
+  let current;
+  try{current=storage.getItem(STAGE1_STORAGE_KEY);}catch{return false;}
+  if(current===null||current===lastStored)return false;
+  staleTab=true;
+  showNoSaveState();
+  notify('다른 탭에서 설정이 바뀌었습니다. 이 탭의 변경은 저장하지 않습니다. 새로 고치면 그 설정을 불러옵니다.');
+  return true;
+}
 function save(){
-  if(showNoSaveState())return;
-  try{storage.setItem(STAGE1_STORAGE_KEY,JSON.stringify(state));setText($('save-state'),'이 브라우저에 저장됨');}
+  if(showNoSaveState()||checkStale())return;
+  const text=JSON.stringify(state);
+  try{storage.setItem(STAGE1_STORAGE_KEY,text);lastStored=text;setText($('save-state'),'이 브라우저에 저장됨');}
   catch{setText($('save-state'),'저장하지 못했습니다 · 저장 공간을 확인하세요');}
 }
 
@@ -285,7 +304,8 @@ function renderNextSteps(){
   setText($('next-steps-os'),os?OS_LABELS[os]+'에서 이렇게 시작합니다.':'개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.');
   setParts($('step-unzip'),windows?['받은 ',{code:folder+'.zip'},'을 탐색기에서 "압축 풀기"로 풉니다.']
     :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
-  setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)에서 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고릅니다.']
+  // "터미널에서 열기" comes with Windows Terminal (Windows 11); the address bar works on Windows 10 too.
+  setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
     :mac?['Terminal을 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 Terminal 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
     :['압축을 풀면 생긴 ',{code:folder},' 폴더에서 터미널을 엽니다.']);
   $('step-run-cmd').hidden=!windows;
@@ -293,7 +313,7 @@ function renderNextSteps(){
     ?['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.']
     :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
   const count=ids.length?ids.length+'개':'담당 수만큼';
-  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다.`);
+  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요.`);
 }
 
 function render(){
@@ -375,6 +395,8 @@ async function importFile(input){
   if(file.size>MAX_IMPORT_BYTES){notify('파일은 1MB 이하로 골라 주세요.');return;}
   let text;
   try{text=await file.text();}catch{notify('파일을 읽지 못했습니다.');return;}
+  // As a textarea keeps it (its value turns CRLF and CR into LF), so the state, the screen and the ZIP agree.
+  text=text.replace(/\r\n?/g,'\n');
   const path=TEXT_TARGETS[target];
   let holder=state;
   for(const key of path.slice(0,-1))holder=holder[key];
@@ -432,5 +454,8 @@ document.addEventListener('change',onChange);
 document.addEventListener('click',onClick);
 // Second guard against browser form restoration (autocomplete="off" is the first): pageshow comes after
 // any restored values, and on a back/forward visit, so every control is set from the state once more.
-window.addEventListener('pageshow',()=>{applyValues();render();});
+window.addEventListener('pageshow',()=>{applyValues();render();checkStale();});
+// Another tab saved settings: this page stops saving (see checkStale). pageshow checks again after a
+// back/forward visit, when such an event may have come while the page was away.
+window.addEventListener('storage',event=>{if(event.key===STAGE1_STORAGE_KEY||event.key===null)checkStale();});
 if(startNotice)notify(startNotice);

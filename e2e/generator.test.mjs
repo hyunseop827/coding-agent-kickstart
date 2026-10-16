@@ -217,7 +217,7 @@ async function downloadZip(page, tempDir, {keyboard = false} = {}) {
 }
 
 /** The ZIP is exactly what the stage-1 packaging builds from the stored state: one root folder, the
- * same file set and bytes, no Node.js runner, and only `workflow` with Unix mode 0755. */
+ * same file set and bytes, no Node.js runner, and every entry made by Unix: `workflow` 0755, the rest 0644. */
 async function assertStageOneZip(page, files, {templates} = {}) {
   const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
   const expected = buildStage1Files(stored, templates ? {templates} : {});
@@ -229,8 +229,8 @@ async function assertStageOneZip(page, files, {templates} = {}) {
     assert.ok(name.startsWith(folder + '/'), name + ' is under the root folder');
     assert.doesNotMatch(name, /\.mjs$|node_modules/, name);
     const attributes = files.attributes.get(name), executable = name === folder + '/workflow';
-    assert.equal(unixMode(attributes), executable ? 0o755 : null, name + ' mode');
-    assert.deepEqual(attributes, executable ? {versionMadeBy:0x0314, externalAttributes:(0o100755 << 16) >>> 0} : {versionMadeBy:20, externalAttributes:0}, name);
+    assert.equal(unixMode(attributes), executable ? 0o755 : 0o644, name + ' mode');
+    assert.deepEqual(attributes, {versionMadeBy:0x0314, externalAttributes:((executable ? 0o100755 : 0o100644) << 16) >>> 0}, name);
   }
   return {stored, folder};
 }
@@ -327,7 +327,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#os-windows').check();
         await page.locator('#project-name').pressSequentially('ab/c');
         assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "6개" is emptied once');
-        assert.deepEqual((await errors()).slice(0, 1), ['프로젝트 이름에는 \\ / : * ? " < > | % 를 쓸 수 없습니다.'], 'the visible list follows the typing');
+        assert.deepEqual((await errors()).slice(0, 1), ['프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.'], 'the visible list follows the typing');
         for (const press of [1, 2]) {
           const before = (await page.evaluate(() => window.e2eAlertTexts)).length;
           await page.locator('#preview-package').click();
@@ -391,8 +391,12 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'cli-B', 'changing the CLI keeps focus');
         assert.equal(await page.locator('#model-B').getAttribute('list'), 'claude-model-aliases');
         await page.locator('#model-B').fill('opus');
+        assert.equal(await page.locator('#model-B-error').isVisible(), false, 'an alias is fine for Claude Code');
         await page.locator('#cli-B').selectOption('codex');
         assert.equal(await page.locator('#model-B').inputValue(), 'opus', 'the model text stays');
+        // ...but Codex would refuse a Claude Code alias on its first turn, so the field says so at once.
+        assert.equal(await page.locator('#model-B-error').textContent(), 'B 담당은 Codex인데 모델이 Claude Code 별칭(opus)입니다. Codex 모델 ID를 적거나 비워 두세요.');
+        assert.equal(await page.locator('#model-B').getAttribute('aria-invalid'), 'true');
         // Hidden slots keep their text; arrow keys change the count without losing focus.
         await page.locator('#count-3').check();
         await page.locator('#role-name-C').fill('리뷰');
@@ -688,6 +692,10 @@ for (const [label, options] of Object.entries(viewports)) {
         await other.close();
         const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
         assert.deepEqual([stored.os, stored.agentCount, stored.agents.A.cli], ['macos', 1, 'claude']);
+        // This tab no longer claims to save: its older settings would overwrite the other tab's.
+        await page.waitForFunction(() => document.querySelector('#save-state').textContent.includes('다른 탭에서 설정이 바뀌었습니다'));
+        await page.locator('#role-name-A').fill('이 탭에서 바꾼 이름');
+        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).agents.A.roleName, stored.agents.A.roleName, 'the other tab\'s settings stay');
         await page.evaluate(() => { window.e2eSamePage = true; });
         // Away and back through the history (about:blank: Chromium's own viewer for a text file would use an
         // inline style that the site CSP reports).

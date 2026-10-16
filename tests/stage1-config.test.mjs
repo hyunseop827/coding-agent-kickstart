@@ -51,7 +51,7 @@ test('other formats and versions are rejected with a Korean message',()=>{
 });
 
 test('folder names: Korean and inner spaces pass, every rule rejects without rewriting',()=>{
-  for(const name of ['내 프로젝트','my-app_2','a.b','con-app','COM10','lpt0','x'.repeat(64),'가'.repeat(64),'😀'.repeat(64),"it’s $(x) `y` !a! ^b &c ;d (e)"])assert.equal(folderNameError(name),null,name);
+  for(const name of ['내 프로젝트','my-app_2','a.b','con-app','COM10','lpt0','x'.repeat(64),'가'.repeat(64),'😀'.repeat(64),"it’s $(x) !a! ^b &c ;d (e) {f}"])assert.equal(folderNameError(name),null,name);
   const cases={
     '':'프로젝트 이름을 입력해주세요.','   ':'프로젝트 이름을 입력해주세요.',
     ' a':'프로젝트 이름 앞뒤에 공백을 둘 수 없습니다.','a ':'프로젝트 이름 앞뒤에 공백을 둘 수 없습니다.','a\u3000':'프로젝트 이름 앞뒤에 공백을 둘 수 없습니다.',
@@ -61,8 +61,11 @@ test('folder names: Korean and inner spaces pass, every rule rejects without rew
   };
   for(const [name,message] of Object.entries(cases))assert.equal(folderNameError(name),message,JSON.stringify(name));
   // % as well: from PowerShell, cmd.exe /c would expand %OS% or %USERNAME% in the path of workflow.cmd.
-  for(const char of ['\\','/',':','*','?','"','<','>','|','%'])assert.equal(folderNameError('a'+char+'b'),'프로젝트 이름에는 \\ / : * ? " < > | % 를 쓸 수 없습니다.',char);
-  for(const name of ['앱%OS%','100%'])assert.match(folderNameError(name),/% 를 쓸 수 없습니다/,name);
+  for(const char of ['\\','/',':','*','?','"','<','>','|','%','[',']','`'])assert.equal(folderNameError('a'+char+'b'),'프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.',char);
+  for(const name of ['앱%OS%','100%'])assert.match(folderNameError(name),/% \[ \] ` 를 쓸 수 없습니다/,name);
+  // [ ] and the backtick: Windows PowerShell 5.1 reads the -File path of launch.ps1 as a wildcard pattern, so
+  // an invalid range stops it and a valid one can match a sibling folder's launcher (README; workflow.cmd checks the parents).
+  for(const name of ['[web-app] 사이트','[front-end] app','app [1','앱 [1]','[2024-01] 자료','a`b'])assert.equal(folderNameError(name),'프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.',name);
   // U+FFFD becomes EF BF BD in the ZIP, which launch.ps1 refuses as invalid UTF-8.
   for(const name of ['앱'+FFFD,FFFD])assert.equal(folderNameError(name),'프로젝트 이름에 깨진 문자(\uFFFD)가 있습니다. 그 문자를 지워주세요.',JSON.stringify(name));
   for(const char of ['\0','\t','\n','\x1b','\x7f','\x9b',LS,RLO,LONE])assert.equal(folderNameError('a'+char+'b'),'프로젝트 이름에는 제어 문자를 쓸 수 없습니다.',JSON.stringify(char));
@@ -79,7 +82,7 @@ test('validation lists every problem in page order with the control it belongs t
   const errors=validateStage1(state);
   assert.deepEqual(fields(errors),['os','project.name','project.context','agents.A.roleName','agents.A.roleDocument','agents.B.roleName','agents.B.roleDocument','agents.C.roleName','commonInstructions','agents.A.model','agents.C.model']);
   assert.deepEqual(errors.map(error=>error.message),[
-    '개발 OS를 선택해주세요.','프로젝트 이름에는 \\ / : * ? " < > | % 를 쓸 수 없습니다.','프로젝트 설명은 100,000자 이하로 입력해주세요.',
+    '개발 OS를 선택해주세요.','프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.','프로젝트 설명은 100,000자 이하로 입력해주세요.',
     'A 담당 역할 이름을 입력해주세요.','A 담당 역할 문서를 입력해주세요.','B 담당 역할 이름은 한 줄로 입력해주세요.','B 담당 역할 문서는 100,000자 이하로 입력해주세요.',
     'C 담당 역할 이름은 40자 이하로 입력해주세요.','공통 지침은 100,000자 이하로 입력해주세요.',
     'A 담당 모델 ID가 올바르지 않습니다. 영문·숫자로 시작하는 160자 이하로, 영문·숫자와 . _ : / [ ] - 만 쓸 수 있습니다. 비우면 CLI 기본값을 씁니다.',
@@ -94,6 +97,13 @@ test('validation lists every problem in page order with the control it belongs t
   assert.deepEqual(validateStage1({...two,agents:{...two.agents,A:{...two.agents.A,roleName:"설계 ’$(x)` |;&%PATH%!x!^"}}}),[]);
   // A model is optional; the trimmed value is checked.
   assert.deepEqual(validateStage1({...two,agents:{...two.agents,A:{...two.agents.A,model:'  provider/model-name.v2:variant[1m]  '}}}),[]);
+  // A Claude Code alias the page suggests is refused under Codex (the text stays when the CLI changes);
+  // Claude Code itself takes any model ID, so nothing is refused the other way.
+  for(const model of ['opus',' Sonnet ','HAIKU'])
+    assert.deepEqual(validateStage1({...two,agents:{...two.agents,B:{...two.agents.B,cli:'codex',model}}}),[{field:'agents.B.model',message:`B 담당은 Codex인데 모델이 Claude Code 별칭(${model.trim()})입니다. Codex 모델 ID를 적거나 비워 두세요.`}],model);
+  for(const [cli,model] of [['claude','opus'],['codex','opus-4'],['codex','gpt-5.1-codex'],['claude','gpt-5']])
+    assert.deepEqual(validateStage1({...two,agents:{...two.agents,B:{...two.agents.B,cli,model}}}),[],cli+' '+model);
+  assert.throws(()=>resolveStage1({...two,agents:{...two.agents,A:{...two.agents.A,cli:'codex',model:'haiku'}}}),/A 담당은 Codex인데 모델이 Claude Code 별칭\(haiku\)입니다/);
   assert.equal(validateStage1({...two,agents:{...two.agents,A:{...two.agents.A,model:'a'.repeat(161)}}})[0].field,'agents.A.model');
 });
 

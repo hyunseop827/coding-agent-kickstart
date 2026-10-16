@@ -157,11 +157,20 @@ ask_yes_no(){
 # .workflow/runtime/start/<X>.command, written fresh (no quarantine attribute) for Terminal.
 write_command(){
   load_agent "$1"; cli_path "$CLI"
-  quote "$P"; run="exec $Q"
+  quote "$P"; run=$Q
   if [ -n "$MODEL" ]; then quote "$MODEL"; run="$run --model $Q"; fi
   quote "$WINDOW_PROMPT"; run="$run $Q"
+  # Terminal starts the window from its own environment, not this one: the PATH the CLI was found
+  # with goes along, so an npm-installed CLI (a script that looks up its interpreter with env) finds it.
+  quote "$PATH"; path_line="PATH=$Q; export PATH"
+  # Claude Code rewrites the window title unless this is set; with it the window keeps 'Workflow <X>'.
+  if [ "$CLI" = claude ]; then title_env='CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1; export CLAUDE_CODE_DISABLE_TERMINAL_TITLE'
+  else title_env='# Codex: the window title is set above.'; fi
   f=.workflow/runtime/start/$1.command
   rm -f "$f" || return 1
+  # Terminal types "<file> ; exit" into a login shell, so the window would close with the CLI; the
+  # CLI runs as a child instead (Ctrl+C reaches it, the empty handler keeps this script), and an
+  # interactive shell then takes over in the project folder.
   (umask 077 && printf '%s\n' '#!/bin/sh' \
     "# Workflow Studio: agent $1 window. ./workflow rewrites this file on every run." \
     'case $0 in */*) d=${D}{0%/*} ;; *) d=. ;; esac' \
@@ -170,8 +179,12 @@ write_command(){
     "[ -f .workflow/START-$1.md ] || { printf '%s\\n' '프로젝트 폴더를 찾지 못했습니다. 프로젝트 폴더에서 ./workflow 를 다시 실행하세요.' >&2; exit 1; }" \
     "unset $ENV_VARS" \
     'if [ "$TERM" = dumb ]; then unset TERM; fi' \
+    "$path_line" \
     "printf '\\033]0;%s\\007' 'Workflow $1'" \
-    "$run" > "$f") || return 1
+    "$title_env" \
+    "trap ':' INT" \
+    "$run" \
+    'exec "${D}{SHELL:-/bin/sh}" -i' > "$f") || return 1
   chmod 700 "$f"
 }
 ${setup}
@@ -254,6 +267,11 @@ if [ "$MODE" = dry ]; then
   exit 0
 fi
 
+# The windows step writes here; a folder that cannot take it stops now, before Git and the setup session.
+if ! mkdir -p .workflow/runtime/start || [ ! -w .workflow/runtime/start ]; then
+  warn '.workflow/runtime/start 폴더를 만들거나 쓸 수 없습니다. 프로젝트 폴더에 쓸 수 있는지 확인하세요. 창은 열지 않았습니다.'; exit 1
+fi
+
 case $GIT in
   missing) say '- Git: 찾지 못해 저장소 확인을 건너뜁니다(xcode-select --install 로 설치할 수 있습니다).' ;;
   repo) say '- Git: 이미 Git 저장소입니다.' ;;
@@ -276,7 +294,6 @@ esac
 
 ${contextStep}
 
-if ! mkdir -p .workflow/runtime/start; then warn '.workflow/runtime/start 폴더를 만들지 못했습니다. 창은 열지 않았습니다.'; exit 1; fi
 for id in $AGENTS; do
   if ! write_command "$id"; then warn "창 실행 파일을 쓰지 못했습니다: .workflow/runtime/start/$id.command" '창은 열지 않았습니다.'; exit 1; fi
 done

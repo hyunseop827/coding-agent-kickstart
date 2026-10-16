@@ -13,6 +13,8 @@ export const OS_LABELS=Object.freeze({macos:'macOS',windows:'Windows'});
 export const MODEL_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/;
 export const CONTEXT_MARKER='<!-- workflow-studio:context-empty -->';
 export const DEFAULT_AGENT_COUNT=2;
+/** The Claude Code aliases the page suggests (#claude-model-aliases); Codex does not know them. */
+export const CLAUDE_MODEL_ALIASES=Object.freeze(['sonnet','opus','haiku']);
 const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude'});
 
 const emptyAgent=id=>({cli:DEFAULT_CLI[id],model:'',roleName:'',roleDocument:''});
@@ -51,8 +53,9 @@ export function folderNameError(name){
   if(hasBrokenCharacter(name))return `프로젝트 이름에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`;
   if(name.trim()!==name)return '프로젝트 이름 앞뒤에 공백을 둘 수 없습니다.';
   if(codePointLength(name)>64)return '프로젝트 이름은 64자 이하로 입력해주세요.';
-  // % too: from PowerShell, cmd.exe /c expands %NAME% in the path of workflow.cmd.
-  if(/[\\/:*?"<>|%]/.test(name))return '프로젝트 이름에는 \\ / : * ? " < > | % 를 쓸 수 없습니다.';
+  // % too: from PowerShell, cmd.exe /c expands %NAME% in the path of workflow.cmd. [ ] and the backtick:
+  // Windows PowerShell 5.1 reads the launcher's -File path as a wildcard pattern (workflow.cmd stops on [ ]).
+  if(/[\\/:*?"<>|%[\]`]/.test(name))return '프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.';
   if(name.startsWith('.'))return '프로젝트 이름은 .으로 시작할 수 없습니다.';
   if(/[. ]$/.test(name))return '프로젝트 이름은 . 또는 공백으로 끝날 수 없습니다.';
   if(RESERVED.test(name))return '프로젝트 이름으로 Windows 예약 이름(CON, PRN, AUX, NUL, COM1~9, LPT1~9)은 쓸 수 없습니다.';
@@ -101,6 +104,9 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
     const {cli,model}=state.agents[id];
     if(!CLI_CHOICES.includes(cli))add(`agents.${id}.cli`,`${id} 담당 CLI를 선택해주세요.`);
     if(model.trim()&&!MODEL_PATTERN.test(model.trim()))add(`agents.${id}.model`,`${id} 담당 모델 ID가 올바르지 않습니다. 영문·숫자로 시작하는 160자 이하로, 영문·숫자와 . _ : / [ ] - 만 쓸 수 있습니다. 비우면 CLI 기본값을 씁니다.`);
+    // The text stays when the CLI changes (8), so an alias picked for Claude Code may be left under Codex,
+    // which would refuse it on its first turn.
+    else if(cli==='codex'&&CLAUDE_MODEL_ALIASES.includes(model.trim().toLowerCase()))add(`agents.${id}.model`,`${id} 담당은 Codex인데 모델이 Claude Code 별칭(${model.trim()})입니다. Codex 모델 ID를 적거나 비워 두세요.`);
   }
   return errors;
 }

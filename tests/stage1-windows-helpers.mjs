@@ -28,6 +28,17 @@ export function writeProject(parent,state){
 /** Independent JS version of the launcher's snapshot: JSON.stringify(…, null, 2) with every UTF-16
  * code unit above 0x7F as a lowercase \uXXXX, the rule of the stage-2 context command. */
 export const snapshotJson=value=>JSON.stringify(value,null,2).replace(/[^\x00-\x7f]/g,character=>'\\u'+character.charCodeAt(0).toString(16).padStart(4,'0'));
+/** A document's `lines` in the snapshot: each line with its LF, and a line of more than 500 code points
+ * cut into parts of at most 500 (a surrogate pair is one code point and stays whole). */
+export const SNAPSHOT_LINE_LIMIT=500;
+export function snapshotLines(text){
+  const lines=[];
+  for(const line of text.match(/[^\n]*\n|[^\n]+/g)??[]){
+    const points=Array.from(line);
+    for(let index=0;index<points.length;index+=SNAPSHOT_LINE_LIMIT)lines.push(points.slice(index,index+SNAPSHOT_LINE_LIMIT).join(''));
+  }
+  return lines;
+}
 const isFile=file=>{try{return statSync(file).isFile();}catch{return false;}};
 /** What launch.ps1 should write for `documents` (relative to .workflow/) plus the optional root documents. */
 export function expectedSnapshot(root,agentId,documents,optionalRootDocuments=['AGENTS.md','CLAUDE.md','PROJECT_CONTEXT.md','CONVENTIONS.md']){
@@ -38,7 +49,7 @@ export function expectedSnapshot(root,agentId,documents,optionalRootDocuments=['
     // Like Get-Content -Encoding UTF8: a leading BOM is dropped; invalid UTF-8 is refused.
     const content=new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(file));
     if(content.includes('�'))throw new Error('U+FFFD in '+name);
-    found.push({path:name,content});
+    found.push({path:name,lines:snapshotLines(content)});
   }
   return snapshotJson({schemaVersion:1,agentId,documents:found,missingOptionalDocuments});
 }
