@@ -36,7 +36,7 @@
    1. **OS 확인:** 다른 OS용 ZIP이면 "이 ZIP은 ○○용입니다. 웹에서 ○○를 골라 다시 받으세요"를 보여 주고 멈춤.
    2. **CLI 설치 확인:** 설정한 CLI가 없으면 무엇이 없는지 알려 주고, 창을 열지 않고 멈춤.
    3. **Git 저장소 확인:** Git이 있고 아직 저장소가 아니면 `Git 저장소로 만들까요? (git init) [Y/n]`. 거절하면 다음부터 묻지 않음. Git이 없으면 한 줄 안내만 하고 계속.
-   4. **프로젝트 설명 확인:** 비어 있고 담당이 2~3명이면 "누구와 정리할까요?"를 묻고(보기는 설정한 담당만, Enter=A), 고른 담당이 **지금 터미널에서** 질문하고 `.workflow/PROJECT_CONTEXT.md`를 작성. 그 CLI를 종료하면 다음 단계로. 문서가 여전히 비어 있으면 "그대로 열까요? [y/N]". 담당이 1명이면 묻지 않고 그 담당이 시작하자마자 정리부터 함.
+   4. **프로젝트 설명 확인:** 비어 있고 담당이 2~3명이면 "누구와 정리할까요?"를 묻고(보기는 설정한 담당만, Enter=A), 고른 담당이 **지금 터미널에서** 질문하고 `.workflow/PROJECT_CONTEXT.md`를 작성. 그 CLI를 종료하면 다음 단계로. 문서가 여전히 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`. 담당이 1명이면 묻지 않고 그 담당이 시작하자마자 정리부터 함.
    5. **창 열기:** 담당 수만큼 새 창(macOS: 기본 Terminal, Windows: 기본 터미널)을 한 번에 열고, 각 창에서 설정한 CLI가 웹에서 고른 모델과 첫 지시로 시작.
 4. 각 담당은 첫 지시에 따라 자기 문서를 읽고, 이해한 역할을 짧게 요약한 뒤 사용자의 요청을 기다립니다.
 5. 담당끼리 주고받기는 **수동**입니다. 담당이 다른 담당에게 넘길 내용을 짧게 정리하면 사용자가 그 창에 옮깁니다.
@@ -68,7 +68,8 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
 | 모듈 | 내용 |
 | --- | --- |
 | `stage1-config.mjs` | 상태 형식, 기본값, 정규화(초안 허용), 다운로드 검증, 템플릿 반영(`resolveStage1`), 폴더 이름 규칙 |
-| `stage1-templates.mjs` | `STAGE1_TEMPLATES`(지금은 빈 배열)와 템플릿 형식 검증 |
+| `stage1-templates.mjs` | `STAGE1_TEMPLATES`(지금은 빈 배열)와 템플릿 형식 검증. 직접 작성과 같이 쓰는 역할 이름·문서 규칙도 여기 둠(`stage1-config.mjs`가 import, 순환 import 없음) |
+| `stage1-prompts.mjs` | 첫 지시(5절)와 `isSafePrompt` |
 | `stage1-zip.mjs` | ZIP 작성기. `package.mjs`의 `createZip`과 같은 바이트 규칙에 **파일별 선택 `mode`**(Unix 권한)만 추가 |
 | `stage1-documents.mjs` | ZIP 안 Markdown 문서 생성(README, WORKFLOW, START, 역할 문서, PROJECT_CONTEXT, CONTEXT-SETUP) |
 | `stage1-launcher-posix.mjs` | macOS `workflow`(POSIX sh)와, Windows ZIP용 sh 안내 스텁 |
@@ -92,7 +93,9 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
  agents:{A:{cli,model,roleName,roleDocument}, B:{...}, C:{...}}}
 ```
 
-`resolveStage1(state, templates)`는 다운로드·미리보기·검증에 쓰는 확정 형식을 만듭니다.
+기본값(`createStage1Defaults`): OS 없음, 직접 작성, **담당 2명**(A Claude Code·B Codex·C Claude Code, 역할은 빈칸). 2명인 이유: 예전 생성기의 A/B 기본 구성과 같고, 처음부터 CLI가 하나씩 보여 담당 수 선택의 효과가 드러나며, 숨긴 칸의 내용이 남아 1명으로 줄이는 것도 클릭 한 번이기 때문입니다. 정규화(`normalizeStage1State`)는 모르는 키를 버리고, 잘못된 형식의 값은 기본값으로 바꾸고, 글은 입력한 그대로 둡니다(검증이 알려 줌). 다른 형식·버전은 한국어 오류로 거부합니다.
+
+`resolveStage1(state, {templates})`(기본 `STAGE1_TEMPLATES`)는 다운로드·미리보기·검증에 쓰는 확정 형식을 만듭니다.
 
 ```js
 {format:'workflow-studio.stage1', version:1, os, project:{name,context}, folderName,
@@ -100,7 +103,8 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
  agents:[{id:'A', cli, model|null, roleName, roleDocument}, ...]}   // 길이 = 담당 수
 ```
 
-- 템플릿 모드에서는 담당 수·역할 이름·역할 문서·공통 지침을 **템플릿에서만** 가져옵니다. 상태에 저장된 역할 값은 쓰지 않습니다.
+- 템플릿 모드에서는 담당 수·역할 이름·역할 문서·공통 지침을 **템플릿에서만** 가져옵니다. 상태에 저장된 역할 값은 쓰지 않습니다. CLI·모델은 두 모드 모두 화면 값입니다.
+- 확정 때 역할 이름과 모델의 앞뒤 공백을 지웁니다(빈 모델은 `null`). 공백뿐인 프로젝트 설명·공통 지침은 `''`입니다. 역할 문서와 그 밖의 글은 그대로입니다.
 - `.workflow/project.json`은 확정 형식을 담습니다(참고용. 실행기는 읽지 않음).
 
 검증 규칙(오류 문구는 한국어, 순서는 화면 순서와 같음):
@@ -109,16 +113,18 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
 | --- | --- |
 | OS | `macos` 또는 `windows` 필수("개발 OS를 선택해주세요.") |
 | 프로젝트 이름 | 필수. 폴더 이름 규칙(아래)을 통과해야 함 |
-| 프로젝트 설명 | 0~100,000자 |
-| 템플릿 | 템플릿 모드면 목록에 있는 id여야 함 |
-| 담당 수 | 직접 작성이면 1~3 |
-| 역할 이름 | 직접 작성이면 담당마다 1~40자, 한 줄, 제어문자 금지 |
-| 역할 문서 | 직접 작성이면 담당마다 1~100,000자 |
-| 공통 지침 | 0~100,000자 |
+| 프로젝트 설명 | 0~100,000자. 빈 설명 표식(`<!-- workflow-studio:context-empty -->`)을 **어디에도** 넣을 수 없음(두 실행기가 표식이 파일 어디에든 있으면 빈 설명으로 보기 때문, 4절). 깨진 문자 금지 |
+| 템플릿 | 템플릿 모드면 목록에 있고 형식이 올바른 id여야 함 |
+| 담당 수 | 직접 작성이면 1~3(정규화가 맞춤) |
+| 역할 이름 | 직접 작성이면 담당마다 1~40자(코드 포인트, 앞뒤 공백 제외), 한 줄, 제어문자 금지. 제어문자는 C0·C1·짝 없는 서로게이트·줄/문단 구분자(U+2028·U+2029)·양방향 제어(U+202A~202E, U+2066~2069). `menu.txt`로 터미널에 그대로 출력되기 때문. 깨진 문자 금지 |
+| 역할 문서 | 직접 작성이면 담당마다 1~100,000자. 깨진 문자 금지 |
+| 공통 지침 | 0~100,000자. 깨진 문자 금지 |
 | CLI | `claude` 또는 `codex` |
 | 모델 | 비우면 CLI 기본값. 있으면 `/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/` |
 
-폴더 이름 규칙(`folderNameError(name)`): 앞뒤 공백 없이 1~64자(코드 포인트), `\ / : * ? " < > |`와 제어문자 금지, `.`으로 시작하거나 `.`·공백으로 끝나면 안 됨, Windows 예약 이름(`CON PRN AUX NUL COM1-9 LPT1-9`, 확장자가 붙은 형태 포함, 대소문자 무시) 금지. 고쳐 쓰지 않고 거부합니다. 한글은 허용합니다. ZIP 파일 이름은 `<폴더 이름>.zip`입니다.
+**깨진 문자**는 U+FFFD와 짝 없는 서로게이트입니다. ZIP을 쓸 때 `TextEncoder`가 짝 없는 서로게이트를 U+FFFD의 바이트(`EF BF BD`)로 바꾸고, Windows 실행기는 U+FFFD를 잘못된 UTF-8로 보고 그 Codex 담당의 문서 사본을 만들지 않으므로(7절) 사용자가 쓰는 모든 글(프로젝트 이름·설명, 역할 이름·문서, 공통 지침)에서 막습니다. 오류는 "…에 깨진 문자(�)가 있습니다. 그 문자를 지워주세요."입니다. 이름에서는 짝 없는 서로게이트가 제어문자 규칙에 먼저 걸립니다.
+
+폴더 이름 규칙(`folderNameError(name)`): 앞뒤 공백 없이 1~64자(코드 포인트), `\ / : * ? " < > | %`와 제어문자(역할 이름과 같은 범위)·깨진 문자 금지(`%`는 PowerShell에서 `./workflow`를 실행하면 Windows가 `cmd.exe /c "<workflow.cmd 경로>"`로 실행하고, cmd가 그 경로의 `%OS%` 같은 `%이름%`을 환경변수 값으로 바꿔 파일을 찾지 못하기 때문. 바깥 폴더 경로의 `%`는 막을 수 없어 README가 cmd의 `workflow`를 안내), `.`으로 시작하거나 `.`·공백으로 끝나면 안 됨, Windows 예약 이름(`CON PRN AUX NUL COM1-9 LPT1-9`, Windows가 같이 예약하는 `COM¹²³ LPT¹²³`, 확장자가 붙은 형태 포함, 대소문자 무시) 금지. 고쳐 쓰지 않고 거부합니다. 한글은 허용합니다. ZIP 파일 이름은 `<폴더 이름>.zip`입니다.
 
 ### 3.4 템플릿 형식
 
@@ -129,7 +135,7 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
  agents:[{id:'A', roleName:'설계', roleDocument:'…'}, …]}   // 1~3명, id는 A부터 차례로
 ```
 
-`validateTemplates`가 형식을 검사하고 `npm test`가 배포 목록 전체를 검사합니다(잘못된 템플릿은 배포를 막음). 화면은 템플릿 목록을 import로만 받습니다(CSP `connect-src 'none'`).
+규칙: 이름은 제어문자 없는 한 줄 1~100자, 설명 300자 이하, 공통 지침 100,000자 이하, 역할 이름은 직접 작성과 같은 규칙, 역할 문서 1~100,000자, 이름·설명·공통 지침·역할 이름·역할 문서에 깨진 문자(3.3) 금지, id는 겹치면 안 됨. `validateTemplates`가 형식을 검사하고 `npm test`가 배포 목록 전체를 검사합니다(잘못된 템플릿은 배포를 막음). 화면은 템플릿 목록을 import로만 받습니다(CSP `connect-src 'none'`).
 
 ## 4. ZIP 내용
 
@@ -153,41 +159,58 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
 - `.mjs` 파일과 `workflow.mjs`는 하나도 없습니다.
 - `workflow`만 Unix 권한 0755(중앙 디렉터리 version made by `0x0314`, external attributes `0o100755<<16`)를 기록합니다. 나머지 항목은 `package.mjs`의 `createZip`과 같은 바이트 규칙(made by 20, attrs 0)입니다. 같은 입력이면 같은 바이트입니다.
 - **사용자가 쓴 문장(프로젝트 이름·설명, 역할 이름·문서, 공통 지침)은 sh·cmd·ps1 원문에 절대 넣지 않습니다.** 실행기 원문에 들어가는 구성 값은 검증된 토큰(담당 ID, CLI 종류, 모델 ID, 담당 수, 고정 ASCII 첫 지시)뿐입니다. 메뉴의 역할 이름은 `menu.txt`(데이터 파일)에서 읽어 그대로 출력만 합니다.
-- 빈 프로젝트 설명 표식은 `PROJECT_CONTEXT.md` 첫 줄 `<!-- workflow-studio:context-empty -->`입니다. 실행기는 이 줄이 **한 줄 전체로** 있으면 비어 있다고 봅니다. 정리 담당은 파일을 다시 쓰면서 이 줄을 지웁니다.
+- `menu.txt`는 담당 순서대로 한 줄씩 `A · <역할 이름> (Claude Code)`(Codex는 `(Codex)`), UTF-8, LF입니다. 실행기는 이 줄을 해석하지 않고 그대로 출력만 합니다.
+- 실행기 모듈은 `stage1-package.mjs`의 `buildStage1Spec`이 만든 입력만 받습니다: `{os, contextMarker, agents:[{id, cli, model|null, windowPrompt, setupPrompt|null, fallbackWindowPrompt, fallbackSetupPrompt|null, documents:{window, setup|null}}], optionalRootDocuments, hasMenu}`. 정리용 값은 담당이 1명이면 `null`입니다. `documents`의 경로는 **`.workflow/` 기준 상대 경로**(`START-A.md`, `PROJECT_CONTEXT.md`, `WORKFLOW.md`, `agents/A.md` / 정리: `CONTEXT-SETUP.md`, `PROJECT_CONTEXT.md`, `WORKFLOW.md`)이고 사본에 들어가는 순서입니다. `optionalRootDocuments`(`AGENTS.md CLAUDE.md PROJECT_CONTEXT.md CONVENTIONS.md`)는 프로젝트 루트 기준이며 있을 때만 사본에 넣습니다. 이 입력은 ASCII이고 사용자가 쓴 글이 없습니다(시험으로 고정).
+- 빈 프로젝트 설명 표식은 `PROJECT_CONTEXT.md` 첫 줄 `<!-- workflow-studio:context-empty -->`입니다. 두 실행기는 이 표식이 파일 **어디에든** 있으면(줄 위치·앞뒤 공백·CR·BOM과 상관없이) 비어 있다고 보고, 화면은 같은 이유로 설명 어디에도 표식을 받지 않습니다(3.3). 처음 설계는 "한 줄 전체"였지만 macOS(`grep -Fx`)·Windows(.NET `Trim`은 U+0085도 지움)·화면(JS `trim`)이 앞뒤 공백·BOM을 서로 다르게 다뤄 같은 파일을 다르게 판단했고, START 문서를 읽은 담당과 실행기의 판단이 어긋나면 "다시 실행하라"는 안내가 되풀이될 수 있어 2026-10-17에 "포함"으로 바꿨습니다. START·CONTEXT-SETUP 문서도 "표식이 있으면(어느 줄에 있든)", "표식을 파일 어디에도 남기지 말 것(인용도 하지 말 것)"으로 안내합니다. 정리 담당은 파일을 다시 쓰면서 표식을 지웁니다.
 
 ## 5. 첫 지시(고정 ASCII)
 
-첫 지시는 따옴표·`$`·백틱·`%`·`!`·`^`·`&`·`|`·`<`·`>`·`;`·`\`·줄바꿈이 없는 영어 한 줄입니다(셸 인용과 PowerShell 5.1 인자 전달에 안전). `-`로 시작하지 않습니다.
+첫 지시는 따옴표·`$`·백틱·`%`·`!`·`^`·`&`·`|`·`<`·`>`·`;`·`\`·줄바꿈이 없는 영어 한 줄입니다(셸 인용과 PowerShell 5.1 인자 전달에 안전). `-`로 시작하지 않습니다. `isSafePrompt`가 이 규칙에 더해 출력 가능한 ASCII만, 600자 이하, 앞뒤 공백 없음을 검사합니다.
 
 | 경우 | 첫 지시 |
 | --- | --- |
 | Claude Code (두 OS) | `Use your Read tool to read .workflow/START-A.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands.` |
 | Codex, macOS | `Read .workflow/START-B.md and follow its startup instructions.` |
 | Codex, Windows | `Read .workflow/runtime/context/B.json first. It is ASCII-escaped JSON that holds your START document and the documents it lists. Decode it and follow the START document. Do not read the Korean .md files with shell commands.` |
-| 정리 세션 | 위와 같은 형식으로 `.workflow/CONTEXT-SETUP.md`를 가리킴(Windows Codex는 `setup-<X>.json`) |
+| 정리 세션 | 위와 같은 형식으로 `.workflow/CONTEXT-SETUP.md`를 가리킴(Windows Codex는 `setup-<X>.json`). Claude Code: `Use your Read tool to read .workflow/CONTEXT-SETUP.md and follow its instructions. Read the files it lists with the Read tool, not with shell commands.` Codex(macOS): `Read .workflow/CONTEXT-SETUP.md and follow its instructions.` |
+| Windows Codex, 사본을 쓰지 못했을 때 | `Read .workflow/START-B.md and follow its startup instructions. The files are UTF-8 Markdown, so read them as UTF-8 text (in PowerShell use Get-Content -Raw -Encoding UTF8).` 정리 세션은 같은 꼬리로 `CONTEXT-SETUP.md`를 가리킴. 그 밖의 경우 대체 지시는 원래 지시와 같음 |
 
 `<X>`는 해당 담당 ID로 바뀝니다. 모델이 있으면 `--model <ID>`를 앞에 붙입니다(Claude Code `claude --model`, Codex `codex --model`).
 
 ## 6. macOS 실행기 (`workflow`, POSIX sh)
 
-- `#!/bin/sh`, LF, BOM 없음, UTF-8(한국어 안내 문구 허용). bash·zsh 전용 문법 금지(dash로 `sh -n` 통과).
-- 외부 명령은 **이름으로** 부릅니다(`uname`, `open`, `git`, `xcode-select`, `claude`, `codex`). 시험이 PATH 스텁으로 바꿔 끼울 수 있게 하기 위해서입니다. 절대경로 호출 금지.
-- 순서: 자기 위치로 `cd`(`pwd -P`) → 인자(`--dry-run`, `--help`) → OS 확인(`uname -s`: `Darwin`만 진행, `MINGW*|MSYS*|CYGWIN*`은 "이 ZIP은 macOS용", `Linux`는 "준비 중") → 필수 파일 확인 → CLI 확인(PATH, 없으면 `$HOME/.local/bin/claude`) → Git → 프로젝트 설명 → 창 열기.
-- Git: `git`이 `/usr/bin/git`이고 `xcode-select -p`가 실패하면 Git이 없는 것으로 봅니다(Command Line Tools 설치 창이 뜨지 않게). 대화형 터미널(`[ -t 0 ]`)에서만 묻고, 거절하면 `.workflow/runtime/state/git-init-declined`를 남깁니다.
-- 정리 세션은 현재 터미널에서 실행하고 끝날 때까지 기다립니다. 실행 중 `trap ':' INT`로 실행기 자신만 Ctrl+C에 살아남게 합니다(무시가 아니라 빈 처리기라서 자식 CLI는 기본 동작을 그대로 받음). 대화형 터미널이 아니면 정리 세션을 건너뜁니다.
-- 창 열기: 담당마다 `.workflow/runtime/start/<X>.command`를 `printf`로 **새로 써서**(격리 속성 없음) `chmod 700` 후 `open -a Terminal <파일>`. osascript는 쓰지 않습니다(Apple Events 권한 창을 피함). `.command` 내용: 자기 위치에서 프로젝트 루트로 `cd`, 환경변수 정리, `exec '<CLI 절대경로>' [--model '<ID>'] '<첫 지시>'`. CLI 경로는 작은따옴표 인용 함수로 넣습니다.
+- `#!/bin/sh`, LF, BOM 없음, UTF-8(한국어 안내 문구 허용). bash·zsh 전용 문법 금지(dash로 `sh -n` 통과). `zsh workflow`로 실행해도 되도록 맨 앞에서 `ZSH_VERSION`이 있으면 `emulate sh`를 합니다(zsh는 기본으로 `$FILES` 같은 단어 목록을 나누지 않아 필수 파일이 모두 없다고 잘못 안내했음).
+- 외부 명령은 **이름으로** 부릅니다(`uname`, `open`, `git`, `xcode-select`, `grep`, `mkdir`, `rm`, `chmod`). 시험이 PATH 스텁으로 바꿔 끼울 수 있게 하기 위해서입니다. 절대경로 호출 금지. CLI만은 확인 단계에서 찾은 **절대경로**로 실행합니다(`$HOME/.local/bin/claude`는 PATH에 없을 수 있음). 작은따옴표 인용은 외부 명령 없는 sh 함수로 합니다. `eval`은 쓰지 않습니다.
+- 순서: 자기 위치로 `cd`(`pwd -P`) → 인자(`--dry-run`, `--help`) → OS 확인(`uname -s`: `Darwin`만 진행, `MINGW*|MSYS*|CYGWIN*`은 "이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.", `Linux`는 "준비 중", 그 밖의 OS는 실행할 수 없다는 안내) → 필수 파일 확인(담당들의 문서와 `menu.txt`. 없으면 전부 알려 주고 멈춤) → CLI 확인(PATH, Claude Code는 없으면 `$HOME/.local/bin/claude`, 그다음 예전 로컬 설치의 `$HOME/.claude/local/claude`. 로컬 설치는 셸 별칭으로만 등록된 경우가 많은데 `/bin/sh`는 별칭을 보지 않음. README는 별칭만 있으면 실행 파일 폴더를 PATH에 넣으라고 안내) → Git → 프로젝트 설명 → 창 열기. `--help`는 OS 확인 전에 처리하므로 어느 OS에서나 보입니다.
+- 종료 코드: 창을 모두 열면 0, 멈추거나(OS·파일·CLI, 사용자가 취소) 창을 하나라도 열지 못하면 1, 알 수 없는 인자는 사용법 안내와 함께 2.
+- Git: `git`이 `/usr/bin/git`이고 `xcode-select -p`가 실패하면 Git이 없는 것으로 봅니다(Command Line Tools 설치 창이 뜨지 않게). 저장소인지는 **git을 실행하지 않고** 프로젝트 폴더와 그 위 폴더의 `.git`으로 판단합니다(`--dry-run`과 실제 실행이 같은 판단을 하도록). 대화형 터미널(`[ -t 0 ]`)에서만 `Git 저장소로 만들까요? (git init) [Y/n]`를 묻습니다. Enter·y·yes·예·네는 `git init -q`, n·no·아니요·아니오는 거절이고 `.workflow/runtime/state/git-init-declined`를 남깁니다(다음부터 묻지 않음). 표식은 `{ printf '' > …; } 2>/dev/null`로 씁니다. `: > …`처럼 특수 내장 명령(`:`)의 리디렉션이 실패하면 dash는 스크립트 전체를 종료 코드 2로 끝내기 때문입니다. 표식을 쓰지 못하면 "거절을 기록하지 못했습니다. 다음에 다시 묻습니다." 경고만 하고 계속합니다. EOF(Ctrl+D)나 알 수 없는 답 3번이면 이번만 건너뜁니다(표식 없음). 대화형 터미널이 아니면 묻지 않고 한 줄 안내만 합니다. `git init`이 실패해도 안내만 하고 계속합니다.
+- 프로젝트 설명: `PROJECT_CONTEXT.md` 어디에든 표식이 있으면(`grep -F`) 비어 있다고 봅니다(4절). 담당이 1명이면 묻지 않습니다. 2~3명이고 대화형 터미널이면 `menu.txt`의 줄을 `  1) <줄>` 형식으로 그대로 출력하고 `번호를 고르세요 [Enter=1]: `를 묻습니다. 번호나 담당 ID(대소문자 무시)를 받고, 잘못된 답은 다시 묻되 3번째에도 잘못되거나 EOF이면 창을 열지 않고 종료 코드 1로 멈춥니다.
+- 정리 세션은 현재 터미널에서 실행하고 끝날 때까지 기다립니다(`[--model <ID>] <정리 첫 지시>`, 프로젝트 루트, 환경변수 정리는 하위 셸에서). 실행 중 `trap ':' INT`로 실행기 자신만 Ctrl+C에 살아남게 합니다(무시가 아니라 빈 처리기라서 자식 CLI는 기본 동작을 그대로 받음). CLI가 끝나면 표식을 다시 확인하고, 여전히 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`(Enter·EOF는 아니오 → 종료 코드 1). 대화형 터미널이 아니면 정리 세션을 건너뛰고 한 줄 안내만 합니다(담당 창의 START 문서가 다시 실행하라고 안내).
+- 창 열기: 담당마다 `.workflow/runtime/start/<X>.command`를 지우고 `printf`로 **새로 써서**(격리 속성 없음, umask 077) `chmod 700` 후 `open -a Terminal <절대경로>`. 모두 쓴 뒤에 엽니다(쓰기에 실패하면 창을 하나도 열지 않음). osascript는 쓰지 않습니다(Apple Events 권한 창을 피함). `.command` 내용: `#!/bin/sh` → 자기 위치(`$0`)에서 세 단계 위인 프로젝트 루트로 `cd`(루트에 `START-<X>.md`가 없으면 안내 후 종료) → 환경변수 정리 → 창 제목 `printf '\033]0;%s\007' 'Workflow <X>'` → `exec '<CLI 절대경로>' [--model '<ID>'] '<첫 지시>'`. `open`이 실패하면 그 담당의 `.command` 경로를 작은따옴표로 인용해 직접 실행할 명령으로 보여 줍니다.
 - 환경변수 정리(창과 정리 세션 모두): `CLAUDECODE CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CODEX_SESSION_ID CODEX_THREAD_ID CODEX_APP_TOOLS_PIPE_PATH CODEX_INTERNAL_ORIGINATOR_OVERRIDE CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY`, `TERM=dumb`이면 `TERM`.
-- `--dry-run`: 파일을 쓰거나 Git·CLI·창을 실행하지 않고, 판단 결과를 `key=value` 줄로 출력합니다(시험용 계획).
+- `--dry-run`: 파일을 쓰거나 Git·CLI·창을 실행하지 않고(읽기 전용인 `xcode-select -p`만 `/usr/bin/git`일 때 실행), 판단 결과를 `key=value` 줄로 출력합니다(시험용 계획). 순서: `mode=dry-run`, `os=macos`, `root=<실제 경로>`, `agents=A B`, 담당마다 `cli.<X>=`·`model.<X>=`(없으면 빈 값), CLI 종류마다 `path.<cli>=`(못 찾으면 빈 값), `git=repo|not-repo|missing|declined`, `context=empty|filled`, `setup=ask|skip|none`(`ask`는 2~3명·빈 설명·대화형 터미널, `skip`은 대화형 터미널이 아닐 때), 담당마다 `window.<X>=.workflow/runtime/start/<X>.command`. 앞 단계에서 멈추는 경우(OS·파일·CLI)는 실제 실행과 같은 안내와 종료 코드로 멈추고, CLI가 없으면 `path.*`까지만 출력합니다.
+- Windows ZIP의 `workflow`(안내 스텁): `uname -s`가 `MINGW*|MSYS*|CYGWIN*`(Git Bash)이면 자기 폴더로 `cd`한 뒤 `exec cmd.exe //c workflow.cmd "$@"`, 그 밖에는 "이 ZIP은 Windows용입니다. 웹에서 macOS를 골라 다시 받으세요."(Linux는 "Linux 실행은 아직 준비 중입니다." 한 줄 더)와 종료 코드 1.
+- 시험(`tests/stage1-launcher-posix.test.mjs`): 실제 파일 묶음을 임시 폴더에 쓰고 PATH를 스텁 폴더 하나로(Node 없음) 두고 실행합니다. 셸마다 다른 흐름(트랩·`read`·리디렉션)은 /bin/sh와, 있으면 dash·bash·zsh로 돌립니다. 오류 경로(`.command` 쓰기 실패 → 창 0개, 프로젝트 밖으로 옮긴 `.command` → 안내 후 종료, 거절 표식 쓰기 실패 → 경고 후 계속)와 표식 판단(Windows 시험과 같은 사례 목록)도 확인합니다. 대화형 터미널 흐름은 `script(1)`로 확인하고, `script`를 쓸 수 없는 환경에서는 그 시험만 건너뜁니다.
 
 ## 7. Windows 실행기 (`workflow.cmd` + `launch.ps1`)
 
-- `workflow.cmd`: ASCII, CRLF, BOM 없음. `setlocal DisableDelayedExpansion` → `cd /d "%~dp0"` → `launch.ps1`이 없으면(ZIP을 풀지 않고 실행) 영어 한 줄 안내 → `"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\start\launch.ps1" %*`.
-- `launch.ps1`: UTF-8 **BOM 포함**(5.1이 BOM 없는 파일을 ANSI로 읽기 때문), CRLF. 제한 언어 모드에서 막히는 .NET 정적 호출·`::new`·`Add-Type`을 쓰지 않고 cmdlet과 기본 연산자만 씁니다. `ConvertTo-Json`을 쓰지 않습니다.
-- 순서는 macOS와 같습니다. CLI는 `Get-Command <이름> -CommandType Application`(`.exe`·`.cmd`), 없으면 `%USERPROFILE%\.local\bin\claude.exe`.
-- **경로·사용자 값을 PowerShell 원문에 넣지 않습니다**(PowerShell은 ‘ ’ ‚ ‛도 작은따옴표로 읽음). 창마다 `Start-Process powershell.exe -WorkingDirectory <루트> -ArgumentList '-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-NoExit','-EncodedCommand',<고정 스크립트>`로 열고, CLI 경로·모델·첫 지시·창 제목은 **환경변수**(`WORKFLOW_STUDIO_*`)로 넘깁니다. 자식 스크립트는 값을 읽은 뒤 그 변수를 지우고 `& $cli [--model $m] $prompt`를 실행합니다.
-- Windows Codex용 문서 사본: 창을 열기 전(정리 세션 전에도) 담당의 문서 묶음을 ASCII 이스케이프 JSON으로 `.workflow/runtime/context/<X>.json`(정리 세션은 `setup-<X>.json`)에 씁니다. 읽기는 `Get-Content -Raw -Encoding UTF8`, 잘못된 UTF-8은 U+FFFD 검사로 거부, 문자 단위로 이스케이프(규칙은 2단계 `context` 명령과 같음: `"`→`\"`, `\`→`\\`, `\b \t \n \f \r`, 그 밖의 0x00-0x1F와 0x7F 초과 UTF-16 코드 단위는 `\uXXXX` 소문자), `Set-Content -Encoding Ascii`. 문서 합계 2 MiB 상한. 실패하면 경고하고 Codex에게 `.md`를 직접 읽게 하는 첫 지시로 바꿉니다.
-- `./workflow context <X>`: 위 사본을 다시 만듭니다(에이전트가 문서가 바뀐 뒤 다시 읽을 때 사용. Windows START 문서에 안내).
-- `--dry-run`: macOS와 같은 `key=value` 계획.
+- `workflow.cmd`: ASCII, CRLF, BOM 없음. `setlocal DisableDelayedExpansion`(호출한 cmd의 현재 폴더도 끝나면 돌려놓음) → `set "PSModulePath="`(PowerShell 7에서 `./workflow`를 실행하면 7이 자식 프로세스의 PSModulePath 앞에 자기 모듈 폴더를 넣고, cmd를 거치면 이것을 정리하지 않아 5.1이 7용 모듈을 읽으려 할 수 있음. 비워 두면 5.1이 자기 기본값으로 다시 만들고, 담당 창들은 그 값을 물려받음. 실행기는 기본 모듈의 cmdlet만 씀) → `cd /d "%~dp0"` → `launch.ps1`이 없으면(ZIP을 풀지 않고 실행) 영어 한 줄 안내를 stderr로 내고 `exit /b 1` → `"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\start\launch.ps1" %*` → `exit /b %ERRORLEVEL%`(실행기 종료 코드를 그대로 돌려줌). `%`는 `%~dp0 %SystemRoot% %* %ERRORLEVEL%`에만 씁니다.
+- macOS ZIP의 `workflow.cmd`(안내 스텁): ASCII를 지키려고 한국어 안내 "이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요."를 `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand <고정 base64>`로 출력합니다. PowerShell이 없거나 실패하면 영어 한 줄. 어느 경우든 `exit /b 1`.
+- `launch.ps1`: UTF-8 **BOM 포함**(5.1이 BOM 없는 파일을 ANSI로 읽기 때문), CRLF. 제한 언어 모드에서 막히는 .NET 정적 호출·`::new`·`Add-Type`·`New-Object`를 쓰지 않고 cmdlet과 기본 연산자, 허용 형식(`[string] [char] [int] [bool]`) 변환, 문자열 메서드(`Trim Contains ToCharArray`)만 씁니다. `ConvertTo-Json`, `-replace`, 큰따옴표 문자열(보간·이스케이프), 백틱 문자, 5.1에 없는 `&& || ?: ?? ?.`도 쓰지 않습니다(시험이 원문을 검사). 백틱이 필요한 곳은 `[char]96`으로 만듭니다. 안내는 모두 `Write-Host`(제한 언어 모드에는 stderr 출력 수단이 없음).
+- 원문에 들어가는 값은 `buildStage1Spec`의 검증된 토큰과 고정 ASCII 첫 지시뿐이며 모두 작은따옴표 리터럴입니다(실행기 모듈이 spec 형식을 다시 검사하고 아니면 거부). 필수 파일 목록(담당 문서·정리 문서·`menu.txt`)은 생성할 때 JS에서 만듭니다.
+- 순서는 macOS와 같습니다: 루트(`$PSScriptRoot`의 두 단계 위)로 `Set-Location -LiteralPath` → 인자(`--dry-run`, `--help`, `context <X>`. 그 밖은 사용법과 함께 종료 코드 2. 옵션 이름은 macOS처럼 대소문자를 구별하고(`-ceq`), `--help`는 인자를 모두 확인한 뒤에 처리합니다. `--help --nope`는 2) → OS 확인(`$env:OS`가 `Windows_NT`가 아니면 "이 ZIP은 Windows용입니다. 웹에서 macOS를 골라 다시 받으세요.") → 필수 파일 확인 → CLI 확인 → Git → 프로젝트 설명 → 창 열기. 종료 코드는 macOS와 같습니다(모두 열면 0, 멈추면 1, 알 수 없는 인자·ID는 2).
+- CLI는 `Get-Command <이름>.exe`, 없으면 `<이름>.cmd`, `<이름>.bat`(`-CommandType Application`, PATH 순서)로 찾고 `.ps1` 셈(shim)은 쓰지 않습니다. Claude Code는 마지막으로 `%USERPROFILE%\.local\bin\claude.exe`.
+- **입력 받기:** 제한 언어 모드에서는 `[Console]::IsInputRedirected` 같은 정적 호출로 터미널인지 알 수 없어서, `Read-Host`가 답이 있는지로 판단합니다. `-NonInteractive`나 UI 없는 호스트에서는 `Read-Host`가 예외를 내고, 표준 입력이 끝나면 `$null`을 돌려주는데, 둘 다 "답 없음"입니다. 그래서 표준 입력으로 답을 넘길 수 있습니다(시험이 이렇게 함).
+- Git: `Get-Command git -CommandType Application`이 없으면 한 줄 안내 후 계속. 저장소인지는 macOS처럼 **git을 실행하지 않고** 루트와 그 위 폴더의 `.git`으로 판단합니다. 아니면 `Git 저장소로 만들까요? (git init) [Y/n]`(답은 macOS와 같음, 알 수 없는 답은 3번까지 다시 물음): 예 → `git init -q`, 아니요 → `.workflow/runtime/state/git-init-declined`(빈 파일), 답 없음 → 이번만 건너뜀(표식 없음).
+- 프로젝트 설명: `Get-Content -Raw -Encoding UTF8`로 읽어 어디에든 표식이 있으면(`Contains`, 4절) 비어 있다고 봅니다. 메뉴 분기는 spec의 `$HasMenu`를 씁니다. 1명이면 묻지 않습니다. 2~3명이면 `menu.txt`(UTF-8)의 줄을 `  1) <줄>`로 그대로 출력하고 `번호를 고르세요 [Enter=1]`. 번호나 담당 ID(대소문자 무시)를 받고, 잘못된 답 3번이면 종료 코드 1로 멈춥니다. **첫 답이 "답 없음"이면** macOS의 "대화형 터미널이 아님"과 같이 보고 정리 단계를 건너뛰어 창을 엽니다(macOS는 터미널에서 EOF를 받으면 멈춤. Windows는 둘을 구별할 수 없어서 다름). 잘못된 답 뒤의 "답 없음"은 답할 사람이 있었다는 뜻이므로 macOS처럼 창을 열지 않고 종료 코드 1로 멈춥니다.
+- 정리 세션: 고른 담당이 Codex면 먼저 `setup-<X>.json` 사본을 쓰고, 환경변수를 정리한 뒤 **현재 콘솔에서** `& <CLI 경로> [--model <ID>] <정리 첫 지시>`를 실행하고 끝날 때까지 기다립니다. 제한 언어 모드에는 Ctrl+C를 잡을 수단이 없습니다. 다만 Claude Code·Codex는 실행 중 콘솔을 raw 모드로 두어 Ctrl+C를 키 입력으로 받으므로 실행기는 멈추지 않습니다. CLI가 콘솔을 잡기 전에 누른 Ctrl+C는 실행기를 끝냅니다(실제 PC 확인 항목). 끝나면 다시 확인하고, 여전히 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`(Enter·답 없음은 아니오 → 종료 코드 1).
+- **경로·사용자 값을 PowerShell 원문에 넣지 않습니다**(PowerShell은 ‘ ’ ‚ ‛도 작은따옴표로 읽음). 창마다 `Start-Process -FilePath <%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe> -WorkingDirectory <루트> -ArgumentList '-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-NoExit','-EncodedCommand',<고정 스크립트>`로 엽니다. 고정 스크립트는 생성할 때 JS에서 UTF-16LE base64로 만든 상수입니다. CLI 경로·모델·첫 지시·창 제목·루트는 **환경변수**(`WORKFLOW_STUDIO_CLI MODEL PROMPT TITLE ROOT`)로 넘깁니다. 자식 스크립트는 값을 읽은 뒤 그 변수를 지우고, 창 제목을 바꾸고(제한 언어 모드에서 막히면 건너뜀), `Set-Location -LiteralPath <루트>` 뒤 `& $cli [--model $m] $prompt`를 실행합니다. `-NoExit`라 CLI를 끝내면 그 창은 프로젝트 폴더의 PowerShell로 남습니다.
+- `Start-Process`는 5.1·7 모두 `-WorkingDirectory`를 와일드카드 패턴으로 풉니다. 그래서 `앱 [1]` 같은 폴더(폴더 이름 규칙상 허용)에서는 `[ ] * ? 백틱`을 백틱으로 이스케이프한 값을 넘깁니다. `ROOT` 환경변수는 그래도 다른 곳이 열렸을 때를 위한 대비입니다.
+- 환경변수 정리: macOS와 같은 목록과 `TERM=dumb`, 그리고 앞 창의 `WORKFLOW_STUDIO_*`를 정리 세션 전과 각 `Start-Process` 전에 실행기 자신의 환경에서 지웁니다(창은 실행기 환경을 물려받음).
+- Windows Codex용 문서 사본(`Snapshot`, Codex 담당만): 정리 세션 전에 `setup-<X>.json`을, 창을 열기 직전(정리 뒤라 새 설명이 들어감)에 `<X>.json`을 `.workflow/runtime/context/`에 씁니다. 형식은 `{"schemaVersion": 1, "agentId": "B", "documents": [{"path", "content"}...], "missingOptionalDocuments": [...]}`이고, `JSON.stringify(값, null, 2)`와 같은 2칸 들여쓰기·LF입니다. `path`는 루트 기준 `/` 경로이며, spec 문서(`.workflow/…`, 없으면 실패) 다음에 `optionalRootDocuments` 중 있는 것(없으면 `missingOptionalDocuments`)이 옵니다. 읽기는 `Get-Content -Raw -Encoding UTF8`(BOM 제거, 빈 파일은 `""`)이고, U+FFFD가 있으면 거부합니다. Get-Content는 잘못된 바이트를 U+FFFD로 바꾸므로 글자 그대로의 U+FFFD와 구별할 수 없어, 안내는 "올바른 UTF-8이 아니거나 깨진 문자(U+FFFD)가 들어 있습니다"입니다. ZIP이 만드는 문서에는 화면 검증(3.3) 덕분에 U+FFFD가 들어가지 않습니다. 파일 크기 합계는 2 MiB 상한입니다. 이스케이프 규칙은 2단계 `context` 명령과 같습니다(`"`→`\"`, `\`→`\\`, `\b \t \n \f \r`, 그 밖의 0x00-0x1F와 0x7F 초과 UTF-16 코드 단위는 `\uXXXX` 소문자, 0x7F는 그대로). 이스케이프할 필요 없는 ASCII 구간은 통째로 두고 나머지는 문자 하나씩 바꿉니다(`-csplit`). 결과가 ASCII인지 다시 확인한 뒤 `Set-Content -Encoding Ascii -NoNewline`으로 씁니다. 쓰기 전에 예전 사본을 지웁니다. 실패하면 이유와 함께 경고하고 그 담당은 `.md`를 직접 읽게 하는 대체 첫 지시로 시작합니다.
+- `./workflow context <X>`: 설정한 담당 ID(대소문자 무시)의 창용 사본을 다시 만들고 경로 `.workflow/runtime/context/<X>.json` 한 줄만 출력합니다(에이전트가 문서가 바뀐 뒤 다시 읽을 때 사용. Windows START 문서에 안내). OS·필수 파일 확인 뒤에 처리하고 CLI·Git은 보지 않습니다. 실패는 종료 코드 1, 모르는 ID는 2.
+- `--dry-run`: 파일을 쓰거나 Git·CLI·창을 실행하지 않고 macOS와 같은 순서로 출력합니다: `mode=dry-run`, `os=windows`, `root=`, `agents=A B`, `cli.<X>=`, `model.<X>=`, `path.<cli>=`, `git=repo|not-repo|missing|declined`, `context=empty|filled`, `setup=ask|none`, Codex 담당마다 `snapshot.<X>=.workflow/runtime/context/<X>.json`. `setup`에 `skip`이 없는 이유는 답할 사람이 있는지 물어봐야 알 수 있기 때문입니다. CLI가 없으면 `path.*`까지 출력하고 실제 실행과 같이 멈춥니다.
+- 시험: `tests/stage1-windows-format.test.mjs`는 어디서나 형식·원문 검사(ASCII·CRLF·BOM, 제한 언어 모드 금지 구문, 사용자 글 없음, 고정 스크립트 디코드)를 하고, PowerShell 7(`pwsh`, 또는 `WORKFLOW_TEST_PWSH`)이 있으면 `$env:OS=Windows_NT`로 실행기를 **제한 언어 모드에서** 실제로 돌립니다(가짜 CLI, `Start-Process`는 가짜 `powershell.exe`가 받아 고정 스크립트를 `pwsh -EncodedCommand`로 실행). 사본은 JS로 따로 만든 결과와 바이트 단위로 비교합니다. `tests/stage1-launcher-windows.test.mjs`는 Windows에서만 cmd·Windows PowerShell 5.1·실제 창으로 같은 흐름을 확인합니다(Node 없는 PATH, `Zone.Identifier` ZoneId=3, Restricted 정책의 바깥 PowerShell에서 `./workflow`, 한글·공백·`& % ! ^ [ ]` 경로, `%OS%`가 든 바깥 폴더에서 cmd의 `workflow`, PowerShell 7에서 `./workflow`). 이 시험은 `.github/workflows/ci.yml`의 `windows` job(`windows-latest`, `node --test "tests/stage1-*.test.mjs"`)이 돌립니다. **2026-10-17 기준 이 job은 추가만 했고 아직 한 번도 돌지 않았습니다.** 이 파일의 시험도 한 번도 실행된 적이 없으므로, 첫 실행 결과를 확인하기 전에는 Windows 검증으로 세지 않습니다. pwsh 동작 시험은 대화형이 아닌 실행이 오류 레코드 없이 끝나는지도 확인합니다(실행기 `$ErrorActionPreference = 'Stop'`, stderr가 비어 있어야 함). 제한 언어 모드에서 막힌 동작은 종료하지 않는 오류라 종료 코드만으로는 드러나지 않기 때문입니다.
 
 ## 8. 화면
 
@@ -206,14 +229,19 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
 | 구성·문서·ZIP | `tests/stage1-*.test.mjs` 단위 시험(Node 내장만) |
 | 2단계 불변 | `STAGE_TWO_DIGESTS` 그대로 통과, import 경계 시험, `package.mjs` 무수정 |
 | macOS 실행기 | PATH 스텁(`uname`·`open`·`git`·`xcode-select`·가짜 CLI, Node 없는 PATH)으로 실제 `./workflow` 실행. dash로 문법 검사. 이 Mac에서 실제 Terminal 창 열기(가짜 CLI) |
-| Windows 실행기 | `windows-latest` CI job(PowerShell 5.1, cmd, Node 없는 PATH, 가짜 `.cmd` CLI, MOTW·Restricted 정책 재현, `./workflow`가 `workflow.cmd`로 해석되는지) |
+| Windows 실행기 | 어디서나: 원문 형식·제한 언어 모드 금지 구문 검사. PowerShell 7이 있으면: 제한 언어 모드로 실행기 전체 흐름(가짜 CLI·가짜 `powershell.exe`, 사본을 JS 결과와 비교, stderr 비어 있음). `windows-latest` CI job(PowerShell 5.1, cmd, Node 없는 PATH, 가짜 `.cmd` CLI, MOTW·Restricted 정책 재현, `./workflow`가 `workflow.cmd`로 해석되는지, PowerShell 7에서 `./workflow`, 실제 창). **CI job은 2026-10-17에 추가했고 아직 결과가 없음** |
 | 화면 | 브라우저 E2E(데스크톱·390px, OS·템플릿 주입·담당 1~3·다운로드·압축 해제·`./workflow --dry-run`) |
 | 실제 CLI | 사용자 승인 뒤 이 Mac에서 실제 Claude Code·Codex로 1회 확인 |
 
 ## 10. 실제 PC에서만 확인할 수 있는 것
 
 - Windows PowerShell 5.1에서 `./workflow`가 확장자 없는 `workflow`가 아니라 `workflow.cmd`로 해석되는지(CI로 1차 확인)
+- PowerShell 7(Windows Terminal 기본 프로필인 경우가 많음)에서 `./workflow`를 실행할 때 `set "PSModulePath="` 뒤 5.1이 기본 모듈을 제대로 읽는지, 담당 창의 PSModulePath에 사용자가 따로 넣은 모듈 폴더가 남는지(CI로 1차 확인)
+- 바깥 폴더 경로에 `%이름%`이 있을 때 PowerShell의 `./workflow`가 실제로 실패하는지(추론. README는 cmd의 `workflow`를 안내)
 - 탐색기 "압축 풀기"가 한글 폴더 이름(UTF-8 플래그)을 제대로 푸는지
 - macOS Archive Utility가 0755를 복원하는지, 격리 속성이 붙은 `workflow`를 Terminal에서 실행할 때 막히지 않는지
 - `open -a Terminal`이 권한 창 없이 창을 여는지, Downloads·Documents 아래 폴더에서 Terminal의 파일 접근 권한 창이 뜨는지
 - Smart App Control·그룹 정책이 켜진 Windows에서 `-ExecutionPolicy Bypass -File`이 실행되는지
+- AppLocker·WDAC로 실제 제한 언어 모드가 걸린 Windows에서 `launch.ps1`과 창 스크립트가 끝까지 도는지(시험은 PowerShell 7에서 언어 모드를 바꿔 흉내 냄)
+- Windows 11 기본 터미널이 Windows Terminal일 때 `Start-Process`가 담당마다 창(또는 탭)을 열고 환경변수가 그대로 넘어가는지, 창 제목이 바뀌는지
+- 정리 세션에서 Claude Code·Codex가 Ctrl+C를 키로 받아 실행기가 살아남는지, `/exit`·`/quit` 뒤 창들이 열리는지

@@ -1,0 +1,121 @@
+import {STAGE1_TEMPLATES,validateTemplates,roleNameError,roleDocumentError,hasControlCharacter,hasBrokenCharacter,BROKEN_NOTE,codePointLength,TEXT_MAX} from './stage1-templates.mjs';
+
+/** Stage-1 page state and its resolved download form (docs/STAGE1_DESIGN.md 3.3). */
+export const STAGE1_FORMAT='workflow-studio.stage1';
+export const STAGE1_VERSION=1;
+export const STAGE1_STORAGE_KEY='workflow-studio.stage1.v1';
+export const AGENT_IDS=Object.freeze(['A','B','C']);
+export const OS_CHOICES=Object.freeze(['macos','windows']);
+export const CLI_CHOICES=Object.freeze(['claude','codex']);
+export const CLI_LABELS=Object.freeze({claude:'Claude Code',codex:'Codex'});
+export const OS_LABELS=Object.freeze({macos:'macOS',windows:'Windows'});
+// Same as the stage-2 model rule (package.mjs validateConfig).
+export const MODEL_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/;
+export const CONTEXT_MARKER='<!-- workflow-studio:context-empty -->';
+export const DEFAULT_AGENT_COUNT=2;
+const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude'});
+
+const emptyAgent=id=>({cli:DEFAULT_CLI[id],model:'',roleName:'',roleDocument:''});
+
+/** Two agents by default: the A/B pair the earlier builder started with, with one CLI each, so
+ * the 담당 수 choice is visible from the start. Hidden slots keep their text, so 1 is one click. */
+export function createStage1Defaults(){
+  return {format:STAGE1_FORMAT,version:STAGE1_VERSION,os:null,project:{name:'',context:''},mode:'custom',templateId:null,
+    agentCount:DEFAULT_AGENT_COUNT,commonInstructions:'',agents:Object.fromEntries(AGENT_IDS.map(id=>[id,emptyAgent(id)]))};
+}
+
+/** Draft-tolerant: unknown keys are dropped, wrong types fall back to defaults and text is kept as
+ * typed (validation reports it). Hidden agent slots are kept. Other formats are rejected. */
+export function normalizeStage1State(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!==STAGE1_FORMAT)throw new Error('1단계 구성 형식이 아닙니다.');
+  if(raw.version!==STAGE1_VERSION)throw new Error('지원하지 않는 1단계 구성 버전입니다.');
+  const text=value=>typeof value==='string'?value:'';
+  return {format:STAGE1_FORMAT,version:STAGE1_VERSION,
+    os:OS_CHOICES.includes(raw.os)?raw.os:null,
+    project:{name:text(raw.project?.name),context:text(raw.project?.context)},
+    mode:raw.mode==='template'?'template':'custom',
+    templateId:typeof raw.templateId==='string'&&raw.templateId?raw.templateId:null,
+    agentCount:[1,2,3].includes(raw.agentCount)?raw.agentCount:DEFAULT_AGENT_COUNT,
+    commonInstructions:text(raw.commonInstructions),
+    agents:Object.fromEntries(AGENT_IDS.map(id=>{
+      const agent=raw.agents?.[id];
+      return [id,{cli:CLI_CHOICES.includes(agent?.cli)?agent.cli:DEFAULT_CLI[id],model:text(agent?.model),roleName:text(agent?.roleName),roleDocument:text(agent?.roleDocument)}];
+    }))};
+}
+
+const RESERVED=/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?$/i;
+/** null when `name` can be the ZIP root folder on macOS and Windows; never rewritten. */
+export function folderNameError(name){
+  if(typeof name!=='string'||!name.trim())return '프로젝트 이름을 입력해주세요.';
+  if(hasControlCharacter(name))return '프로젝트 이름에는 제어 문자를 쓸 수 없습니다.';
+  if(hasBrokenCharacter(name))return `프로젝트 이름에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`;
+  if(name.trim()!==name)return '프로젝트 이름 앞뒤에 공백을 둘 수 없습니다.';
+  if(codePointLength(name)>64)return '프로젝트 이름은 64자 이하로 입력해주세요.';
+  // % too: from PowerShell, cmd.exe /c expands %NAME% in the path of workflow.cmd.
+  if(/[\\/:*?"<>|%]/.test(name))return '프로젝트 이름에는 \\ / : * ? " < > | % 를 쓸 수 없습니다.';
+  if(name.startsWith('.'))return '프로젝트 이름은 .으로 시작할 수 없습니다.';
+  if(/[. ]$/.test(name))return '프로젝트 이름은 . 또는 공백으로 끝날 수 없습니다.';
+  if(RESERVED.test(name))return '프로젝트 이름으로 Windows 예약 이름(CON, PRN, AUX, NUL, COM1~9, LPT1~9)은 쓸 수 없습니다.';
+  return null;
+}
+
+function selectedTemplate(state,templates){
+  const list=Array.isArray(templates)?templates:[];
+  if(!list.length)return {error:'등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.'};
+  if(!state.templateId)return {error:'템플릿을 선택해주세요.'};
+  const template=list.find(item=>item?.id===state.templateId);
+  if(!template)return {error:'선택한 템플릿을 찾을 수 없습니다. 다시 선택해주세요.'};
+  if(validateTemplates([template]).length)return {error:'선택한 템플릿의 형식이 올바르지 않습니다.'};
+  return {template};
+}
+
+/** Ordered like the page (01 OS, 02 project, 03 workflow, 04 agents). `field` names the control:
+ * os, project.name, project.context, templateId, agents.X.roleName, agents.X.roleDocument,
+ * commonInstructions, agents.X.cli, agents.X.model ('format' when the input is not a stage-1 state).
+ * Only the agents shown (the count or the template's agents) are checked. */
+export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
+  let state;
+  try{state=normalizeStage1State(input);}catch(error){return [{field:'format',message:error.message}];}
+  const errors=[],add=(field,message)=>{if(message)errors.push({field,message});};
+  if(!state.os)add('os','개발 OS를 선택해주세요.');
+  add('project.name',folderNameError(state.project.name));
+  // Both launchers treat the marker anywhere in PROJECT_CONTEXT.md as an empty description.
+  if(state.project.context.length>TEXT_MAX)add('project.context','프로젝트 설명은 100,000자 이하로 입력해주세요.');
+  else if(state.project.context.includes(CONTEXT_MARKER))add('project.context',`프로젝트 설명에 빈 설명 표식(${CONTEXT_MARKER})을 넣을 수 없습니다.`);
+  else if(hasBrokenCharacter(state.project.context))add('project.context',`프로젝트 설명에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
+  let ids=[];
+  if(state.mode==='template'){
+    const {template,error}=selectedTemplate(state,templates);
+    add('templateId',error);
+    if(template)ids=template.agents.map(agent=>agent.id);
+  }else{
+    ids=AGENT_IDS.slice(0,state.agentCount);
+    for(const id of ids){
+      add(`agents.${id}.roleName`,roleNameError(state.agents[id].roleName,`${id} 담당 역할 이름`));
+      add(`agents.${id}.roleDocument`,roleDocumentError(state.agents[id].roleDocument,`${id} 담당 역할 문서`));
+    }
+    if(state.commonInstructions.length>TEXT_MAX)add('commonInstructions','공통 지침은 100,000자 이하로 입력해주세요.');
+    else if(hasBrokenCharacter(state.commonInstructions))add('commonInstructions',`공통 지침에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
+  }
+  for(const id of ids){
+    const {cli,model}=state.agents[id];
+    if(!CLI_CHOICES.includes(cli))add(`agents.${id}.cli`,`${id} 담당 CLI를 선택해주세요.`);
+    if(model.trim()&&!MODEL_PATTERN.test(model.trim()))add(`agents.${id}.model`,`${id} 담당 모델 ID가 올바르지 않습니다. 영문·숫자로 시작하는 160자 이하로, 영문·숫자와 . _ : / [ ] - 만 쓸 수 있습니다. 비우면 CLI 기본값을 씁니다.`);
+  }
+  return errors;
+}
+
+/** The download form: in template mode the agent count, roles and common instructions come from
+ * the template only; CLI and model always come from the page. Throws when invalid. */
+export function resolveStage1(input,{templates=STAGE1_TEMPLATES}={}){
+  const errors=validateStage1(input,{templates});
+  if(errors.length)throw new Error(errors.map(error=>error.message).join('\n'));
+  const state=normalizeStage1State(input),template=state.mode==='template'?selectedTemplate(state,templates).template:null;
+  const roles=template?template.agents.map(({id,roleName,roleDocument})=>({id,roleName,roleDocument}))
+    :AGENT_IDS.slice(0,state.agentCount).map(id=>({id,roleName:state.agents[id].roleName,roleDocument:state.agents[id].roleDocument}));
+  const common=template?template.commonInstructions??'':state.commonInstructions;
+  return {format:STAGE1_FORMAT,version:STAGE1_VERSION,os:state.os,
+    project:{name:state.project.name,context:state.project.context.trim()?state.project.context:''},folderName:state.project.name,
+    workflow:{mode:state.mode,templateId:template?template.id:null,templateName:template?template.name:null,commonInstructions:common.trim()?common:''},
+    agents:roles.map(({id,roleName,roleDocument})=>({id,cli:state.agents[id].cli,model:state.agents[id].model.trim()||null,roleName:roleName.trim(),roleDocument}))};
+}

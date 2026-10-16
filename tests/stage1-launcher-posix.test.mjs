@@ -1,0 +1,513 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unlinkSync,realpathSync,chmodSync,copyFileSync,symlinkSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import os from 'node:os';
+import {resolveStage1,CONTEXT_MARKER} from '../web/stage1-config.mjs';
+import {buildStage1Spec} from '../web/stage1-package.mjs';
+import {posixLauncher,posixWindowsStub,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
+import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runLauncher,runInTerminal,terminalSkipReason} from './stage1-posix-fixture.mjs';
+import {CONTEXT_CASES} from './stage1-windows-helpers.mjs';
+
+// The real macOS `workflow` from buildStage1Files, run with a stub bin directory as its whole PATH (no
+// Node.js) and a temp HOME. Fake open only records its arguments, so no Terminal window is opened.
+const skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
+const ttySkip=POSIX?terminalSkipReason()??false:skip;
+const DASH=hostTool('dash'),BASH=hostTool('bash'),ZSH=hostTool('zsh');
+// Shells for the flows where shells differ (traps, read, redirections): the shebang /bin/sh, then dash,
+// bash and zsh (the macOS login shell, for "zsh workflow"; the launcher switches it to sh emulation).
+const SHELLS=[null,...[DASH,BASH,ZSH].filter(Boolean)];
+const shellName=shell=>shell?path.basename(shell):'/bin/sh';
+
+const PROMPT={
+  claudeWindow:id=>`Use your Read tool to read .workflow/START-${id}.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands.`,
+  codexWindow:id=>`Read .workflow/START-${id}.md and follow its startup instructions.`,
+  claudeSetup:'Use your Read tool to read .workflow/CONTEXT-SETUP.md and follow its instructions. Read the files it lists with the Read tool, not with shell commands.',
+  codexSetup:'Read .workflow/CONTEXT-SETUP.md and follow its instructions.',
+};
+// Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
+const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['KEEP_ME','kept']]);
+const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['KEEP_ME','kept']]);
+
+function project(t,{state={},stubs={},parent='p'}={}){
+  const dir=tempDir(t),base=path.join(dir,parent);
+  mkdirSync(base,{recursive:true});
+  const {root}=writeProject(base,stage1State(state));
+  const {bin,log}=makeStubs(path.join(dir,'stubs'),stubs);
+  const home=path.join(dir,'home');mkdirSync(home);
+  return {dir,root,real:realpathSync(root),bin,log,home,env:baseEnv(bin,home)};
+}
+const plan=text=>text.trimEnd().split('\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]);
+const of=(log,tool)=>calls(log).filter(item=>item.tool===tool);
+const commandPath=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.command');
+const added=(before,after)=>after.filter(item=>!before.includes(item));
+// A git repository above the temp directory would change every git=not-repo expectation.
+function insideGit(dir){
+  for(let current=dir;;current=path.dirname(current)){
+    if(existsSync(path.join(current,'.git')))return true;
+    if(path.dirname(current)===current)return false;
+  }
+}
+const gitSkip=skip||(insideGit(realpathSync(os.tmpdir()))&&'the temp directory is inside a Git repository');
+const ttyGitSkip=ttySkip||gitSkip;
+
+test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh with LF and call commands by name',()=>{
+  const spec=buildStage1Spec(resolveStage1(stage1State({count:3,models:['claude-opus-4[1m]','','gpt-5.1:high']})));
+  const solo=buildStage1Spec(resolveStage1(stage1State({count:1})));
+  for(const script of [posixLauncher(spec),posixLauncher(solo),posixWindowsStub()]){
+    assert.ok(script.startsWith('#!/bin/sh\n'));
+    assert.doesNotMatch(script,/\r|\uFEFF/);
+    assert.doesNotMatch(script,/\beval\b|osascript|\bnode\b|workflow\.mjs/);
+    const absolute=new Set([...script.matchAll(/(?<![\w.$-])\/(?:usr|bin|sbin|opt|Library)\/[\w./-]*/g)].map(match=>match[0]));
+    assert.ok([...absolute].every(item=>['/bin/sh','/usr/bin/git'].includes(item)),[...absolute].join(' '));
+  }
+  const edit=(index,change)=>({...spec,agents:spec.agents.map((agent,position)=>position===index?{...agent,...change}:agent)});
+  for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'}]},
+    edit(1,{model:"x' ; touch pwned ; '"}),edit(0,{windowPrompt:'Read $(touch pwned)'}),edit(0,{setupPrompt:null}),edit(0,{id:'B'}),edit(0,{cli:'sh'}),
+    edit(0,{documents:{...spec.agents[0].documents,window:['../outside.md']}}),edit(0,{documents:{...spec.agents[0].documents,setup:['a b.md']}}),
+    {...solo,hasMenu:true},{...solo,agents:[{...solo.agents[0],setupPrompt:PROMPT.codexSetup}]},null,undefined])
+    assert.throws(()=>posixLauncher(broken),/Invalid stage-1 launcher spec/);
+});
+
+test('the scripts pass sh -n and, where installed, dash -n',{skip},()=>{
+  const scripts=[posixWindowsStub(),...[1,2,3].map(count=>posixLauncher(buildStage1Spec(resolveStage1(stage1State({count,clis:['codex','claude','codex']})))))];
+  for(const shell of ['/bin/sh',...(DASH?[DASH]:[])])for(const script of scripts){
+    const result=spawnSync(shell,['-n'],{input:script,encoding:'utf8'});
+    assert.equal(result.status,0,shell+': '+result.stderr);
+  }
+});
+
+test('the test PATH is only the stub directory: no Node.js, fake uname, git and CLIs',{skip},t=>{
+  const s=project(t);
+  const probe=name=>spawnSync('/bin/sh',['-c','command -v "$1"','sh',name],{env:s.env,encoding:'utf8'});
+  assert.notEqual(probe('node').status,0,'node must not be on the launcher PATH');
+  for(const name of ['uname','open','git','xcode-select','claude','codex'])assert.equal(probe(name).stdout.trim(),path.join(s.bin,name));
+});
+
+test('the Windows ZIP workflow: macOS and Linux get the Windows note, Git Bash runs workflow.cmd from its folder',{skip},t=>{
+  const s=project(t,{state:{os:'windows',count:2}});
+  for(const [uname,extra] of [['Darwin',[]],['Linux',['Linux 실행은 아직 준비 중입니다.']]]){
+    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname),{uname});
+    const result=runLauncher(s.root,{args:['--dry-run'],env:baseEnv(stubs.bin,s.home)});
+    assert.equal(result.status,1,uname);
+    assert.equal(result.stderr,['이 ZIP은 Windows용입니다. 웹에서 macOS를 골라 다시 받으세요.',...extra].join('\n')+'\n');
+    assert.equal(result.stdout,'');
+    assert.deepEqual(calls(stubs.log),[]);
+  }
+  for(const uname of ['MINGW64_NT-10.0-26100','MSYS_NT-10.0','CYGWIN_NT-10.0']){
+    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname),{uname});
+    const result=spawnSync(path.join(s.root,'workflow'),['--dry-run','a b'],{cwd:s.dir,env:baseEnv(stubs.bin,s.home),encoding:'utf8'});
+    assert.equal(result.status,7,uname+': exec hands back the status of cmd.exe');
+    assert.deepEqual(calls(stubs.log).map(({tool,cwd,args})=>({tool,cwd,args})),[{tool:'cmd.exe',cwd:s.real,args:['//c','workflow.cmd','--dry-run','a b']}]);
+  }
+});
+
+test('--help works before the OS check; an unknown argument stops with exit 2 and touches nothing',{skip},t=>{
+  const s=project(t,{stubs:{uname:'Linux'}});
+  const before=tree(s.root);
+  const help=runLauncher(s.root,{args:['--help'],env:s.env});
+  assert.equal(help.status,0);
+  assert.match(help.stdout,/^사용법: \.\/workflow \[--dry-run\] \[--help\]\n/);
+  assert.match(help.stdout,/--dry-run {4}파일을 쓰거나 Git·CLI·창을 실행하지 않고/);
+  assert.equal(runLauncher(s.root,{args:['--dry-run','--help'],env:s.env}).stdout,help.stdout);
+  for(const args of [['--bogus'],['--dry-run','start'],['-n']]){
+    const result=runLauncher(s.root,{args,env:s.env});
+    assert.equal(result.status,2,args.join(' '));
+    assert.equal(result.stderr,`알 수 없는 옵션입니다: ${args.at(-1)}\n사용법: ./workflow [--dry-run] [--help]\n`);
+    assert.equal(result.stdout,'');
+  }
+  assert.deepEqual(calls(s.log),[]);
+  assert.deepEqual(tree(s.root),before);
+});
+
+test('OS check: only Darwin goes on; Git Bash, Linux and others stop with exit 1 before any other step',{skip},t=>{
+  const s=project(t);
+  const before=tree(s.root);
+  for(const [uname,message] of [
+    ['MINGW64_NT-10.0-26100','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
+    ['MSYS_NT-10.0','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
+    ['CYGWIN_NT-10.0','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
+    ['Linux','이 ZIP은 macOS용입니다. Linux 실행은 아직 준비 중이라 지금은 macOS와 Windows만 지원합니다.'],
+    ['FreeBSD','이 ZIP은 macOS용입니다. 이 OS(FreeBSD)에서는 실행할 수 없습니다.'],
+  ])for(const args of [[],['--dry-run']]){
+    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname+args.length),{uname});
+    const result=runLauncher(s.root,{args,env:baseEnv(stubs.bin,s.home)});
+    assert.deepEqual([result.status,result.stdout,result.stderr],[1,'',message+'\n'],uname);
+    assert.deepEqual(calls(stubs.log),[]);
+  }
+  assert.deepEqual(tree(s.root),before);
+});
+
+test('--dry-run prints the plan for 1-3 agents, CLI mixes and model IDs, and writes or runs nothing',{skip:gitSkip},t=>{
+  const cases=[
+    {count:1,clis:['codex'],models:['gpt-5.1-codex'],context:''},
+    {count:2,clis:['claude','codex'],models:['claude-opus-4[1m]','openai/gpt-5.1:high'],context:''},
+    {count:3,clis:['codex','codex','claude'],models:['','o3','claude-sonnet-4-5[1m]'],context:'이미 쓴 설명'},
+    {count:3,clis:['claude','claude','claude'],models:[],context:''},
+  ];
+  for(const item of cases){
+    const s=project(t,{state:item});
+    const before=tree(s.root);
+    const result=runLauncher(s.root,{args:['--dry-run'],env:s.env});
+    const ids=['A','B','C'].slice(0,item.count),clis=[...new Set(item.clis.slice(0,item.count))];
+    const empty=item.context==='';
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(result.stderr,'');
+    assert.deepEqual(plan(result.stdout),[['mode','dry-run'],['os','macos'],['root',s.real],['agents',ids.join(' ')],
+      ...ids.flatMap((id,index)=>[['cli.'+id,item.clis[index]],['model.'+id,item.models[index]??'']]),
+      ...clis.map(cli=>['path.'+cli,path.join(s.bin,cli)]),
+      ['git','not-repo'],['context',empty?'empty':'filled'],['setup',empty&&item.count>1?'skip':'none'],
+      ...ids.map(id=>['window.'+id,`.workflow/runtime/start/${id}.command`])],JSON.stringify(item));
+    assert.deepEqual(calls(s.log),[],'no git, xcode-select, CLI or open call');
+    assert.deepEqual(tree(s.root),before,'no file written');
+  }
+});
+
+test('a missing required file stops before the CLI check, listing every missing file',{skip},t=>{
+  const s=project(t,{state:{count:2}});
+  unlinkSync(path.join(s.root,'.workflow/START-B.md'));unlinkSync(path.join(s.root,'.workflow/start/menu.txt'));
+  for(const args of [[],['--dry-run']]){
+    const result=runLauncher(s.root,{args,env:s.env});
+    assert.equal(result.status,1);
+    assert.equal(result.stdout,'');
+    assert.equal(result.stderr,'필요한 파일이 없습니다: .workflow/START-B.md\n필요한 파일이 없습니다: .workflow/start/menu.txt\nZIP을 다시 풀고 그 폴더에서 실행하세요. 창은 열지 않았습니다.\n');
+  }
+  assert.deepEqual(calls(s.log),[]);
+  assert.ok(!existsSync(path.join(s.root,'.workflow/runtime')));
+});
+
+test('missing CLIs are all reported and nothing is opened; claude is also found in ~/.local/bin',{skip},t=>{
+  for(const [clis,missing] of [[['claude'],['Codex(codex)를 찾지 못했습니다.']],[[],['Claude Code(claude)를 찾지 못했습니다.','Codex(codex)를 찾지 못했습니다.']]]){
+    const s=project(t,{state:{count:3,clis:['claude','codex','claude']},stubs:{clis}});
+    const tail=[...missing,'설치하고 로그인한 뒤 새 Terminal 창에서 다시 ./workflow 를 실행하세요. 창은 열지 않았습니다.'].join('\n')+'\n';
+    const real=runLauncher(s.root,{env:s.env});
+    assert.equal(real.status,1);
+    assert.equal(real.stderr,tail);
+    const dry=runLauncher(s.root,{args:['--dry-run'],env:s.env});
+    assert.equal(dry.status,1);
+    assert.equal(dry.stderr,tail);
+    assert.deepEqual(plan(dry.stdout).filter(([key])=>key.startsWith('path.')),[['path.claude',clis.includes('claude')?path.join(s.bin,'claude'):''],['path.codex','']]);
+    assert.equal(plan(dry.stdout).at(-1)[0],'path.codex','the plan stops after path.*, like the real run');
+    assert.deepEqual(calls(s.log),[]);
+    assert.ok(!existsSync(path.join(s.root,'.workflow/runtime')));
+  }
+  // The native installer puts claude in ~/.local/bin, which a fresh shell may not have on PATH.
+  const s=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
+  const local=path.join(s.home,'.local/bin/claude');
+  mkdirSync(path.dirname(local),{recursive:true});
+  const {bin}=makeStubs(path.join(s.dir,'cli-source'),{clis:['claude']});
+  writeFileSync(local,readFileSync(path.join(bin,'claude')));chmodSync(local,0o755);
+  assert.ok(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout).some(([key,value])=>key==='path.claude'&&value===local));
+  assert.equal(runLauncher(s.root,{env:s.env}).status,0);
+  assert.equal(readFileSync(commandPath(s.real,'A'),'utf8').trimEnd().split('\n').at(-1),`exec ${sq(local)} ${sq(PROMPT.claudeWindow('A'))}`);
+  // The older local install (~/.claude/local/claude) is often only a shell alias, which sh never sees.
+  const older=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
+  const legacy=path.join(older.home,'.claude/local/claude');
+  mkdirSync(path.dirname(legacy),{recursive:true});
+  writeFileSync(legacy,readFileSync(path.join(bin,'claude')));chmodSync(legacy,0o755);
+  assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy);
+  assert.equal(runLauncher(older.root,{env:older.env}).status,0);
+  assert.equal(readFileSync(commandPath(older.real,'A'),'utf8').trimEnd().split('\n').at(-1),`exec ${sq(legacy)} ${sq(PROMPT.claudeWindow('A'))}`);
+  // ~/.local/bin comes first; a non-executable file does not count.
+  const first=path.join(older.home,'.local/bin/claude');
+  mkdirSync(path.dirname(first),{recursive:true});writeFileSync(first,'#!/bin/sh\n');
+  assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy,'not executable');
+  chmodSync(first,0o755);
+  assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],first);
+});
+
+test('the marker anywhere in PROJECT_CONTEXT.md means an empty description, the same cases as launch.ps1',{skip:gitSkip},t=>{
+  const s=project(t,{state:{count:2,context:'설명'}});
+  for(const [text,expected] of CONTEXT_CASES){
+    writeFileSync(path.join(s.root,'.workflow/PROJECT_CONTEXT.md'),text);
+    for(const shell of SHELLS){
+      const result=runLauncher(s.root,{shell,args:['--dry-run'],env:s.env});
+      assert.equal(result.status,0,result.stderr);
+      assert.equal(Object.fromEntries(plan(result.stdout)).context,expected,shellName(shell)+' '+JSON.stringify(text));
+    }
+  }
+});
+
+test('Git without a terminal: repository, declined marker and missing Git are detected without asking',{skip:gitSkip},t=>{
+  const gitOf=s=>Object.fromEntries(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout)).git;
+  const s=project(t,{state:{count:1,context:'설명'}});
+  assert.equal(gitOf(s),'not-repo');
+  let result=runLauncher(s.root,{env:s.env});
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/^- Git: 대화형 터미널이 아니라 저장소 만들기를 묻지 않고 건너뜁니다\.$/m);
+  assert.deepEqual(of(s.log,'git'),[],'never runs git without a terminal');
+  assert.ok(!existsSync(path.join(s.root,'.workflow/runtime/state')));
+  mkdirSync(path.join(s.root,'.workflow/runtime/state'),{recursive:true});writeFileSync(path.join(s.root,'.workflow/runtime/state/git-init-declined'),'');
+  assert.equal(gitOf(s),'declined');
+  assert.match(runLauncher(s.root,{env:s.env}).stdout,/^- Git: 저장소로 만들지 않기로 했습니다\(다시 묻지 않습니다\)\.$/m);
+  mkdirSync(path.join(s.dir,'p/.git'));
+  assert.equal(gitOf(s),'repo','a .git above the project folder counts');
+  mkdirSync(path.join(s.root,'.git'));
+  assert.equal(gitOf(s),'repo');
+  assert.match(runLauncher(s.root,{env:s.env}).stdout,/^- Git: 이미 Git 저장소입니다\.$/m);
+  const none=project(t,{state:{count:1,context:'설명'},stubs:{git:false}});
+  assert.equal(gitOf(none),'missing');
+  result=runLauncher(none.root,{env:none.env});
+  assert.equal(result.status,0,'a missing Git is only a note');
+  assert.match(result.stdout,/^- Git: 찾지 못해 저장소 확인을 건너뜁니다\(xcode-select --install 로 설치할 수 있습니다\)\.$/m);
+  assert.equal(of(none.log,'open').length,1);
+});
+
+test('/usr/bin/git counts as missing while xcode-select -p fails, so the install dialog never appears',{skip:skip||(!existsSync('/usr/bin/git')&&'/usr/bin/git does not exist')||gitSkip},t=>{
+  for(const xcode of [false,true]){
+    const s=project(t,{state:{count:1,context:'설명'},stubs:{git:false,xcode}});
+    const env={...s.env,PATH:s.bin+':/usr/bin'};
+    const result=runLauncher(s.root,{args:['--dry-run'],env});
+    assert.equal(result.status,0,result.stderr);
+    assert.equal(Object.fromEntries(plan(result.stdout)).git,xcode?'not-repo':'missing');
+    assert.deepEqual(calls(s.log).map(({tool,args})=>[tool,args]),[['xcode-select',['-p']]]);
+  }
+});
+
+test('windows: one fresh .command per agent opened with open -a Terminal; each runs its CLI in the project root with a clean environment',{skip},t=>{
+  const models=['claude-opus-4[1m]','','openai/gpt-5.1:high'];
+  const s=project(t,{state:{count:3,clis:['claude','codex','codex'],models,context:'설명'}});
+  const before=tree(s.root);
+  const result=runLauncher(s.root,{env:{...s.env,...DIRTY}});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stderr,'');
+  assert.match(result.stdout,/^Workflow Studio \(macOS\) — 담당 3명: A, B, C\n- CLI claude: .+\n- CLI codex: .+\n/);
+  assert.match(result.stdout,/\n담당 창을 열었습니다: A B C\n각 창에서 담당이 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다\.\n담당끼리 넘길 내용은 받을 담당의 창에 직접 옮겨 주세요\.\n/);
+  assert.deepEqual(of(s.log,'open').map(({args,cwd})=>[args,cwd]),['A','B','C'].map(id=>[['-a','Terminal',commandPath(s.real,id)],s.real]));
+  assert.deepEqual(added(before,tree(s.root)),['.workflow/runtime/','.workflow/runtime/start/',...['A','B','C'].map(id=>`.workflow/runtime/start/${id}.command`)],'runtime files only');
+  const expected={A:['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')],B:[PROMPT.codexWindow('B')],C:['--model','openai/gpt-5.1:high',PROMPT.codexWindow('C')]};
+  for(const [id,args] of Object.entries(expected)){
+    const file=commandPath(s.real,id),text=readFileSync(file,'utf8');
+    assert.equal(statSync(file).mode&0o777,0o700);
+    assert.ok(text.startsWith('#!/bin/sh\n'));
+    assert.equal(text.trimEnd().split('\n').at(-1),'exec '+[path.join(s.bin,id==='A'?'claude':'codex'),...args].map(arg=>arg==='--model'?arg:sq(arg)).join(' '));
+    assert.doesNotMatch(text,/\r/);
+    // Terminal runs the file by its absolute path; a relative start from its own folder works too.
+    for(const [command,cwd] of [[file,'/'],['./'+id+'.command',path.dirname(file)]]){
+      const run=spawnSync(command,[],{cwd,env:{...s.env,...DIRTY},encoding:'utf8',timeout:20000});
+      assert.equal(run.status,0,run.stderr);
+      assert.ok(run.stdout.includes(`\x1b]0;Workflow ${id}\x07`),'window title');
+      const call=calls(s.log).at(-1);
+      assert.deepEqual([call.tool,call.cwd,call.args,call.env],[id==='A'?'claude':'codex',s.real,args,CLEAN],id);
+    }
+  }
+  // A TERM other than dumb is kept; the next run writes the files again.
+  writeFileSync(commandPath(s.real,'A'),'#!/bin/sh\nexit 9\n');
+  assert.equal(runLauncher(s.root,{env:s.env}).status,0);
+  assert.equal(spawnSync(commandPath(s.real,'A'),[],{cwd:'/',env:s.env}).status,0);
+  assert.equal(calls(s.log).at(-1).env.TERM,'xterm-256color');
+});
+
+test('a failing open is reported with the command to run by hand',{skip},t=>{
+  const s=project(t,{state:{count:2,context:'설명'},stubs:{open:1}});
+  const result=runLauncher(s.root,{env:s.env});
+  assert.equal(result.status,1);
+  for(const id of ['A','B']){
+    assert.ok(result.stderr.includes(`${id} 담당 창을 열지 못했습니다. 새 Terminal 창에서 다음 명령을 실행하세요:\n  ${sq(commandPath(s.real,id))}\n`),result.stderr);
+    assert.ok(existsSync(commandPath(s.real,id)));
+  }
+  assert.doesNotMatch(result.stdout,/담당 창을 열었습니다/);
+});
+
+test('a .command that cannot be written opens no window at all',{skip},t=>{
+  for(const shell of SHELLS){
+    const s=project(t,{state:{count:2,context:'설명'}});
+    // rm -f cannot remove a non-empty folder, also as root.
+    mkdirSync(path.join(s.root,'.workflow/runtime/start/B.command/keep'),{recursive:true});
+    const result=runLauncher(s.root,{shell,env:s.env});
+    assert.equal(result.status,1,shellName(shell)+': '+result.stderr);
+    assert.ok(result.stderr.endsWith('창 실행 파일을 쓰지 못했습니다: .workflow/runtime/start/B.command\n창은 열지 않았습니다.\n'),shellName(shell)+': '+result.stderr);
+    assert.deepEqual(of(s.log,'open'),[],shellName(shell));
+    assert.doesNotMatch(result.stdout,/담당 창을 열었습니다/);
+  }
+});
+
+test('a .command moved out of its project stops before the CLI starts',{skip},t=>{
+  const s=project(t,{state:{count:1,context:'설명'}});
+  assert.equal(runLauncher(s.root,{env:s.env}).status,0);
+  // Three folders up from the copy is s.dir, which has no .workflow/START-A.md.
+  const moved=path.join(s.dir,'a/b/c/A.command');
+  mkdirSync(path.dirname(moved),{recursive:true});copyFileSync(commandPath(s.real,'A'),moved);chmodSync(moved,0o700);
+  const before=calls(s.log).length;
+  for(const [command,cwd] of [[moved,'/'],['./A.command',path.dirname(moved)]]){
+    const run=spawnSync(command,[],{cwd,env:s.env,encoding:'utf8',timeout:20000});
+    assert.equal(run.status,1,run.stderr);
+    assert.equal(run.stderr,'프로젝트 폴더를 찾지 못했습니다. 프로젝트 폴더에서 ./workflow 를 다시 실행하세요.\n');
+  }
+  assert.equal(calls(s.log).length,before,'no CLI call');
+});
+
+test('a hostile project path (spaces, quotes, ’, $, backticks, ;&, Korean) reaches the CLI unchanged',{skip},t=>{
+  const parent=`it's "q" ’‘ $HOME \`touch pwned\` ;& $(touch pwned2) %OS% 100% 한글 폴더`;
+  const name="한글 it's $HOME `touch pwned3` ;& ’앱 (1) [x] {y} #~=!";
+  const s=project(t,{parent,state:{name,count:2,clis:['claude','codex'],models:['claude-opus-4[1m]',''],context:'설명'}});
+  assert.ok(s.real.endsWith(path.join(parent,name)));
+  const dry=runLauncher(s.root,{args:['--dry-run'],env:s.env});
+  assert.equal(Object.fromEntries(plan(dry.stdout)).root,s.real);
+  for(const shell of SHELLS){
+    const result=runLauncher(s.root,{shell,env:s.env});
+    assert.equal(result.status,0,shellName(shell)+': '+result.stderr);
+  }
+  assert.deepEqual(of(s.log,'open').map(call=>call.args[2]),SHELLS.flatMap(()=>[commandPath(s.real,'A'),commandPath(s.real,'B')]));
+  for(const id of ['A','B']){
+    const run=spawnSync(commandPath(s.real,id),[],{cwd:'/',env:s.env,encoding:'utf8'});
+    assert.equal(run.status,0,run.stderr);
+    const call=calls(s.log).at(-1);
+    assert.deepEqual([call.cwd,call.args],[s.real,id==='A'?['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')]:[PROMPT.codexWindow('B')]]);
+  }
+  for(const file of ['pwned','pwned2','pwned3'])for(const dir of [s.dir,s.root,path.join(s.dir,parent),'/'])assert.ok(!existsSync(path.join(dir,file)),file);
+});
+
+test('dash, bash and zsh run the same plan as /bin/sh',{skip:skip||(SHELLS.length<2&&'neither dash, bash nor zsh is installed')},t=>{
+  const s=project(t,{state:{count:3,clis:['codex','claude','codex'],models:['a[1]','b:c/d','']}});
+  const outputs=SHELLS.map(shell=>runLauncher(s.root,{shell,args:['--dry-run'],env:s.env}));
+  for(const result of outputs)assert.deepEqual([result.status,result.stdout,result.stderr],[outputs[0].status,outputs[0].stdout,outputs[0].stderr]);
+  assert.equal(outputs[0].status,0);
+});
+
+// ---- With a terminal (script(1)): the Git question and the project-context setup session ----
+
+const tty=(s,{input='',args=[],shell=null,env={}}={})=>runInTerminal(s.root,shell?[shell,'workflow',...args]:['./workflow',...args],{env:{...s.env,...env},input});
+
+test('terminal dry-run: setup=ask only for 2-3 agents with an empty context',{skip:ttySkip},t=>{
+  for(const [count,context,setup] of [[1,'','none'],[2,'','ask'],[3,'','ask'],[2,'설명','none']]){
+    const s=project(t,{state:{count,context}});
+    const {status,output}=tty(s,{args:['--dry-run']});
+    assert.equal(status,0,output);
+    assert.match(output,new RegExp(`^setup=${setup}$`,'m'),`${count} ${context}`);
+    assert.deepEqual(calls(s.log),[]);
+  }
+});
+
+test('Git question: Y or Enter runs git init, n leaves the decline marker and is not asked again, EOF and bad answers skip',{skip:ttyGitSkip},t=>{
+  const QUESTION='Git 저장소로 만들까요? (git init) [Y/n] ';
+  for(const answer of ['y\n','\n','YES\n','네\n']){
+    const s=project(t,{state:{count:1,context:'설명'}});
+    const {status,output}=tty(s,{input:answer});
+    assert.equal(status,0,output);
+    assert.ok(output.includes(QUESTION));
+    assert.match(output,/- Git: 저장소를 만들었습니다\./);
+    assert.deepEqual(of(s.log,'git').map(({args,cwd,tty:terminal})=>[args,cwd,terminal]),[[['init','-q'],s.real,'yes']]);
+    assert.ok(existsSync(path.join(s.root,'.git')));
+    assert.ok(!tty(s,{input:'n\n'}).output.includes(QUESTION),'a repository is not asked about');
+  }
+  const s=project(t,{state:{count:1,context:'설명'}});
+  let result=tty(s,{input:'n\n'});
+  assert.equal(result.status,0,result.output);
+  assert.match(result.output,/- Git: 저장소로 만들지 않습니다\. 다음부터 묻지 않습니다/);
+  assert.ok(existsSync(path.join(s.root,'.workflow/runtime/state/git-init-declined')));
+  assert.deepEqual(of(s.log,'git'),[]);
+  result=tty(s,{input:'y\n'});
+  assert.ok(!result.output.includes(QUESTION),'declined: not asked again');
+  assert.match(result.output,/- Git: 저장소로 만들지 않기로 했습니다/);
+  assert.deepEqual(of(s.log,'git'),[]);
+  for(const input of ['\x04','maybe\nx\n?\n']){
+    const other=project(t,{state:{count:1,context:'설명'}});
+    result=tty(other,{input});
+    assert.equal(result.status,0,result.output);
+    assert.match(result.output,/- Git: 답이 없어 이번에는 건너뜁니다\./);
+    assert.ok(!existsSync(path.join(other.root,'.workflow/runtime/state')),'no marker without an answer');
+    assert.deepEqual(of(other.log,'git'),[]);
+    assert.equal(of(other.log,'open').length,1);
+  }
+  const failing=project(t,{state:{count:1,context:'설명'},stubs:{gitInit:false}});
+  result=tty(failing,{input:'y\n'});
+  assert.equal(result.status,0);
+  assert.match(result.output,/- Git: git init에 실패했습니다\. 저장소 없이 계속합니다\./);
+  assert.equal(of(failing.log,'open').length,1);
+});
+
+test('a decline marker that cannot be written is only a warning, in every shell',{skip:ttyGitSkip},t=>{
+  for(const shell of SHELLS){
+    const s=project(t,{state:{count:1,context:'설명'}});
+    // A dangling link: -e is false, so the question is asked, and the write fails even as root.
+    mkdirSync(path.join(s.root,'.workflow/runtime/state'),{recursive:true});
+    symlinkSync(path.join(s.dir,'missing/declined'),path.join(s.root,'.workflow/runtime/state/git-init-declined'));
+    const {status,output}=tty(s,{shell,input:'n\n'});
+    assert.equal(status,0,shellName(shell)+'\n'+output);
+    assert.ok(output.includes('Git 저장소로 만들까요? (git init) [Y/n] '),shellName(shell));
+    assert.match(output,/- Git: 거절을 기록하지 못했습니다\. 다음에 다시 묻습니다\./,shellName(shell));
+    assert.doesNotMatch(output,/cannot create|[Nn]o such file|Directory nonexistent/,'the shell error stays quiet');
+    assert.deepEqual(of(s.log,'git'),[]);
+    assert.equal(of(s.log,'open').length,1,shellName(shell)+': the window still opens');
+  }
+});
+
+test('one agent with an empty context: no question, its window does the setup',{skip:ttySkip},t=>{
+  const s=project(t,{state:{count:1,clis:['codex']}});
+  mkdirSync(path.join(s.root,'.git'));
+  const {status,output}=tty(s);
+  assert.equal(status,0,output);
+  assert.doesNotMatch(output,/누구와 정리할까요|번호를 고르세요/);
+  assert.match(output,/- 프로젝트 설명: 비어 있습니다\. A 담당이 창에서 시작하자마자 함께 정리합니다\./);
+  assert.deepEqual(calls(s.log).map(call=>call.tool),['open']);
+  assert.ok(readFileSync(path.join(s.root,'.workflow/PROJECT_CONTEXT.md'),'utf8').startsWith(CONTEXT_MARKER+'\n'));
+});
+
+test('two or three agents with an empty context: the menu from menu.txt, then the chosen CLI in this terminal',{skip:ttySkip},t=>{
+  const roles=['$(touch pwned) `touch pwned2` 설계','a;b&c|d ’‘ 구현',"it's 리뷰 %PATH% !x!"];
+  for(const shell of SHELLS)for(const [count,input,pick] of [[2,'2\n','B'],[3,'\n','A'],[3,'c\n','C']]){
+    const label=`${shellName(shell)} ${count} ${JSON.stringify(input)}`;
+    const s=project(t,{state:{count,clis:['claude','codex','codex'],models:['claude-opus-4[1m]','gpt-5.1:high',''],roles}});
+    mkdirSync(path.join(s.root,'.git'));
+    const {status,output}=tty(s,{shell,input,env:DIRTY});
+    assert.equal(status,0,label+'\n'+output);
+    const menu=readFileSync(path.join(s.root,'.workflow/start/menu.txt'),'utf8').trimEnd().split('\n');
+    assert.equal(menu.length,count);
+    assert.ok(output.includes('누구와 정리할까요? 고른 담당이 이 터미널에서 질문하고 설명을 씁니다.\n'+menu.map((line,index)=>`  ${index+1}) ${line}\n`).join('')+'번호를 고르세요 [Enter=1]: '),label+'\n'+output);
+    const setups=calls(s.log).filter(call=>call.tool!=='open');
+    const index='ABC'.indexOf(pick),model=['claude-opus-4[1m]','gpt-5.1:high',''][index],cli=['claude','codex','codex'][index];
+    assert.deepEqual(setups.map(({tool,cwd,args,env,tty:terminal})=>({tool,cwd,args,env,terminal})),
+      [{tool:cli,cwd:s.real,args:[...(model?['--model',model]:[]),cli==='claude'?PROMPT.claudeSetup:PROMPT.codexSetup],env:CLEAN,terminal:'yes'}],label);
+    assert.match(output,new RegExp(`${pick} 담당과 프로젝트 설명을 정리합니다\\. 끝나면 CLI를 종료하세요\\(Claude Code는 /exit, Codex는 /quit\\)\\.`));
+    assert.match(output,/- 프로젝트 설명: 정리되었습니다\./);
+    assert.deepEqual(of(s.log,'open').map(call=>call.args[2]),['A','B','C'].slice(0,count).map(id=>commandPath(s.real,id)),'windows after the setup');
+    for(const file of ['pwned','pwned2'])assert.ok(!existsSync(path.join(s.root,file))&&!existsSync(path.join(s.dir,file)),'menu labels are only printed');
+  }
+});
+
+test('the menu asks again on bad input and cancels after three tries or on EOF, opening nothing',{skip:ttySkip},t=>{
+  for(const [input,tries] of [['x\n9\nD\n',3],['0\n\x04',1],['\x04',0]]){
+    const s=project(t,{state:{count:2}});
+    mkdirSync(path.join(s.root,'.git'));
+    const {status,output}=tty(s,{input});
+    assert.equal(status,1,output);
+    assert.equal(output.split('1~2 중에서 번호를 고르세요.').length-1,tries,JSON.stringify(input));
+    assert.match(output,/정리할 담당을 고르지 않아 멈춥니다\. 창은 열지 않았습니다\./);
+    assert.deepEqual(calls(s.log),[]);
+    assert.ok(!existsSync(path.join(s.root,'.workflow/runtime/start')));
+  }
+});
+
+test('a context still empty after the setup asks [y/N]; Ctrl+C in the setup CLI does not stop the launcher',{skip:ttySkip},t=>{
+  const QUESTION='프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N] ';
+  for(const [input,opens] of [['1\ny\n',true],['1\n\n',false],['1\nn\n',false],['1\n\x04',false]]){
+    const s=project(t,{state:{count:2},stubs:{setup:'none'}});
+    mkdirSync(path.join(s.root,'.git'));
+    const {status,output}=tty(s,{input});
+    assert.ok(output.includes(QUESTION),output);
+    assert.equal(status,opens?0:1,JSON.stringify(input)+'\n'+output);
+    assert.equal(of(s.log,'open').length,opens?2:0);
+    if(!opens)assert.match(output,/창을 열지 않았습니다\. \.\/workflow 를 다시 실행하면 정리할 담당을 다시 고를 수 있습니다\./);
+  }
+  // The fake CLI sends SIGINT to its whole process group, as Ctrl+C in a terminal does.
+  for(const shell of SHELLS){
+    const s=project(t,{state:{count:2},stubs:{setup:'sigint'}});
+    mkdirSync(path.join(s.root,'.git'));
+    const {status,output}=tty(s,{shell,input:'\ny\n'});
+    assert.equal(status,0,shellName(shell)+'\n'+output);
+    assert.ok(output.includes(QUESTION));
+    assert.deepEqual(calls(s.log).map(call=>call.tool),['claude','open','open'],shellName(shell));
+  }
+});
+
+test('a filled context opens the windows without the menu',{skip:ttySkip},t=>{
+  const s=project(t,{state:{count:3,context:'이미 쓴 설명'}});
+  mkdirSync(path.join(s.root,'.git'));
+  const {status,output}=tty(s);
+  assert.equal(status,0,output);
+  assert.doesNotMatch(output,/누구와 정리할까요/);
+  assert.match(output,/- 프로젝트 설명: 작성되어 있습니다\./);
+  assert.deepEqual(calls(s.log).map(call=>call.tool),['open','open','open']);
+});
