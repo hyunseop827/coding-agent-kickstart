@@ -1,6 +1,6 @@
 # 에이전트 인계 — 2026-10-16 기준
 
-> **2026-10-17 변경:** 브랜치 `feature/mvp1-no-node-start`에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)(Node 없는 시작, 담당 1~3명, OS별 ZIP)로 바꿨습니다. `/`는 새 1단계 화면(`web/index.html` + `web/stage1-*.mjs`)이고, ZIP에는 `.mjs`가 없으며 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)로 시작합니다. 예전 생성기는 `web/stage2-builder.html`로 보관합니다(공개 배포 제외). 이 브랜치가 main에 병합되면 배포되는 흐름이 바뀝니다. 아래 1~6절의 `node workflow.mjs start` 이야기는 그 전(2026-10-16까지)의 1단계이며, 지금은 보관한 2단계 생성기와 그 ZIP에만 해당합니다.
+> **2026-10-17 변경(main 반영·배포 완료):** 브랜치 `feature/mvp1-no-node-start`(main 병합 `9f046da`, CI 첫 결과 반영 `7d4d508`·`3c1520a`)에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)(Node 없는 시작, 담당 1~3명, OS별 ZIP)로 바꿨습니다. `/`는 새 1단계 화면(`web/index.html` + `web/stage1-*.mjs`)이고, ZIP에는 `.mjs`가 없으며 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)로 시작합니다. 예전 생성기는 `web/stage2-builder.html`로 보관합니다(공개 배포 제외). 2026-10-17부터 배포 주소는 이 흐름입니다. 아래 1~6절의 `node workflow.mjs start` 이야기는 그 전(2026-10-16까지)의 1단계이며, 지금은 보관한 2단계 생성기와 그 ZIP에만 해당합니다.
 
 로컬에서 이어서 작업할 에이전트가 **가장 먼저** 읽는 문서입니다. 상세 근거는 [MVP_STATUS.md](MVP_STATUS.md)(검증 기록), [FOLLOW_UP.md](FOLLOW_UP.md)(남은 일), [DEPLOYMENT.md](DEPLOYMENT.md)(배포)에 있습니다. 2026-10-14 이전의 긴 인계 문서는 [archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md](archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md)에 이력으로 보관합니다.
 
@@ -10,7 +10,7 @@
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
-| **1단계(1차 MVP)** | 웹(개발 OS, 담당 1~3명) → OS별 ZIP → `./workflow`(담당별 새 창에서 공식 CLI를 대화형으로 열고 첫 지시로 문서 읽기). 사용자 PC에는 CLI만 필요 | 배포 주소: <https://ai-workflow-studio.hs827.workers.dev/>(main 병합 전까지는 예전 `node workflow.mjs start` 흐름이 배포 중). 실제 PC 검증·Windows CI 첫 결과 남음 |
+| **1단계(1차 MVP)** | 웹(개발 OS, 담당 1~3명) → OS별 ZIP → `./workflow`(담당별 새 창에서 공식 CLI를 대화형으로 열고 첫 지시로 문서 읽기). 사용자 PC에는 CLI만 필요 | 배포 중: <https://ai-workflow-studio.hs827.workers.dev/>(2026-10-17 교체, 공개 파일이 main과 바이트 일치). GitHub CI `test`·`e2e`·`windows` 통과. 실제 PC·실제 CLI 검증 남음 |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 코드는 보관, 1단계 화면·ZIP에서 꺼 둠 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
@@ -69,13 +69,13 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 ## 6. 남은 일 (우선순위)
 
-2026-10-17 새 1단계(브랜치 `feature/mvp1-no-node-start`) 기준입니다.
+2026-10-17 새 1단계(main 반영·배포 완료) 기준입니다. 반박형 검토 2회, main 병합(`9f046da`), CI 첫 결과로 드러난 문제 수정(`7d4d508`·`3c1520a`)까지 끝났고, GitHub CI `test`·`e2e`·`windows`가 모두 통과했습니다([MVP_STATUS](MVP_STATUS.md) 맨 위 절).
 
-1. **반박형 검토 마무리와 병합 전 확인:** `npm test`와 `npm run test:e2e` 전부 통과. Mac에서는 pwsh 동작 시험이 기본으로 skip되므로 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도 돌려 결과를 [MVP_STATUS](MVP_STATUS.md)에 따로 적습니다.
-2. **Windows CI 첫 결과 확인:** 원격에는 main만 둔다는 규칙과 사용자의 "검증·검토 뒤 로컬 main에 병합하고 push" 지시(2026-10-17)에 따라, `windows` job의 첫 결과는 main push(=배포)와 함께 받습니다([1단계 설계](STAGE1_DESIGN.md) 9절의 (c)). 실패하면 바로 고치거나 되돌리는 커밋을 push하고 결과를 [MVP_STATUS](MVP_STATUS.md)에 적습니다. 병합 전에 결과가 필요해지면(임시 브랜치 push, `workflow_dispatch`) 규칙 변경이므로 사용자에게 먼저 묻습니다.
-3. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
-4. **병합:** 로컬 main에 `--no-ff` 병합 뒤 push, 배포 확인(헤더·`38 public files`·받은 ZIP).
-5. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 프리셋(사용자가 가져옴).
+1. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 이 Mac에는 공식 `claude`·`codex`가 PATH에 없습니다(앱 안의 CLI만 있음). 실제 모델 호출은 사용자 승인 뒤에만 합니다. 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
+2. **Windows 실제 PC:** CI가 Windows PowerShell 5.1·cmd·실제 `Start-Process` 창을 확인했지만, 기본 터미널(Windows Terminal) 창 모양, Smart App Control·그룹 정책, 탐색기 "압축 풀기"의 한글 폴더 이름은 실제 PC에서만 확인할 수 있습니다(설계 10절).
+3. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 템플릿(사용자가 가져옴). 템플릿은 `web/stage1-templates.mjs`의 `STAGE1_TEMPLATES`에 넣고 `validateTemplates`가 `npm test`에서 검사합니다.
+4. **병합 규칙 그대로:** 기능 브랜치에서 작업 → `npm test`(Mac에서는 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도)와 `npm run test:e2e` 통과 → 반박형 검토 → `--no-ff` 병합 → push 뒤 CI(`windows` 포함)와 배포 확인.
+5. **CI 비용 참고:** `windows` job은 모든 push에서 돕니다(비공개 저장소라 Linux보다 분 단위 비용이 큼). 줄이려면 경로 조건이나 수동 실행으로 바꿀 수 있습니다(사용자 결정).
 6. **2단계:** 아래 예전 목록의 4번과 같습니다.
 
 예전 1단계(`node workflow.mjs start`, 지금은 보관한 2단계 생성기의 ZIP) 기준 목록은 이력으로 남깁니다. 1번의 doctor·`start --dry-run`·`context` 승인 확인과 3번의 "1단계 ZIP에서 2단계 모듈 제외"는 새 1단계 ZIP에 `.mjs`가 없어 해당하지 않습니다.
