@@ -25,7 +25,7 @@
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
-| 1단계 (1차 MVP) | 웹(개발 OS, 담당 1~3명의 역할·CLI·모델) → ZIP 다운로드 → 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)가 담당별 새 창에서 공식 CLI를 열고 자기 문서를 읽힘. 사용자 PC에는 CLI만 필요 | 2026-10-17 이 구성으로 교체(main 병합 전). 실제 PC·실제 CLI 검증과 Windows CI job의 첫 결과 전. Windows CI 결과를 병합 전에 얻을지는 사용자 결정 대기([설계 9절](docs/STAGE1_DESIGN.md#9-검증-계획)) |
+| 1단계 (1차 MVP) | 웹(개발 OS, 담당 1~3명의 역할·CLI·모델) → ZIP 다운로드 → 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)가 담당별 새 창에서 공식 CLI를 열고 자기 문서를 읽힘. 사용자 PC에는 CLI만 필요 | 2026-10-17 이 구성으로 교체(main 병합 전). 실제 PC·실제 CLI 검증과 Windows CI job의 첫 결과 전. Windows CI 첫 결과는 main push(배포)와 함께 받음([설계 9절](docs/STAGE1_DESIGN.md#9-검증-계획)) |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 프리셋 보류. 자동 인계·작업 현황·웹 기록은 코드 보관, 1차 화면에서는 숨김 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
@@ -124,7 +124,7 @@ Cloudflare 대시보드에서 Worker `ai-workflow-studio`의 빌드 설정값:
 | Root directory | `/` (저장소 최상위) |
 | Node.js 버전 | 최상위 `.node-version`(`22`) |
 
-Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트·빌드(job `test`), 그 뒤 브라우저 E2E(job `e2e`, 실패 시 스크린샷 업로드), 그리고 `windows-latest`에서 1단계 실행기 시험(job `windows`, `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창)을 확인하며 배포하지 않습니다. `windows` job은 2026-10-17에 추가했고 아직 한 번도 돌지 않았습니다. 원격에는 main만 두므로 첫 결과는 main push(곧 배포)와 함께 나옵니다([설계 9절](docs/STAGE1_DESIGN.md#9-검증-계획), 병합 전 결과를 얻을지는 사용자 결정 대기). **브라우저 E2E는 Cloudflare 빌드 명령에 들어 있지 않으므로 E2E 실패는 배포를 막지 않습니다.** 위 [병합 전 확인](#main-병합-전-확인-작업-규칙)을 지킵니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
+Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 고정해 실행합니다. GitHub Actions CI(`.github/workflows/ci.yml`)는 테스트·빌드(job `test`), 그 뒤 브라우저 E2E(job `e2e`, 실패 시 스크린샷 업로드), 그리고 `windows-latest`에서 1단계 실행기 시험(job `windows`, `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창)을 확인하며 배포하지 않습니다. `windows` job은 2026-10-17에 추가했고 아직 한 번도 돌지 않았습니다. 원격에는 main만 두므로 첫 결과는 main push(곧 배포)와 함께 나옵니다([설계 9절](docs/STAGE1_DESIGN.md#9-검증-계획)). 실패하면 바로 고치거나 되돌리는 커밋을 push합니다. **브라우저 E2E는 Cloudflare 빌드 명령에 들어 있지 않으므로 E2E 실패는 배포를 막지 않습니다.** 위 [병합 전 확인](#main-병합-전-확인-작업-규칙)을 지킵니다. 자세한 내용과 예전 배포 이력은 [배포 가이드](docs/DEPLOYMENT.md)에 있습니다.
 
 ## 문서
 

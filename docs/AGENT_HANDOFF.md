@@ -72,7 +72,7 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 2026-10-17 새 1단계(브랜치 `feature/mvp1-no-node-start`) 기준입니다.
 
 1. **반박형 검토 마무리와 병합 전 확인:** `npm test`와 `npm run test:e2e` 전부 통과. Mac에서는 pwsh 동작 시험이 기본으로 skip되므로 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도 돌려 결과를 [MVP_STATUS](MVP_STATUS.md)에 따로 적습니다.
-2. **사용자 결정 대기 — Windows CI 결과를 언제 얻을지:** 지금 규칙(원격은 main만, main push = 배포)으로는 `windows` job의 첫 결과가 배포와 동시에 나옵니다. (a) 임시 브랜치를 한 번 push해 병합 전에 결과를 얻기, (b) `ci.yml`에 `workflow_dispatch`를 더하고 임시 ref에서 실행, (c) 배포 뒤 결과를 받아들이고 실패하면 바로 되돌림 push 중에서 사용자가 고르고, 고른 것을 이 문서와 [1단계 설계](STAGE1_DESIGN.md) 9절에 적습니다. 병합 전에 사용자에게 묻습니다.
+2. **Windows CI 첫 결과 확인:** 원격에는 main만 둔다는 규칙과 사용자의 "검증·검토 뒤 로컬 main에 병합하고 push" 지시(2026-10-17)에 따라, `windows` job의 첫 결과는 main push(=배포)와 함께 받습니다([1단계 설계](STAGE1_DESIGN.md) 9절의 (c)). 실패하면 바로 고치거나 되돌리는 커밋을 push하고 결과를 [MVP_STATUS](MVP_STATUS.md)에 적습니다. 병합 전에 결과가 필요해지면(임시 브랜치 push, `workflow_dispatch`) 규칙 변경이므로 사용자에게 먼저 묻습니다.
 3. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
 4. **병합:** 로컬 main에 `--no-ff` 병합 뒤 push, 배포 확인(헤더·`38 public files`·받은 ZIP).
 5. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 프리셋(사용자가 가져옴).

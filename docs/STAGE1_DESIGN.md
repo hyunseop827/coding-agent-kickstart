@@ -251,7 +251,7 @@ Linux 실행, 자동 인계·서브에이전트·MCP, 인계 노트 형식, 작�
 | Windows 실행기 | 어디서나: 원문 형식·제한 언어 모드 금지 구문 검사. PowerShell 7이 있으면: 제한 언어 모드로 실행기 전체 흐름(가짜 CLI·가짜 `powershell.exe`, 사본을 JS 결과와 비교, stderr 비어 있음). `windows-latest` CI job(PowerShell 5.1, cmd, Node 없는 PATH, 가짜 `.cmd` CLI, MOTW·Restricted 정책 재현, `./workflow`가 `workflow.cmd`로 해석되는지, PowerShell 7에서 `./workflow`, 실제 창). **CI job은 2026-10-17에 추가했고 아직 결과가 없음** |
 | 화면 | 브라우저 E2E(데스크톱·390px, OS·템플릿 주입·담당 1~3·다운로드·압축 해제·`./workflow --dry-run`) |
 | 실제 CLI | 사용자 승인 뒤 실제 Claude Code·Codex로 macOS(이 Mac)와 Windows(실제 PC) 각각 확인. 항목은 10절 "실제 CLI 확인". 이 결과만 "실제 CLI 실행" 근거로 셉니다 |
-| Windows CI 결과 시점 | `ci.yml`은 push·PR에서만 돌고, 원격에는 main만 두며(AGENT_HANDOFF 3절) main push는 곧 Cloudflare 배포입니다(4절). 그래서 지금 규칙으로는 `windows` job의 첫 결과가 **새 Windows ZIP이 배포되는 push와 동시에** 나옵니다. 병합 전 결과를 얻을지(임시 브랜치 한 번 push 허용, `workflow_dispatch` 추가 뒤 임시 ref에서 실행 등) 배포 뒤 결과를 받아들이고 실패하면 바로 되돌릴지는 **사용자 결정 대기**입니다(2026-10-17 검토). 병합 전에 사용자에게 묻습니다 |
+| Windows CI 결과 시점 | `ci.yml`은 push·PR에서만 돌고, 원격에는 main만 두며(AGENT_HANDOFF 3절) main push는 곧 Cloudflare 배포입니다(4절). 그래서 지금 규칙으로는 `windows` job의 첫 결과가 **새 Windows ZIP이 배포되는 push와 동시에** 나옵니다. 2026-10-17 사용자의 "검증·검토 뒤 로컬 main에 병합하고 push" 지시에 따라 **배포와 함께 첫 결과를 받고, 실패하면 바로 고치거나 되돌리는 커밋을 push**합니다(c). 병합 전 결과가 필요해지면(임시 브랜치 push, `workflow_dispatch` 뒤 임시 ref 실행) 원격 규칙을 바꾸는 일이므로 사용자에게 먼저 묻습니다 |
 
 ## 10. 실제 PC에서만 확인할 수 있는 것
 

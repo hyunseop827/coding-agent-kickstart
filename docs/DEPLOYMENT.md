@@ -36,11 +36,11 @@ npx wrangler@4 deploy --dry-run
 
 | 확인 | 실행 시점 | 배포를 막나 |
 | --- | --- | --- |
-| `npm test`(Node 내장 모듈, 2026-10-17 기준 536개 — `_headers` 값과 페이지의 CSP 적합성 포함. pwsh·`script`·`dash`·`unzip`이 없는 환경과 Windows 전용 시험은 skip) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
+| `npm test`(Node 내장 모듈, 2026-10-17 기준 540개 — `_headers` 값과 페이지의 CSP 적합성 포함. pwsh·`script`·`dash`·`unzip`이 없는 환경과 Windows 전용 시험은 skip) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
 | `npm run build`(정적 export) | 같은 Build command | **예** |
 | GitHub Actions job `test`(`npm test`·`npm run build`) | 모든 브랜치 push·PR | 아니오 — Cloudflare 빌드와 따로, 동시에 실행 |
 | GitHub Actions job `e2e`(브라우저 E2E, `test` 성공 뒤) | 모든 브랜치 push·PR | 아니오 — main에서는 배포와 동시 또는 배포 뒤에 끝남 |
-| GitHub Actions job `windows`(`windows-latest`, `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창) | 모든 브랜치 push·PR | 아니오 — 원격에는 main만 두므로 첫 결과는 배포와 함께 나옴. 2026-10-17 추가, 아직 실행된 적 없음. 병합 전에 결과를 얻을지는 사용자 결정 대기([1단계 설계 9절](STAGE1_DESIGN.md#9-검증-계획)) |
+| GitHub Actions job `windows`(`windows-latest`, `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창) | 모든 브랜치 push·PR | 아니오 — 원격에는 main만 두므로 첫 결과는 배포와 함께 나옴. 2026-10-17 추가. 실패하면 바로 고치거나 되돌리는 커밋을 push([1단계 설계 9절](STAGE1_DESIGN.md#9-검증-계획)) |
 | 로컬 `npm run test:e2e` | main 병합·push 전([README의 작업 규칙](../README.md#main-병합-전-확인-작업-규칙)) | 규칙으로만 지킴 |
 
 **Cloudflare 빌드에 E2E를 넣지 않은 이유.** 근거는 Cloudflare 공식 문서 원문(`cloudflare/cloudflare-docs` 저장소 `e416090`, 2026-10-15의 `src/content/docs/workers/ci-cd/builds/build-image.mdx`·`limits-and-pricing.mdx`·`build-caching.mdx`)과 이 저장소의 Playwright 1.56.1 출력입니다. Cloudflare 빌드에서 실제로 시도하지는 않았습니다(대시보드 설정 변경은 사용자 몫이고 이 작업에서는 배포하지 않음).
