@@ -127,6 +127,7 @@ Wrangler는 의존성으로 설치하지 않고 `npx`로 메이저 버전 4를 �
 
 ## 문서
 
+- [에이전트 인계(먼저 읽기)](docs/AGENT_HANDOFF.md)
 - [MVP 상태·검증 기록](docs/MVP_STATUS.md)
 - [후행 작업(1·2·3단계)](docs/FOLLOW_UP.md)
 - [배포 가이드](docs/DEPLOYMENT.md)
