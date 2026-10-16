@@ -1,50 +1,64 @@
-// Browser end-to-end tests of the stage-1 generator page as deployed: the built dist/ on a
-// static server, opened in headless Chromium at desktop (1440px) and mobile (390px) widths.
-// They cover the flow a user takes on the site (fill in, change the CLIs, download the ZIP,
-// reload) and the stage-1 scope (stage-2 areas hidden, no API calls, stage-1 ZIP), then run
-// the downloaded ZIP's `start --dry-run`. The server sends the site's security headers
-// (dist/_headers), so a Content-Security-Policy violation fails a test, and axe-core checks
-// accessibility in the main page states. No AI model or real CLI window is involved.
+// Browser end-to-end tests of the stage-1 page as deployed: the built dist/ on a static server,
+// opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
+// user takes (OS, project, 1-3 agents or a template, CLI and model, download, reload), check the
+// downloaded macOS and Windows ZIPs entry by entry, unpack the macOS one into a path with a space and
+// Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal window).
+// The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
+// violation fails a test, and axe-core checks accessibility in the main page states. A template list
+// is injected by replacing the page's stage1-templates.mjs module in the browser (page.route).
 // Run from the repository root: npm run test:e2e (builds dist/ first).
 import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import http from 'node:http';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, readdir, realpath, rm, stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright';
-import {createDefaults, buildPackageFiles} from '../web/package.mjs';
-import {createDisabledHandoff} from '../web/handoff-model.mjs';
-import {configurationForDownload} from '../web/export-config.mjs';
-import {startStaticServer, headersFor, readZip, extractTo, observe, runAxe, saveFailureEvidence, resultsRoot} from './support.mjs';
+import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
+import {validateTemplates} from '../web/stage1-templates.mjs';
+import {buildStage1Files} from '../web/stage1-package.mjs';
+import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
+import {startStaticServer, headersFor, readZip, unixMode, extractTo, observe, runAxe, saveFailureEvidence, resultsRoot, distRoot} from './support.mjs';
 
-const KEY = 'workflow-studio.config.v2', OPT_IN = 'workflow-studio.web-records-optin';
-const reporting = {enabled:true, projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d', siteUrl:'https://records.example', transport:'https', apiUrl:'https://records.example/api'};
+const KEY = STAGE1_STORAGE_KEY, UNREADABLE = KEY + '.unreadable';
+const V1 = 'workflow-studio.config.v1', V2 = 'workflow-studio.config.v2';
 const viewports = {
   desktop:{viewport:{width:1440, height:900}},
   mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
 };
-// Stage-2 areas that the stage-1 page keeps in its markup but never shows (web/features.mjs).
-const STAGE_TWO_HIDDEN = ['#view-tabs', '#view-records', '#web-signin', '#records-option', '#include-web-records', '#records-panel', '#handoff-pane', '#handoff-enabled', '#add-stage', '#handoff-summary', '#workflow-steps-handoff-help'];
 // axe-core checks it cannot decide by itself. Color contrast is undecidable where a text box
-// overlaps another (dialogs, the scrolled file tree); every text and background color of the
-// design measures at least 5.2:1 (docs/MVP_STATUS.md ⑦). Any other undecided check fails.
+// overlaps another (dialogs, the toast, the scrolled file tree); every text and background color of
+// the design measures at least 5.2:1 (docs/MVP_STATUS.md ⑦). Any other undecided check fails.
 const AXE_NEEDS_REVIEW = new Set(['color-contrast']);
+// A template list for the template flow (the shipped list is empty until the user supplies one).
+const FIXTURE_TEMPLATES = [
+  {id:'review-flow', name:'설계·구현·리뷰', description:'세 담당이 차례로 일합니다.', commonInstructions:'템플릿 공통 지침: 작게 나눠 진행합니다.\n',
+    agents:[
+      {id:'A', roleName:'설계', roleDocument:'# 설계 담당\n\n요구를 정리하고 설계를 남깁니다.\n'},
+      {id:'B', roleName:'구현', roleDocument:'구현 문서\n- 테스트를 먼저 씁니다.'},
+      {id:'C', roleName:'리뷰', roleDocument:'리뷰 문서: `코드`와 $(x), 100% 같은 글자도 그대로 둡니다.'},
+    ]},
+  {id:'solo', name:'혼자 하기', agents:[{id:'A', roleName:'혼자', roleDocument:'혼자 하는 문서'}]},
+];
+const EMPTY_LIST_MARKER = 'export const STAGE1_TEMPLATES=Object.freeze([]);';
 
 let server, browser;
 before(async () => {
   // Evidence from an earlier run must not be mistaken for this one.
   await rm(resultsRoot, {recursive:true, force:true});
+  assert.deepEqual(validateTemplates(FIXTURE_TEMPLATES), [], 'the fixture templates are valid');
   server = await startStaticServer();
   browser = await chromium.launch();
 });
 after(async () => {
   await browser?.close();
   await server?.close();
-  // The server's own log: nothing on the static site asked for an API route or a favicon file.
+  // The server's own log: nothing asked for an API route, a favicon file or a stage-2 module.
   assert.deepEqual(server?.requests.filter(item => item.path.startsWith('/api')) ?? [], [], 'static server saw /api requests');
   assert.deepEqual(server?.requests.filter(item => item.path === '/favicon.ico') ?? [], [], 'static server saw /favicon.ico requests');
+  assert.deepEqual(server?.requests.filter(item => ['/package.mjs', '/app.mjs', '/records.mjs'].includes(item.path)) ?? [], [], 'static server saw stage-2 module requests');
+  assert.ok(server?.requests.some(item => item.path === '/stage1-app.mjs' && item.status === 200), 'static server served /stage1-app.mjs');
 });
 
 /** One fresh browser context per test (empty localStorage). On failure the screenshot and
@@ -57,7 +71,7 @@ async function withPage(t, options, body) {
   const temporary = [];
   const tempDir = async prefix => { const dir = await mkdtemp(path.join(os.tmpdir(), prefix)); temporary.push(dir); return dir; };
   try {
-    await body({page, observer, tempDir});
+    await body({page, context, observer, tempDir});
   } catch (error) {
     const saved = await saveFailureEvidence(t.fullName ?? t.name, page, observer, error).catch(saveError => ['evidence not saved: ' + saveError.message]);
     t.diagnostic('failure evidence: ' + saved.join(', '));
@@ -68,15 +82,28 @@ async function withPage(t, options, body) {
   }
 }
 
-/** Opens the generator and waits until app.mjs has rendered the file tree. */
-async function openGenerator(page, hash = '') {
-  await page.goto(server.origin + '/' + hash);
+/** Opens the page and waits until stage1-app.mjs has rendered the file tree. */
+async function openGenerator(page) {
+  await page.goto(server.origin + '/');
   await waitForRender(page);
 }
 async function waitForRender(page) {
   await page.waitForFunction(() => /개 파일$/.test(document.querySelector('#file-count')?.textContent ?? ''));
 }
 
+/** Serves stage1-templates.mjs with `templates` as its list (the rest of the module as built), with
+ * the host's headers for that path. Call before page.goto. */
+async function injectTemplates(page, templates) {
+  const original = await readFile(path.join(distRoot, 'stage1-templates.mjs'), 'utf8');
+  assert.ok(original.includes(EMPTY_LIST_MARKER), 'the built module still ships the empty list');
+  const body = original.replace(EMPTY_LIST_MARKER, `export const STAGE1_TEMPLATES=Object.freeze(${JSON.stringify(templates)});`);
+  const headers = {...headersFor(server.rules, '/stage1-templates.mjs'), 'content-type':'text/javascript; charset=utf-8', 'cache-control':'no-store'};
+  await page.route('**/stage1-templates.mjs', route => route.fulfill({status:200, headers, body}));
+}
+
+function requestPaths(observer) {
+  return observer.log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).origin === server.origin).map(item => new URL(item.url).pathname);
+}
 function assertCleanRun(observer) {
   assert.deepEqual(observer.apiRequests(), [], '/api requests');
   assert.deepEqual(observer.foreignRequests(), [], 'requests to another origin');
@@ -85,32 +112,24 @@ function assertCleanRun(observer) {
   assert.deepEqual(observer.cspViolations(), [], 'Content-Security-Policy violations (dist/_headers)');
   assert.deepEqual(observer.headerWarnings(), [], 'console messages about the response headers');
   assert.deepEqual(observer.consoleErrors(), [], 'console errors');
+  // The page loads its own controller and never a stage-2 module.
+  const paths = requestPaths(observer);
+  assert.ok(paths.includes('/stage1-app.mjs'), 'the page loaded /stage1-app.mjs');
+  for (const forbidden of ['/package.mjs', '/app.mjs', '/records.mjs', '/features.mjs', '/connection.css']) assert.ok(!paths.includes(forbidden), 'the page asked for ' + forbidden);
+  assert.deepEqual(paths.filter(item => item.startsWith('/api') || /-template\.mjs$|^\/handoff-/.test(item)), [], 'stage-2 or API requests');
 }
 
-async function assertStageTwoHidden(page) {
-  for (const selector of STAGE_TWO_HIDDEN) assert.equal(await page.locator(selector).isVisible(), false, selector + ' must stay hidden');
-  // Each agent's automatic-work file edit mode is stage 2 as well.
-  assert.equal(await page.locator('[data-agent-field="editMode"]').count(), 0, 'file edit mode selects');
-}
-
-async function openAllDetails(page) {
-  await page.evaluate(() => { for (const item of document.querySelectorAll('details')) if (!item.closest('[hidden]')) item.open = true; });
-}
-
-/** Fills every required field of the default workflow (its sections must be open). */
-async function fillRequired(page, label) {
-  await page.locator('#workflow-name').fill(`필수 입력 ${label}`);
-  await page.locator('#project-name').fill(`required-${label}`);
-  await page.locator('#workflow-steps').fill('A 구현 → B 리뷰');
-  for (const id of ['A', 'B']) {
-    await page.locator(`[data-agent-id="${id}"][data-agent-field="role"]`).fill(id + ' 역할');
-    await page.locator(`[data-agent-id="${id}"][data-agent-field="instructions"]`).fill(id + ' 지침');
+/** No text of the page (dialogs included) or its description mentions the stage-2 start. */
+async function assertNoStageTwoText(page) {
+  const texts = await page.evaluate(() => [document.documentElement.textContent, document.body.innerText, document.querySelector('meta[name="description"]').content]);
+  for (const text of texts) {
+    assert.doesNotMatch(text, /node workflow\.mjs|workflow\.mjs|Node\.js/i);
+    assert.doesNotMatch(text, /Windows Terminal|웹 기록|자동 인계|작업 현황/);
   }
 }
 
-/** The focused element as `id`, or `agent:field` for the agent inputs that have no id. */
-async function focusedField(page) {
-  return page.evaluate(() => { const item = document.activeElement; return item?.id || (item?.dataset?.agentId ? item.dataset.agentId + ':' + item.dataset.agentField : item?.tagName); });
+async function focusedId(page) {
+  return page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
 }
 
 /** axe-core on the page as it is now: no violation, and nothing undecided but AXE_NEEDS_REVIEW. */
@@ -132,308 +151,629 @@ async function assertNoHorizontalOverflow(page, label) {
   assert.ok(sizes.client <= width && sizes.inner <= width && sizes.document <= width && sizes.body <= width, `${label}: horizontal overflow beyond ${width}px ${JSON.stringify(sizes)}`);
 }
 
-/** Clicks ZIP 다운로드 and returns the suggested name and the entries of the downloaded file. */
-async function downloadZip(page, tempDir) {
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download-zip').click()]);
+/** Chromium's own accessibility node for `selector` (role, name, description), read through the DevTools
+ * protocol: the names a screen reader gets, CSS generated content included. */
+async function chromeAccessibility(page, selector) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const {root} = await cdp.send('DOM.getDocument', {depth:0});
+    const {nodeId} = await cdp.send('DOM.querySelector', {nodeId:root.nodeId, selector});
+    assert.ok(nodeId, selector + ' exists');
+    const {node} = await cdp.send('DOM.describeNode', {nodeId});
+    const {nodes} = await cdp.send('Accessibility.getPartialAXTree', {backendNodeId:node.backendNodeId, fetchRelatives:false});
+    const own = nodes.find(item => item.backendDOMNodeId === node.backendNodeId) ?? nodes[0];
+    return {role:own.role?.value, name:own.name?.value ?? '', description:own.description?.value ?? ''};
+  } finally { await cdp.detach(); }
+}
+/** The accessible names Chromium gives every <summary> (disclosure) on the page. */
+async function chromeSummaryNames(page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const {nodes} = await cdp.send('Accessibility.getFullAXTree');
+    return nodes.filter(item => item.role?.value === 'DisclosureTriangle' && !item.ignored).map(item => item.name?.value ?? '');
+  } finally { await cdp.detach(); }
+}
+
+/** What the form shows now: checked radios, CLI selects and the agent cards on the screen. */
+async function shownForm(page) {
+  return page.evaluate(() => ({
+    os:[...document.querySelectorAll('input[name="target-os"]:checked')].map(item => item.value),
+    count:[...document.querySelectorAll('input[name="agent-count"]:checked')].map(item => Number(item.value)),
+    clis:Object.fromEntries(['A', 'B', 'C'].map(id => [id, document.querySelector('#cli-' + id).value])),
+    cards:['A', 'B', 'C'].filter(id => !document.querySelector('#agent-card-' + id).hidden),
+  }));
+}
+
+/** Ids of the controls that are visible right now, among `ids`. */
+async function visibleIds(page, ids) {
+  const shown = [];
+  for (const id of ids) if (await page.locator('#' + id).isVisible()) shown.push(id);
+  return shown;
+}
+
+/** Fills a complete custom configuration. */
+async function fillCustom(page, {os, name, context = '', count = 2, clis = [], models = []}) {
+  await page.locator(`#os-${os}`).check();
+  await page.locator('#project-name').fill(name);
+  if (context) await page.locator('#project-context').fill(context);
+  await page.locator(`#count-${count}`).check();
+  for (const [index, id] of AGENT_IDS.slice(0, count).entries()) {
+    await page.locator(`#role-name-${id}`).fill(`${id} 역할`);
+    await page.locator(`#role-doc-${id}`).fill(`# ${id} 역할 문서\n\n${id} 담당이 할 일입니다.\n`);
+    if (clis[index]) await page.locator(`#cli-${id}`).selectOption(clis[index]);
+    if (models[index] !== undefined) await page.locator(`#model-${id}`).fill(models[index]);
+  }
+}
+
+/** Clicks ZIP 다운로드 (or presses Enter on it) and returns the suggested name and the entries. */
+async function downloadZip(page, tempDir, {keyboard = false} = {}) {
+  const button = page.locator('#download-zip');
+  if (keyboard) await button.focus();
+  const [download] = await Promise.all([page.waitForEvent('download'), keyboard ? page.keyboard.press('Enter') : button.click()]);
   assert.equal(await download.failure(), null);
   const file = path.join(await tempDir('workflow-e2e-download-'), download.suggestedFilename());
   await download.saveAs(file);
   return {name:download.suggestedFilename(), files:readZip(await readFile(file))};
 }
 
-/** The ZIP must be exactly what the packaging code builds from the stored configuration under
- * the stage-1 download rules (no web records, automatic handoff off), and stage-1 in content. */
-function assertStageOneZip(files, stored) {
-  const expected = buildPackageFiles(configurationForDownload(stored));
-  assert.deepEqual([...files.keys()].sort(), expected.map(file => file.path).sort(), 'ZIP file list');
+/** The ZIP is exactly what the stage-1 packaging builds from the stored state: one root folder, the
+ * same file set and bytes, no Node.js runner, and every entry made by Unix: `workflow` 0755, the rest 0644. */
+async function assertStageOneZip(page, files, {templates} = {}) {
+  const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
+  const expected = buildStage1Files(stored, templates ? {templates} : {});
+  const folder = expected[0].path.split('/')[0];
+  assert.equal(folder, stored.project.name);
+  assert.deepEqual([...files.keys()], expected.map(file => file.path), 'ZIP file list and order');
   for (const file of expected) assert.equal(files.get(file.path).toString('utf8'), file.content, file.path);
-  const project = JSON.parse(files.get('.workflow/project.json').toString('utf8'));
-  assert.equal(Object.hasOwn(project, 'reporting'), false, 'project.json carries no web-records settings');
-  for (const workflow of project.workflows) assert.deepEqual(workflow.handoff, createDisabledHandoff(), workflow.id + ': automatic handoff off');
-  const readme = files.get('README-workflow.md').toString('utf8');
-  assert.match(readme, /자동 인계와 작업 현황\(웹 기록\)은 2단계 예정 기능이라 이 ZIP에서는 쓰지 않습니다/);
-  assert.doesNotMatch(readme, /웹 기록은 선택하지 않았습니다/);
-  return project;
-}
-
-/** Unpacks the ZIP into a path with a space and Korean text and runs its start dry run. */
-async function dryRunStart(files, tempDir, workflowId) {
-  const root = path.join(await tempDir('workflow-e2e-zip-'), '작업 폴더', 'proj');
-  await extractTo(root, files);
-  const result = spawnSync(process.execPath, ['workflow.mjs', 'start', '--dry-run', ...(workflowId ? ['--workflow', workflowId] : [])], {cwd:root, encoding:'utf8', timeout:30000, stdio:['ignore', 'pipe', 'pipe']});
-  assert.equal(result.status, 0, `start --dry-run exit code\n${result.stderr}${result.stdout}`);
-  const plan = JSON.parse(result.stdout);
-  assert.equal(plan.startMode, 'simple');
-  assert.equal(Object.hasOwn(plan, 'bindingChecks'), false);
-  for (const item of plan.plans) for (const token of ['--session-id', '--settings', '--remote', 'resume']) assert.ok(!item.args.includes(token), item.agent + ' ' + token);
-  return plan;
+  for (const name of files.keys()) {
+    assert.ok(name.startsWith(folder + '/'), name + ' is under the root folder');
+    assert.doesNotMatch(name, /\.mjs$|node_modules/, name);
+    const attributes = files.attributes.get(name), executable = name === folder + '/workflow';
+    assert.equal(unixMode(attributes), executable ? 0o755 : 0o644, name + ' mode');
+    assert.deepEqual(attributes, {versionMadeBy:0x0314, externalAttributes:((executable ? 0o100755 : 0o100644) << 16) >>> 0}, name);
+  }
+  return {stored, folder};
 }
 
 for (const [label, options] of Object.entries(viewports)) {
   describe(`${label} ${options.viewport.width}px`, () => {
-    test('loads with only the generator: stage-2 areas hidden, no console errors, failed requests or /api calls, no horizontal overflow', async t => {
+    test('first view: metadata, axe-clean, no horizontal overflow, OS choices by keyboard with Linux disabled, the usage dialog, stage-1 modules only', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         assert.match(await page.title(), /Workflow Studio/);
-        // Page metadata, and the empty icon that keeps the browser from asking for /favicon.ico.
         assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
-        assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*node workflow\.mjs start[\s\S]*가제/);
+        assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
         assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark');
         assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
-        for (const selector of ['#builder-intro h1', '#builder-workspace', '#workflow-name', '#project-name', '#download-zip', '#guide-button', '#file-tree']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
-        await assertStageTwoHidden(page);
-        await assertNoHorizontalOverflow(page, 'first load');
-        await openAllDetails(page);
-        // With every visible section open: the model settings stay, permissions and handoff do not appear.
-        assert.deepEqual(await page.locator('details.agent-options > summary').allTextContents(), ['모델 설정', '모델 설정']);
-        assert.ok(await page.locator('#primary-agent').isVisible(), '처음 대화할 담당 visible');
-        for (const agent of ['A', 'B']) assert.ok(await page.locator(`[data-agent-id="${agent}"][data-agent-field="model"]`).isVisible(), agent + ' model visible');
-        await assertStageTwoHidden(page);
-        await assertNoHorizontalOverflow(page, 'all sections open');
-        // The observers saw the page's own module loads, so an empty error list means something.
-        for (const asset of ['/app.mjs', '/features.mjs', '/package.mjs']) {
-          assert.ok(observer.log.requests.some(item => item.url === server.origin + asset), 'browser request log has ' + asset);
-          assert.ok(server.requests.some(item => item.path === asset && item.status === 200), 'server log has ' + asset);
-        }
-        assertCleanRun(observer);
-      });
-    });
-
-    test('opening #records directly keeps the generator and removes the hash', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page, '#records');
-        assert.equal(await page.evaluate(() => location.hash), '', 'the #records hash is removed');
-        assert.equal(page.url(), server.origin + '/');
-        assert.ok(await page.locator('#builder-workspace').isVisible(), 'the generator stays');
-        await assertStageTwoHidden(page);
-        await page.reload();
-        await waitForRender(page);
-        assert.equal(page.url(), server.origin + '/');
-        assert.ok(await page.locator('#builder-workspace').isVisible());
-        assertCleanRun(observer);
-      });
-    });
-
-    test('the usage dialog opens with the stage-1 steps and closes, by pointer and by keyboard', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
-        // Found by its role and heading: the dialog is named 시작하기.
-        const dialog = page.getByRole('dialog', {name:'시작하기'});
-        await page.locator('#guide-button').click();
-        await dialog.waitFor({state:'visible'});
-        assert.equal(await dialog.evaluate(item => item.open), true);
-        const text = await dialog.innerText();
-        assert.match(text, /node workflow\.mjs start/);
-        assert.doesNotMatch(text, /작업 현황|웹 기록|자동 인계|대시보드/);
-        await dialog.locator('[data-close-dialog="guide-dialog"]').click();
-        await dialog.waitFor({state:'hidden'});
-        // By keyboard: focus moves into the dialog, Escape closes it and focus returns to 사용법.
-        await page.locator('#guide-button').focus();
-        await page.keyboard.press('Enter');
-        await dialog.waitFor({state:'visible'});
-        assert.equal(await page.evaluate(() => document.activeElement?.dataset.closeDialog), 'guide-dialog', 'focus is on the dialog close button');
-        await page.keyboard.press('Escape');
-        await dialog.waitFor({state:'hidden'});
-        assert.equal(await focusedField(page), 'guide-button', 'focus returns to the button that opened the dialog');
-        assertCleanRun(observer);
-      });
-    });
-
-    test('axe-core finds no accessibility violation on first view, with every section open, in both dialogs and with the missing-input list; the skip link works', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
+        for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-custom', '#count-2', '#cli-A', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
+        assert.equal(await page.locator('#file-tree .tree-root').textContent(), '프로젝트 이름/');
+        // The drawn +/− markers are not read: folder disclosures are named by the folder only.
+        assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/', 'agents/', 'start/']);
+        // The optional tag stays outside the label: "A 담당 모델", not "A 담당 모델 선택".
+        assert.deepEqual(await chromeAccessibility(page, '#model-A').then(node => [node.role, node.name]), ['combobox', 'A 담당 모델']);
+        assert.deepEqual(await chromeAccessibility(page, '#model-B').then(node => [node.role, node.name]), ['textbox', 'B 담당 모델']);
         const reviewed = [];
         await assertAccessible(page, 'first view', reviewed);
-        // The first Tab reaches the skip link, which moves focus to the settings.
+        await assertNoHorizontalOverflow(page, 'first view');
+        await assertNoStageTwoText(page);
+
+        // OS: nothing chosen, Linux shown but disabled; arrow keys move between macOS and Windows only.
+        assert.deepEqual(await page.locator('input[name="target-os"]').evaluateAll(items => items.map(item => [item.value, item.checked, item.disabled])), [['macos', false, false], ['windows', false, false], ['linux', false, true]]);
+        assert.match(await page.locator('label:has(#os-linux)').textContent(), /Linux\s*준비 중/);
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
         await page.keyboard.press('Enter');
-        assert.equal(await focusedField(page), 'builder-workspace');
-        await openAllDetails(page);
-        await assertAccessible(page, 'every section open', reviewed);
+        assert.equal(await focusedId(page), 'builder-workspace');
+        await page.keyboard.press('Tab');
+        assert.equal(await focusedId(page), 'os-macos', 'the OS group is the first stop');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await focusedId(page), 'os-windows');
+        assert.equal(await page.locator('#os-windows').isChecked(), true);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await focusedId(page), 'os-macos', 'the disabled Linux choice is skipped');
+        assert.equal(await page.locator('#os-macos').isChecked(), true);
+        assert.equal(await page.locator('#os-linux').isChecked(), false);
+        await page.keyboard.press('Tab');
+        assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
+        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).os, 'macos');
+        assert.match(await page.locator('#next-steps-os').textContent(), /^macOS에서/);
+
+        // The usage dialog: native, named, focus inside, Escape closes it and focus returns to 사용법.
+        const dialog = page.getByRole('dialog', {name:'시작하기'});
         await page.locator('#guide-button').click();
-        await page.locator('#guide-dialog').waitFor({state:'visible'});
+        await dialog.waitFor({state:'visible'});
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset.closeDialog), 'guide-dialog', 'focus is on the dialog close button');
+        const text = await dialog.innerText();
+        assert.match(text, /\.\/workflow/);
+        assert.match(text, /cmd\(명령 프롬프트\)에서는 workflow/);
         await assertAccessible(page, 'usage dialog', reviewed);
         await page.keyboard.press('Escape');
-        await page.locator('#guide-dialog').waitFor({state:'hidden'});
-        await page.locator('#download-zip').click();
-        await page.locator('#validation-errors').waitFor({state:'visible'});
-        await assertAccessible(page, 'missing-input list', reviewed);
-        await fillRequired(page, label);
-        await page.locator('#preview-package').click();
-        const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
-        await preview.waitFor({state:'visible'});
-        await assertAccessible(page, 'file preview dialog', reviewed);
-        // The scrolling file text is reachable by keyboard and named after the file shown.
-        assert.equal(await page.getByRole('region', {name:'README-workflow.md'}).count(), 1, 'file text region named after the file');
-        assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
-        assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'README-workflow.md');
-        t.diagnostic('axe-core left for review (contrast of partly covered text): ' + (reviewed.join(', ') || 'none'));
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await focusedId(page), 'guide-button', 'focus returns to the button that opened the dialog');
+        await page.locator('#guide-button').focus();
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({state:'visible'});
+        await dialog.locator('[data-close-dialog="guide-dialog"]').click();
+        await dialog.waitFor({state:'hidden'});
+        t.diagnostic('axe-core left for review: ' + (reviewed.join(', ') || 'none'));
         assertCleanRun(observer);
       });
     });
 
-    test('an incomplete form lists what is missing and moves through the fields in screen order; the ZIP button keeps focus and names the next step', async t => {
+    test('an empty form lists what is missing in screen order, focuses the first control, announces the count on each press and follows the typing', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         const errors = () => page.locator('#validation-errors li').allTextContents();
-        // 내용 보기 is not a dead button: like ZIP 다운로드 it lists what is missing.
-        assert.equal(await page.locator('#preview-package').isDisabled(), false);
-        await page.locator('#preview-package').click();
+        assert.equal(await page.locator('#validation-errors').isVisible(), false, 'no list before a download attempt');
+        await page.locator('#download-zip').click();
+        assert.deepEqual(await errors(), ['개발 OS를 선택해주세요.', '프로젝트 이름을 입력해주세요.', 'A 담당 역할 이름을 입력해주세요.', 'A 담당 역할 문서를 입력해주세요.', 'B 담당 역할 이름을 입력해주세요.', 'B 담당 역할 문서를 입력해주세요.']);
+        // The list follows the order of the controls on the screen.
+        const order = ['os-macos', 'project-name', 'role-name-A', 'role-doc-A', 'role-name-B', 'role-doc-B'];
+        assert.ok(await page.evaluate(ids => ids.every((id, index) => !index || document.getElementById(ids[index - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING), order));
+        assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
+        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 6개 있습니다.');
+        assert.equal(await page.locator('#project-name-error').textContent(), '프로젝트 이름을 입력해주세요.');
+        assert.equal(await page.locator('#project-name').getAttribute('aria-invalid'), 'true');
+        const reviewed = [];
+        await assertAccessible(page, 'missing-input list', reviewed);
         assert.equal(await page.locator('#preview-dialog').isVisible(), false);
-        assert.equal((await errors()).length, 5);
-        assert.equal(await focusedField(page), 'workflow-name', '01 작업 방식 이름 comes first');
-        // Typing that changes nothing in the list leaves the list alone; so does the save status
-        // (a live region) once it says 저장됨.
-        await page.locator('#project-context').fill('배경');
-        await page.evaluate(() => { window.e2eFirstError = document.querySelector('#validation-errors li'); window.e2eSaveText = document.querySelector('#save-state').firstChild; });
-        await page.locator('#project-context').fill('배경 설명');
-        assert.equal(await page.evaluate(() => window.e2eFirstError.isConnected), true, 'missing-input list was rebuilt without a change');
-        assert.equal(await page.evaluate(() => document.querySelector('#save-state').firstChild === window.e2eSaveText), true, 'save status text was rewritten');
-        // The screen-reader alert changes only when ZIP 다운로드 or 내용 보기 is pressed, never while
-        // typing, although the messages carry the workflow name and the visible list follows each letter.
+
+        // The alert region says something only when a button asks for the list, never while typing; once its
+        // count is wrong (6 → 5) it is only emptied, which role="alert" does not announce.
         await page.evaluate(() => {
-          window.e2eAlertChanges = 0;
-          const inAlert = item => (item.nodeType === 1 ? item : item.parentElement)?.closest('[role="alert"]');
-          new MutationObserver(records => { window.e2eAlertChanges += records.filter(record => inAlert(record.target)).length; }).observe(document.body, {childList:true, subtree:true, characterData:true});
+          window.e2eAlertTexts = [];
+          new MutationObserver(() => window.e2eAlertTexts.push(document.querySelector('#validation-alert').textContent)).observe(document.querySelector('#validation-alert'), {childList:true, subtree:true, characterData:true});
         });
-        const alertChanges = () => page.evaluate(() => window.e2eAlertChanges);
-        const alertText = () => page.evaluate(() => [...document.querySelectorAll('[role="alert"]')].map(item => item.textContent).join('\n'));
-        await page.locator('#workflow-name').pressSequentially('abcdef');
-        const whileTyping = await alertChanges();
-        assert.ok(whileTyping <= 1, `the alert region changed ${whileTyping} times while six letters were typed`);
-        assert.deepEqual(await errors(), ['프로젝트 이름을 입력해주세요.', 'abcdef: 작업 순서와 인계 조건을 입력해주세요.', 'abcdef: A의 맡을 일과 지침을 입력해주세요.', 'abcdef: B의 맡을 일과 지침을 입력해주세요.'], 'the visible list follows the typing');
-        // Each press announces the list again, also when nothing changed since the last press.
+        await page.locator('#os-windows').check();
+        await page.locator('#project-name').pressSequentially('ab/c');
+        assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "6개" is emptied once');
+        assert.deepEqual((await errors()).slice(0, 1), ['프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.'], 'the visible list follows the typing');
         for (const press of [1, 2]) {
-          const before = await alertChanges();
-          await page.locator('#download-zip').click();
-          assert.ok(await alertChanges() > before, `press ${press} of ZIP 다운로드 announces the missing inputs`);
-          assert.match(await alertText(), /abcdef: 작업 순서와 인계 조건을 입력해주세요\./);
+          const before = (await page.evaluate(() => window.e2eAlertTexts)).length;
+          await page.locator('#preview-package').click();
+          assert.ok((await page.evaluate(() => window.e2eAlertTexts)).slice(before).includes('확인이 필요한 항목이 5개 있습니다.'), `press ${press} announces the count`);
+          assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 5개 있습니다.');
+          assert.equal(await focusedId(page), 'project-name');
         }
-        const steps = [
-          ['#workflow-name', 'project-name', '작업 방식'], ['#project-name', 'workflow-steps', `ux-${label}`], ['#workflow-steps', 'A:role', 'A 구현 → B 리뷰'],
-          ['[data-agent-id="A"][data-agent-field="role"]', 'A:instructions', 'A 역할'], ['[data-agent-id="A"][data-agent-field="instructions"]', 'B:role', 'A 지침'],
-          ['[data-agent-id="B"][data-agent-field="role"]', 'B:instructions', 'B 역할'],
-        ];
-        for (const [selector, next, value] of steps) {
-          await page.locator(selector).fill(value);
+        await page.locator('#project-name').fill('앱 1');
+        assert.equal(await page.locator('#project-name-error').isVisible(), false);
+        assert.equal(await page.locator('#folder-preview-name').textContent(), '앱 1/');
+        for (const [field, next] of [['role-name-A', 'role-doc-A'], ['role-doc-A', 'role-name-B'], ['role-name-B', 'role-doc-B']]) {
+          await page.locator('#' + field).fill('작성함');
           await page.locator('#download-zip').click();
-          assert.equal(await focusedField(page), next, `after ${selector} the next missing field is focused (its section opens)`);
+          assert.equal(await focusedId(page), next, `after ${field} the next missing control is focused`);
         }
-        assert.deepEqual(await errors(), ['작업 방식: B의 맡을 일과 지침을 입력해주세요.']);
-        await page.locator('[data-agent-id="B"][data-agent-field="instructions"]').fill('B 지침');
+        await page.locator('#role-doc-B').fill('작성함');
         assert.equal(await page.locator('#validation-errors').isVisible(), false);
+        assert.equal(await page.locator('#validation-alert').textContent(), '');
         assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
-        // By keyboard: Enter on ZIP 다운로드 downloads, focus stays on the button, the toast names the next step.
-        await page.locator('#download-zip').focus();
-        const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
-        assert.equal(await download.failure(), null);
-        assert.equal(download.suggestedFilename(), `ux-${label}-workflow.zip`);
-        assert.equal(await focusedField(page), 'download-zip', 'focus stays on ZIP 다운로드');
-        assert.match(await page.locator('#toast').textContent(), /프로젝트 폴더에 풀고.*node workflow\.mjs start/);
-        assert.match(await page.locator('.launch-panel h3').textContent(), /ZIP을 프로젝트 폴더에 풀고/);
         assertCleanRun(observer);
       });
     });
 
-    test('the empty preset list and an unreadable backup file explain themselves in Korean', async t => {
+    test('custom mode with 1, 2 and 3 agents shows exactly that many role and settings cards; CLI, model and count changes keep text and focus', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
-        await page.locator('input[name="workflow-source"][value="preset"]').check();
-        assert.match(await page.locator('#preset-empty').textContent(), /프리셋이 아직 없습니다\. 직접 작성을 선택/);
-        assert.equal(await page.locator('#download-zip').isDisabled(), true);
-        await page.locator('input[name="workflow-source"][value="custom"]').check();
-        const before = await page.evaluate(key => localStorage.getItem(key), KEY);
-        await page.locator('#config-file').setInputFiles({name:'broken.json', mimeType:'application/json', buffer:Buffer.from('not json')});
-        await page.locator('#toast').waitFor({state:'visible'});
-        assert.equal(await page.locator('#toast').textContent(), '불러올 수 없어요: JSON 형식이 아닙니다. 구성 백업으로 저장한 .json 파일을 선택해주세요.');
-        assert.equal(await page.evaluate(key => localStorage.getItem(key), KEY), before, 'the saved configuration is unchanged');
+        const roleCards = ['role-card-A', 'role-card-B', 'role-card-C'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C'];
+        assert.equal(await page.locator('#count-2').isChecked(), true, 'two agents by default');
+        for (const count of [1, 3, 2]) {
+          await page.locator(`#count-${count}`).check();
+          assert.deepEqual(await visibleIds(page, roleCards), roleCards.slice(0, count), `${count}: role cards`);
+          assert.deepEqual(await visibleIds(page, agentCards), agentCards.slice(0, count), `${count}: settings cards`);
+          for (const id of AGENT_IDS.slice(0, count)) {
+            assert.deepEqual(await page.locator(`#cli-${id} option`).allTextContents(), ['Claude Code', 'Codex']);
+            assert.equal(await page.locator(`#model-${id}`).getAttribute('placeholder'), '비워 두면 CLI 기본 모델');
+            assert.equal(await page.locator(`#role-name-${id}`).getAttribute('maxlength'), null, 'no UTF-16 cut: the 40-character rule is checked in code points');
+          }
+          assert.equal(await page.locator('#file-count').textContent(), {1:'9개 파일', 2:'13개 파일', 3:'15개 파일'}[count]);
+        }
+        // A role name of 40 characters with emoji is kept whole; one more is said under the field at once.
+        await page.locator('#role-name-A').fill('설계 담당 ' + '😀'.repeat(34));
+        assert.equal([...await page.locator('#role-name-A').inputValue()].length, 40);
+        assert.equal(await page.locator('#role-name-A-error').isVisible(), false);
+        await page.locator('#role-name-A').focus();
+        await page.keyboard.insertText('😀');
+        assert.equal([...await page.locator('#role-name-A').inputValue()].length, 41, 'pasted or typed text is never cut silently');
+        assert.equal(await page.locator('#role-name-A-error').textContent(), 'A 담당 역할 이름은 40자 이하로 입력해주세요.');
+        assert.equal(await page.locator('#role-name-A').getAttribute('aria-invalid'), 'true');
+        await page.locator('#role-name-A').fill('');
+        assert.equal(await page.locator('#role-name-A-error').isVisible(), false, 'empty is missing, which waits for the first press');
+        // Headings follow the role name.
+        assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 역할 미작성');
+        await page.locator('#role-name-A').fill('설계');
+        assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 설계');
+        // Claude Code aliases are offered only for Claude Code.
+        assert.deepEqual(await page.locator('#claude-model-aliases option').evaluateAll(items => items.map(item => item.value)), ['sonnet', 'opus', 'haiku']);
+        assert.equal(await page.locator('#model-A').getAttribute('list'), 'claude-model-aliases');
+        assert.equal(await page.locator('#model-B').getAttribute('list'), null, 'B uses Codex by default');
+        await page.locator('#cli-B').focus();
+        await page.locator('#cli-B').selectOption('claude');
+        assert.equal(await focusedId(page), 'cli-B', 'changing the CLI keeps focus');
+        assert.equal(await page.locator('#model-B').getAttribute('list'), 'claude-model-aliases');
+        await page.locator('#model-B').fill('opus');
+        assert.equal(await page.locator('#model-B-error').isVisible(), false, 'an alias is fine for Claude Code');
+        await page.locator('#cli-B').selectOption('codex');
+        assert.equal(await page.locator('#model-B').inputValue(), 'opus', 'the model text stays');
+        // ...but Codex would refuse a Claude Code alias on its first turn, so the field says so at once.
+        assert.equal(await page.locator('#model-B-error').textContent(), 'B 담당은 Codex인데 모델이 Claude Code 별칭(opus)입니다. Codex 모델 ID를 적거나 비워 두세요.');
+        assert.equal(await page.locator('#model-B').getAttribute('aria-invalid'), 'true');
+        // Hidden slots keep their text; arrow keys change the count without losing focus.
+        await page.locator('#count-3').check();
+        await page.locator('#role-name-C').fill('리뷰');
+        await page.locator('#role-doc-C').fill('리뷰 문서');
+        await page.locator('#count-3').focus();
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await focusedId(page), 'count-2');
+        assert.equal(await page.locator('#count-2').isChecked(), true);
+        assert.equal(await page.locator('#role-card-C').isVisible(), false);
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await focusedId(page), 'count-1');
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await focusedId(page), 'count-3');
+        assert.equal(await page.locator('#role-name-C').inputValue(), '리뷰');
+        assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
+        assert.equal((await page.locator('#agent-title-C').textContent()).trim(), 'C · 리뷰');
+        // 파일 불러오기 fills the field it belongs to and keeps the other slots.
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
+        await chooser.setFiles({name:'b-role.md', mimeType:'text/markdown', buffer:Buffer.from('# B 역할\n\n파일에서 불러온 문서\n')});
+        await page.waitForFunction(() => document.querySelector('#role-doc-B').value.includes('파일에서 불러온 문서'));
+        assert.equal(await focusedId(page), 'role-doc-B');
+        assert.equal(await page.locator('#toast').textContent(), 'b-role.md 내용을 불러왔습니다.');
+        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).agents.B.roleDocument, '# B 역할\n\n파일에서 불러온 문서\n');
+        assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
+        await assertNoHorizontalOverflow(page, 'three agents');
+        const reviewed = [];
+        await assertAccessible(page, 'three agents', reviewed);
         assertCleanRun(observer);
       });
     });
 
-    test('authored settings and CLI choices download a stage-1 ZIP that starts by the simple path and survive a reload', async t => {
-      await withPage(t, options, async ({page, observer, tempDir}) => {
+    test('template mode with the shipped empty list says so, shows no agents and points back to 직접 작성', async t => {
+      await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
-        const input = {workflow:`E2E 작업 방식 ${label}`, project:`e2e-${label}`, context:'브라우저 시험이 입력한 배경', steps:'B 설계 → A 구현 → 완료 보고'};
-        await page.locator('#workflow-name').fill(input.workflow);
-        await page.locator('#project-name').fill(input.project);
-        await page.locator('#project-context').fill(input.context);
-        await page.locator('#workflow-document > summary').click();
-        await page.locator('#workflow-steps').fill(input.steps);
-        const agents = {A:{role:'구현 담당', instructions:'A 지침: 구현하고 검증하세요.', cli:'codex'}, B:{role:'설계 담당', instructions:'B 지침: 설계를 정리하세요.', cli:'claude'}};
-        for (const [id, agent] of Object.entries(agents)) {
-          await page.locator(`#agent-document-${id} > summary`).click();
-          await page.locator(`[data-agent-id="${id}"][data-agent-field="role"]`).fill(agent.role);
-          await page.locator(`[data-agent-id="${id}"][data-agent-field="instructions"]`).fill(agent.instructions);
-          await page.locator(`select[data-agent-id="${id}"][data-agent-field="cli"]`).selectOption(agent.cli);
-        }
-        await page.locator('#execution-settings > summary').click();
-        await page.locator('#primary-agent').selectOption('B');
-        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
-        assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.project + '/');
-        await assertNoHorizontalOverflow(page, 'filled form');
+        await page.locator('#role-name-A').fill('남겨 둘 역할');
+        await page.locator('#mode-template').check();
+        assert.equal(await page.locator('#template-empty').textContent(), '등록된 템플릿이 아직 없습니다. 직접 작성을 선택하세요.');
+        assert.ok(await page.locator('#template-empty').isVisible());
+        assert.equal(await page.locator('#template-list').isVisible(), false);
+        assert.equal(await page.locator('#custom-pane').isVisible(), false);
+        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), []);
+        assert.ok(await page.locator('#agents-empty').isVisible());
+        await page.locator('#os-macos').check();
+        await page.locator('#project-name').fill('빈 템플릿');
+        await page.locator('#download-zip').click();
+        assert.deepEqual(await page.locator('#validation-errors li').allTextContents(), ['등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.']);
+        assert.equal(await focusedId(page), 'mode-custom');
+        const reviewed = [];
+        await assertAccessible(page, 'empty template list', reviewed);
+        await page.keyboard.press('Space');
+        assert.equal(await page.locator('#mode-custom').isChecked(), true);
+        assert.equal(await page.locator('#role-name-A').inputValue(), '남겨 둘 역할');
+        assertCleanRun(observer);
+      });
+    });
 
-        const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
-        assert.ok(stored, 'the page saved the configuration in this browser');
+    test('a template fixes the agent count and shows its roles read-only; its ZIP carries the template documents', async t => {
+      await withPage(t, options, async ({page, observer, tempDir}) => {
+        await injectTemplates(page, FIXTURE_TEMPLATES);
+        await openGenerator(page);
+        await page.locator('#mode-template').check();
+        assert.equal(await page.locator('#template-empty').isVisible(), false);
+        assert.equal(await page.locator('input[name="template-id"]').count(), 2);
+        assert.deepEqual(await page.locator('input[name="template-id"]').evaluateAll(items => items.map(item => item.getAttribute('autocomplete'))), ['off', 'off'], 'not restored by the browser either');
+        assert.equal(await page.locator('#template-detail').isVisible(), false, 'nothing chosen yet');
+        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), []);
+        await page.locator('input[name="template-id"][value="review-flow"]').check();
+        const detail = page.locator('#template-detail');
+        assert.match(await detail.innerText(), /설계·구현·리뷰 · 담당 3명/);
+        assert.deepEqual((await detail.locator('h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
+        assert.deepEqual(await detail.locator('pre').allTextContents(), [...FIXTURE_TEMPLATES[0].agents.map(agent => agent.roleDocument), FIXTURE_TEMPLATES[0].commonInstructions]);
+        assert.equal(await detail.locator('input, textarea, select, [contenteditable]').count(), 0, 'read-only: no editable control');
+        assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서', 'B 역할 문서', 'C 역할 문서', '공통 지침'].sort(), 'the read-only blocks are named without the marker');
+        // The count comes from the template: the custom count and role fields are not on the screen.
+        assert.equal(await page.locator('#custom-pane').isVisible(), false);
+        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
+        assert.deepEqual((await page.locator('#agent-cards h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
+        assert.equal(await page.locator('#file-count').textContent(), '15개 파일');
+        const reviewed = [];
+        await assertAccessible(page, 'template chosen', reviewed);
+        await assertNoHorizontalOverflow(page, 'template chosen');
+
+        await page.locator('#os-windows').check();
+        await page.locator('#project-name').fill(`템플릿 ${label}`);
+        await page.locator('#cli-C').selectOption('codex');
+        await page.locator('#model-A').fill('opus');
         const {name, files} = await downloadZip(page, tempDir);
-        assert.equal(name, `${input.project}-workflow.zip`);
-        const project = assertStageOneZip(files, stored);
-        const workflow = project.workflows.find(item => item.id === project.defaultWorkflowId);
-        assert.equal(project.project.name, input.project);
-        assert.equal(project.project.context, input.context);
-        assert.equal(workflow.name, input.workflow);
-        assert.equal(workflow.steps, input.steps);
-        assert.equal(workflow.primaryAgent, 'B');
-        assert.deepEqual(workflow.agents.map(agent => [agent.id, agent.cli, agent.role, agent.instructions]), Object.entries(agents).map(([id, agent]) => [id, agent.cli, agent.role, agent.instructions]));
+        assert.equal(name, `템플릿 ${label}.zip`);
+        const {folder} = await assertStageOneZip(page, files, {templates:FIXTURE_TEMPLATES});
+        const text = relative => files.get(`${folder}/${relative}`).toString('utf8');
+        for (const agent of FIXTURE_TEMPLATES[0].agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${agent.roleDocument}${agent.roleDocument.endsWith('\n') ? '' : '\n'}`, agent.id);
+        assert.ok(text('.workflow/WORKFLOW.md').includes(FIXTURE_TEMPLATES[0].commonInstructions.trim()));
+        const project = JSON.parse(text('.workflow/project.json'));
+        assert.deepEqual(project.workflow, {mode:'template', templateId:'review-flow', templateName:'설계·구현·리뷰', commonInstructions:FIXTURE_TEMPLATES[0].commonInstructions});
+        assert.deepEqual(project.agents.map(agent => [agent.id, agent.cli, agent.model, agent.roleName]), [['A', 'claude', 'opus', '설계'], ['B', 'codex', null, '구현'], ['C', 'codex', null, '리뷰']]);
+        assert.equal(text('.workflow/start/menu.txt'), 'A · 설계 (Claude Code)\nB · 구현 (Codex)\nC · 리뷰 (Codex)\n');
 
-        const plan = await dryRunStart(files, tempDir);
-        assert.equal(plan.primaryAgent, 'B');
-        assert.deepEqual(plan.plans.map(item => [item.agent, item.cli]), [['A', 'codex'], ['B', 'claude']]);
-        for (const item of plan.plans) assert.match(item.prompt, new RegExp(`node workflow\\.mjs context --agent ${item.agent}`));
+        // Another template changes the count in place.
+        await page.locator('input[name="template-id"][value="solo"]').check();
+        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), ['agent-card-A']);
+        assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 혼자');
+        assert.match(await page.locator('#template-detail').innerText(), /공통 지침 없음/);
+        assertCleanRun(observer);
+      });
+    });
+
+    test('a macOS ZIP: root folder, file set, only workflow executable; its ./workflow --dry-run plans the windows; the start guide, copy and reload', async t => {
+      await withPage(t, options, async ({page, context, observer, tempDir}) => {
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin:server.origin});
+        await openGenerator(page);
+        const input = {os:'macos', name:`내 앱 ${label}`, context:'브라우저 시험이 적은 설명', count:3, clis:['claude', 'codex', 'codex'], models:['sonnet', '', 'gpt-5.1-codex']};
+        await fillCustom(page, input);
+        await page.locator('#common-instructions').fill('공통 지침입니다.');
+        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
+        assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
+        assert.equal(await page.locator('#next-steps-done').isVisible(), false);
+        await assertNoHorizontalOverflow(page, 'filled form');
+        await page.evaluate(() => {
+          window.e2eAnnouncements = [];
+          new MutationObserver(() => window.e2eAnnouncements.push(document.querySelector('#announcer').textContent)).observe(document.querySelector('#announcer'), {childList:true, subtree:true, characterData:true});
+        });
+
+        const {name, files} = await downloadZip(page, tempDir, {keyboard:true});
+        assert.equal(name, `${input.name}.zip`);
+        assert.equal(await focusedId(page), 'download-zip', 'focus stays on ZIP 다운로드');
+        // The start guide names the folder and is announced once.
+        assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
+        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${input.name} 폴더로 이동합니다`));
+        assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on macOS');
+        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고/);
+        assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
+        assert.equal(await page.locator('#toast').textContent(), 'ZIP을 내려받았습니다.');
+        assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
+
+        const {folder} = await assertStageOneZip(page, files);
+        assert.equal(files.get(`${folder}/workflow`).subarray(0, 10).toString('utf8'), '#!/bin/sh\n');
+        if (process.platform !== 'win32') {
+          // Unpacked like unzip (modes applied) under a path with a space and Korean text.
+          const parent = path.join(await tempDir('workflow-e2e-zip-'), '작업 폴더');
+          await mkdir(parent);
+          await extractTo(parent, files);
+          const root = path.join(parent, folder);
+          assert.equal((await stat(path.join(root, 'workflow'))).mode & 0o777, 0o755);
+          const before = await readdir(root, {recursive:true});
+          const stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
+          await mkdir(home);
+          const stubs = makeStubs(stubDir, {uname:'Darwin'});
+          const result = spawnSync(path.join(root, 'workflow'), ['--dry-run'], {cwd:root, env:baseEnv(stubs.bin, home), encoding:'utf8', timeout:20000});
+          assert.equal(result.status, 0, result.stderr + result.stdout);
+          assert.equal(result.stderr, '');
+          assert.deepEqual(result.stdout.trimEnd().split('\n'), [
+            'mode=dry-run', 'os=macos', 'root=' + await realpath(root), 'agents=A B C',
+            'cli.A=claude', 'model.A=sonnet', 'cli.B=codex', 'model.B=', 'cli.C=codex', 'model.C=gpt-5.1-codex',
+            'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
+            'git=not-repo', 'context=filled', 'setup=none',
+            ...AGENT_IDS.map(id => `window.${id}=.workflow/runtime/start/${id}.command`),
+          ]);
+          assert.deepEqual(calls(stubs.log), [], 'no git, CLI or open call');
+          assert.deepEqual(await readdir(root, {recursive:true}), before, 'the dry run wrote nothing');
+        } else t.diagnostic('the macOS dry run needs a POSIX shell; skipped on Windows');
+
+        // Copy gives exactly the command.
+        await page.locator('#copy-command').click();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), './workflow');
+        assert.equal(await page.locator('#toast').textContent(), '명령을 복사했습니다.');
+
+        // The line naming the ZIP goes once the settings differ from it (the steps follow the settings), and
+        // comes back with the same settings.
+        await page.locator('#os-windows').check();
+        assert.equal(await page.locator('#next-steps-done').isVisible(), false, 'the macOS ZIP is not what the Windows steps describe');
+        assert.match(await page.locator('#step-unzip').textContent(), /탐색기/);
+        await page.locator('#os-macos').check();
+        assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
+        await page.locator('#count-2').check();
+        assert.equal(await page.locator('#next-steps-done').isVisible(), false);
+        await page.locator('#count-3').check();
+        assert.equal(await page.locator('#next-steps-done').isVisible(), true);
 
         // The browser copy brings every field back after a reload.
         await page.reload();
         await waitForRender(page);
-        assert.equal(await page.locator('#workflow-name').inputValue(), input.workflow);
-        assert.equal(await page.locator('#project-name').inputValue(), input.project);
+        assert.equal(await page.locator('#os-macos').isChecked(), true);
+        assert.equal(await page.locator('#count-3').isChecked(), true);
+        assert.equal(await page.locator('#mode-custom').isChecked(), true);
+        assert.equal(await page.locator('#project-name').inputValue(), input.name);
         assert.equal(await page.locator('#project-context').inputValue(), input.context);
-        assert.equal(await page.locator('#workflow-steps').inputValue(), input.steps);
-        for (const [id, agent] of Object.entries(agents)) {
-          assert.equal(await page.locator(`select[data-agent-id="${id}"][data-agent-field="cli"]`).inputValue(), agent.cli);
-          assert.equal(await page.locator(`[data-agent-id="${id}"][data-agent-field="role"]`).inputValue(), agent.role);
-          assert.equal(await page.locator(`[data-agent-id="${id}"][data-agent-field="instructions"]`).inputValue(), agent.instructions);
+        assert.equal(await page.locator('#common-instructions').inputValue(), '공통 지침입니다.');
+        for (const [index, id] of AGENT_IDS.entries()) {
+          assert.equal(await page.locator(`#role-name-${id}`).inputValue(), `${id} 역할`);
+          assert.equal(await page.locator(`#cli-${id}`).inputValue(), input.clis[index]);
+          assert.equal(await page.locator(`#model-${id}`).inputValue(), input.models[index]);
         }
-        assert.equal(await page.locator('#primary-agent').inputValue(), 'B');
+        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
+        await assertNoStageTwoText(page);
+        assertCleanRun(observer);
+      });
+    });
+
+    test('a Windows ZIP: workflow.cmd in ASCII with CRLF, launch.ps1 with a BOM, and the start guide for PowerShell and cmd', async t => {
+      await withPage(t, options, async ({page, observer, tempDir}) => {
+        await openGenerator(page);
+        await fillCustom(page, {os:'windows', name:`win-app-${label}`, count:2, clis:['codex', 'claude']});
+        const {name, files} = await downloadZip(page, tempDir);
+        assert.equal(name, `win-app-${label}.zip`);
+        const {folder} = await assertStageOneZip(page, files);
+        const cmd = files.get(`${folder}/workflow.cmd`), ps1 = files.get(`${folder}/.workflow/start/launch.ps1`);
+        assert.ok([...cmd].every(byte => byte < 0x80), 'workflow.cmd is ASCII');
+        assert.notDeepEqual([...cmd.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'no BOM in workflow.cmd');
+        const lineEnds = buffer => { const text = buffer.toString('utf8'); return {lf:(text.match(/\n/g) ?? []).length, crlf:(text.match(/\r\n/g) ?? []).length}; };
+        assert.ok(lineEnds(cmd).lf > 0 && lineEnds(cmd).lf === lineEnds(cmd).crlf, 'workflow.cmd uses CRLF only');
+        assert.deepEqual([...ps1.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'launch.ps1 starts with a UTF-8 BOM');
+        assert.ok(lineEnds(ps1).lf > 0 && lineEnds(ps1).lf === lineEnds(ps1).crlf, 'launch.ps1 uses CRLF only');
+        assert.equal(await page.locator('#step-run-cmd').isVisible(), true);
+        assert.match(await page.locator('#step-run-cmd').textContent(), /cmd\(명령 프롬프트\)에서는 workflow를 입력합니다/);
+        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더\\(workflow\\.cmd가 들어 있는 안쪽 폴더\\)`));
+        assert.match(await page.locator('#step-unzip').textContent(), /탐색기에서 "압축 풀기"/);
+        // 내용 보기: a native dialog named 다운로드할 파일 with the ZIP's files; Escape returns focus to the button.
+        await page.locator('#preview-package').click();
+        const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
+        await preview.waitFor({state:'visible'});
+        assert.deepEqual(await page.locator('.preview-file').allTextContents(), [...files.keys()].map(item => item.slice(folder.length + 1)));
+        assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'workflow');
+        await page.locator('.preview-file', {hasText:/^\.workflow\/start\/launch\.ps1$/}).click();
+        assert.equal(await page.getByRole('region', {name:`${folder}/.workflow/start/launch.ps1`}).count(), 1, 'the file text region is named after the file');
+        assert.equal(await page.locator('#preview-text').textContent(), ps1.toString('utf8'));
+        assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
+        const reviewed = [];
+        await assertAccessible(page, 'file preview dialog', reviewed);
+        await page.keyboard.press('Escape');
+        await preview.waitFor({state:'hidden'});
+        assert.equal(await focusedId(page), 'preview-package');
+        if (process.platform !== 'win32') {
+          // On a Mac the Windows ZIP's sh stub only says which ZIP to get.
+          const parent = await tempDir('workflow-e2e-zip-');
+          await extractTo(parent, files);
+          const stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
+          await mkdir(home);
+          const stubs = makeStubs(stubDir, {uname:'Darwin'});
+          const result = spawnSync(path.join(parent, folder, 'workflow'), [], {cwd:path.join(parent, folder), env:baseEnv(stubs.bin, home), encoding:'utf8', timeout:20000});
+          assert.equal(result.status, 1);
+          assert.match(result.stdout + result.stderr, /이 ZIP은 Windows용입니다\. 웹에서 macOS를 골라 다시 받으세요\./);
+          assert.deepEqual(calls(stubs.log), []);
+        }
+        assertCleanRun(observer);
+      });
+    });
+
+    test('a wrong value is marked on its own field and said right under it, where the focus lands', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        await fillCustom(page, {os:'macos', name:`잘못된 값 ${label}`, count:2, models:['', 'gpt 5']});
+        const model = page.locator('#model-B'), error = page.locator('#model-B-error');
+        const normalBorder = await page.locator('#model-A').evaluate(item => getComputedStyle(item).borderTopColor);
+        await page.locator('#download-zip').click();
+        assert.equal(await focusedId(page), 'model-B');
+        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 1개 있습니다.', 'a wrong value is something to check, not something missing');
+        assert.match(await error.textContent(), /^B 담당 모델 ID가 올바르지 않습니다\./);
+        // At 390px the list is far below; the field the focus lands on says what is wrong, in view.
+        const box = await error.evaluate(item => { const rect = item.getBoundingClientRect(); return {top:rect.top, bottom:rect.bottom, height:innerHeight}; });
+        assert.ok(box.top >= 0 && box.bottom <= box.height, 'the inline error is in view with the focused field ' + JSON.stringify(box));
+        // Drawn as an error (the danger color), not like a focused or a normal field.
+        const colors = await model.evaluate(item => ({border:getComputedStyle(item).borderTopColor, danger:(() => { const probe = document.createElement('span'); probe.style.color = 'var(--danger)'; document.body.append(probe); const value = getComputedStyle(probe).color; probe.remove(); return value; })()}));
+        assert.equal(colors.border, colors.danger);
+        assert.notEqual(colors.border, normalBorder);
+        // Read with the field: the description has the help text and the error.
+        const node = await chromeAccessibility(page, '#model-B');
+        assert.equal(node.name, 'B 담당 모델');
+        assert.match(node.description, /B 담당 모델 ID가 올바르지 않습니다/);
+        assert.equal(await model.getAttribute('aria-invalid'), 'true');
+        const reviewed = [];
+        await assertAccessible(page, 'wrong model value', reviewed);
+        await assertNoHorizontalOverflow(page, 'wrong model value');
+        await model.fill('gpt-5');
+        assert.equal(await error.isVisible(), false);
+        assert.equal(await model.getAttribute('aria-invalid'), null);
+        assert.equal(await page.locator('#validation-alert').textContent(), '');
         assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
         assertCleanRun(observer);
       });
     });
 
-    test('a saved configuration with automatic handoff and web records on still gives the stage-1 page and ZIP', async t => {
-      await withPage(t, options, async ({page, observer, tempDir}) => {
-        const saved = {...createDefaults(), reporting};
-        assert.ok(saved.workflows.every(workflow => workflow.handoff.enabled), 'fixture turns automatic handoff on');
+    test('back/forward after another tab saved other settings: the radios and CLI selects show the settings the ZIP uses', async t => {
+      await withPage(t, options, async ({page, context, observer, tempDir}) => {
         await openGenerator(page);
-        await page.evaluate(([key, value, optIn]) => { localStorage.setItem(key, value); localStorage.setItem(optIn, 'true'); }, [KEY, JSON.stringify(saved), OPT_IN]);
+        await fillCustom(page, {os:'windows', name:`앞뒤 ${label}`, count:3, clis:['codex', 'claude', 'codex']});
+        // Another tab saves other settings over these.
+        const other = await context.newPage();
+        await openGenerator(other);
+        await other.locator('#os-macos').check();
+        await other.locator('#count-1').check();
+        await other.locator('#cli-A').selectOption('claude');
+        await other.close();
+        const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
+        assert.deepEqual([stored.os, stored.agentCount, stored.agents.A.cli], ['macos', 1, 'claude']);
+        // This tab no longer claims to save: its older settings would overwrite the other tab's.
+        await page.waitForFunction(() => document.querySelector('#save-state').textContent.includes('다른 탭에서 설정이 바뀌었습니다'));
+        await page.locator('#role-name-A').fill('이 탭에서 바꾼 이름');
+        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).agents.A.roleName, stored.agents.A.roleName, 'the other tab\'s settings stay');
+        await page.evaluate(() => { window.e2eSamePage = true; });
+        // Away and back through the history (about:blank: Chromium's own viewer for a text file would use an
+        // inline style that the site CSP reports).
+        await page.goto('about:blank');
+        await page.goBack();
+        await waitForRender(page);
+        await page.waitForLoadState('load');
+        const kept = await page.evaluate(() => window.e2eSamePage === true);
+        t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
+        const shown = await shownForm(page);
+        // Loaded again, the page shows the saved settings and nothing the browser kept from the old form; from
+        // the back/forward cache it is the same page with its own (consistent) settings.
+        assert.deepEqual(shown, kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'claude', C:'codex'}, cards:['A', 'B', 'C']} : {os:['macos'], count:[1], clis:{A:'claude', B:'claude', C:'codex'}, cards:['A']});
+        assert.match(await page.locator('#next-steps-os').textContent(), new RegExp('^' + (kept ? 'Windows' : 'macOS') + '에서'));
+        // The ZIP is what the screen shows.
+        const {files} = await downloadZip(page, tempDir);
+        const folder = `앞뒤 ${label}`, project = JSON.parse(files.get(`${folder}/.workflow/project.json`).toString('utf8'));
+        assert.equal(project.os, shown.os[0]);
+        assert.deepEqual(project.agents.map(agent => [agent.id, agent.cli]), shown.cards.map(id => [id, shown.clis[id]]));
+        assert.equal(files.has(`${folder}/.workflow/start/launch.ps1`), shown.os[0] === 'windows');
+        assertCleanRun(observer);
+      });
+    });
+
+    test('back/forward with browser storage blocked: the page opens fresh, says it cannot save, and keeps no old choice', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}));
+        await openGenerator(page);
+        assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다', 'said from the start, not after the first change');
+        await page.locator('#os-windows').check();
+        await page.locator('#count-3').check();
+        await page.locator('#cli-A').selectOption('codex');
+        await page.evaluate(() => { window.e2eSamePage = true; });
+        // Away and back through the history (about:blank: Chromium's own viewer for a text file would use an
+        // inline style that the site CSP reports).
+        await page.goto('about:blank');
+        await page.goBack();
+        await waitForRender(page);
+        await page.waitForLoadState('load');
+        const kept = await page.evaluate(() => window.e2eSamePage === true);
+        t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
+        assert.deepEqual(await shownForm(page), kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'codex', C:'claude'}, cards:['A', 'B', 'C']} : {os:[], count:[2], clis:{A:'claude', B:'codex', C:'claude'}, cards:['A', 'B']});
+        assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다');
+        await page.locator('#download-zip').click();
+        const first = (await page.locator('#validation-errors li').allTextContents())[0];
+        if (kept) assert.notEqual(first, '개발 OS를 선택해주세요.');
+        else {
+          assert.equal(first, '개발 OS를 선택해주세요.');
+          assert.deepEqual((await shownForm(page)).os, [], 'no OS looks chosen while the list asks for one');
+        }
+        assertCleanRun(observer);
+      });
+    });
+
+    test('a stored stage-2 configuration does not reach the page and stays byte for byte; unreadable stage-1 storage is moved aside', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        const stageTwo = {[V1]:'{"schemaVersion":1,"project":{"name":"v1-name"}}', [V2]:'{\n  "schemaVersion": 2,\n  "project": {"name": "stage2-name", "context": "v2"}\n}'};
+        const unreadable = '{"format":"workflow-studio.stage1","version":1,';
+        await page.evaluate(([values, key, raw]) => { for (const [name, value] of Object.entries(values)) localStorage.setItem(name, value); localStorage.setItem(key, raw); }, [stageTwo, KEY, unreadable]);
         await page.reload();
         await waitForRender(page);
-        assert.equal(await page.locator('#workflow-name').inputValue(), saved.workflows[0].name);
-        await assertStageTwoHidden(page);
-        await openAllDetails(page);
-        await assertStageTwoHidden(page);
-
-        const {files} = await downloadZip(page, tempDir);
-        const project = assertStageOneZip(files, saved);
-        assert.deepEqual(project.workflows.map(workflow => workflow.id), saved.workflows.map(workflow => workflow.id));
-        for (const workflow of saved.workflows) {
-          const plan = await dryRunStart(files, tempDir, workflow.id);
-          assert.deepEqual(plan.plans.map(item => [item.agent, item.cli]), workflow.agents.map(agent => [agent.id, agent.cli]));
-        }
-        // Downloading does not rewrite the browser copy: the stage-2 settings stay for later.
-        const after = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
-        assert.deepEqual(after.reporting, reporting);
-        assert.ok(after.workflows.every(workflow => workflow.handoff.enabled));
+        const storage = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(name => [name, localStorage.getItem(name)])));
+        assert.deepEqual(await storage(), {...stageTwo, [UNREADABLE]:unreadable}, 'the unreadable value moved to its own key; stage-2 keys untouched');
+        assert.match(await page.locator('#toast').textContent(), /읽지 못해 새로 시작합니다/);
+        assert.match(await page.locator('#announcer').textContent(), /이전 내용은 따로 보관했습니다/);
+        assert.equal(await page.locator('#project-name').inputValue(), '', 'no stage-2 value reaches the page');
+        assert.equal(await page.locator('#count-2').isChecked(), true);
+        await page.locator('#project-name').fill('새 시작');
+        assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에 저장됨');
+        const saved = await storage();
+        assert.equal(JSON.parse(saved[KEY]).project.name, '새 시작');
+        assert.deepEqual({[V1]:saved[V1], [V2]:saved[V2], [UNREADABLE]:saved[UNREADABLE]}, {...stageTwo, [UNREADABLE]:unreadable});
+        await page.reload();
+        await waitForRender(page);
+        assert.equal(await page.locator('#project-name').inputValue(), '새 시작');
+        assert.equal(await page.locator('#toast').isVisible(), false, 'a readable state opens quietly');
+        assert.deepEqual(Object.keys(await storage()), [KEY, UNREADABLE, V1, V2].sort());
         assertCleanRun(observer);
       });
     });
@@ -449,11 +789,13 @@ describe('response headers (dist/_headers)', () => {
       await page.evaluate(() => document.fonts.ready);
       const expected = headersFor(server.rules, '/');
       for (const name of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy']) assert.ok(expected[name], name + ' comes from dist/_headers');
-      for (const pathname of ['/', '/app.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
+      for (const pathname of ['/', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
         assert.ok(responses.has(pathname), pathname + ' was loaded');
         const headers = await responses.get(pathname).allHeaders();
         for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);
       }
+      // The archived stage-2 page is not published (asked outside the page, so the page log stays clean).
+      assert.equal((await page.request.get(server.origin + '/stage2-builder.html')).status(), 404);
       assertCleanRun(observer);
     });
   });

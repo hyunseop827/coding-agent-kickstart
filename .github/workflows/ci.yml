@@ -31,6 +31,28 @@ jobs:
       - name: Check static export
         run: npm run build
 
+  # The stage-1 launcher on real Windows (docs/STAGE1_DESIGN.md 7, 9): workflow.cmd under cmd and
+  # Windows PowerShell 5.1, ./workflow from Restricted-policy 5.1 and from PowerShell 7, downloaded
+  # (Zone.Identifier) files, real windows through Start-Process. Only the stage-1 files run here; the
+  # POSIX and pwsh-on-POSIX checks skip themselves on Windows. Not part of the Cloudflare build.
+  windows:
+    name: Stage-1 launcher (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # Keep the checkout byte-identical to the other jobs (the runner's git converts to CRLF by default).
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # node --test expands the glob itself (the default shell, pwsh, passes it through).
+      - name: Run stage-1 tests
+        run: node --test "tests/stage1-*.test.mjs"
+
   # Browser E2E of the built generator (headless Chromium, 1440px and 390px), served with the
   # site's security headers (dist/_headers) and checked with axe-core. Playwright and axe-core
   # live only in e2e/ (exact versions in e2e/package-lock.json), so the root package and the

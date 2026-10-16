@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,stat,rm,rmdir,symlink} from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
@@ -81,7 +82,9 @@ test('generated start selects a saved nondefault workflow without changing confi
   const plan=JSON.parse(result.stdout);
   assert.equal(plan.workflowId,'design-build');assert.equal(plan.defaultWorkflowId,'build-review');assert.equal(plan.primaryAgent,'B');
   assert.deepEqual(plan.plans.map(item=>item.cli),['claude','claude']);
-  assert.ok(plan.plans.every(item=>item.startup.includes('/design-build/')&&item.cwd===root));
+  // The launcher derives its root from import.meta.url, which Node resolves with fs.realpathSync
+  // (macOS: /var -> /private/var), so compare against the same spelling of the fixture root.
+  assert.ok(plan.plans.every(item=>item.startup.includes('/design-build/')&&item.cwd===realpathSync(root)));
   for(const item of plan.plans){
     assert.ok(item.args[0].includes('\nnode workflow.mjs context --agent '+item.agent+' --workflow design-build\n'));
     assert.match(item.args[0],/Do not create helper scripts, temporary reader files/);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,mkdir,rm} from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -260,7 +261,8 @@ test('generated launcher parses and dry-run matches arbitrary roles, same CLI, B
     const syntax=spawnSync(process.execPath,['--check',path.join(temp,'workflow.mjs')],{encoding:'utf8'});assert.equal(syntax.status,0,syntax.stderr);
     const result=spawnSync(process.execPath,[path.join(temp,'workflow.mjs'),'start','--dry-run'],{cwd:os.tmpdir(),encoding:'utf8'});assert.equal(result.status,0,result.stderr);
     const plan=JSON.parse(result.stdout);assert.equal(plan.primaryAgent,'B');assert.equal(plan.plans.length,2);
-    assert.deepEqual(plan.plans.map(p=>p.cli),['codex','codex']);assert.ok(plan.plans.every(p=>p.cwd===temp));
+    // The launcher root comes from import.meta.url (fs.realpathSync spelling; macOS: /var -> /private/var).
+    assert.deepEqual(plan.plans.map(p=>p.cli),['codex','codex']);assert.ok(plan.plans.every(p=>p.cwd===realpathSync(temp)));
     assert.ok(plan.plans[0].args[0].includes('START-A.md'));assert.ok(plan.plans[1].args[0].includes('START-B.md'));
     w.agents[0].enabled=false;w.handoff=createHandoffPreset('solo');await writeFile(path.join(temp,'.workflow/project.json'),JSON.stringify(config));
     const solo=spawnSync(process.execPath,[path.join(temp,'workflow.mjs'),'start','--dry-run'],{encoding:'utf8'});assert.equal(solo.status,0,solo.stderr);assert.deepEqual(JSON.parse(solo.stdout).plans.map(p=>p.agent),['B']);

@@ -1,5 +1,7 @@
 # 배포 가이드
 
+> **2026-10-17:** 브랜치 `feature/mvp1-no-node-start`에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)(Node 없는 `./workflow` 시작, 담당 1~3명, OS별 ZIP)로 바꿨습니다. 아래 "현재" 설명은 이 브랜치 기준이며, main에 병합·배포되기 전까지 배포 주소에는 예전 `node workflow.mjs start` 흐름이 올라가 있습니다.
+
 ## 현재 배포 — 1단계 정적 생성기 (Cloudflare Workers Builds)
 
 | 항목 | 값 |
@@ -26,18 +28,19 @@ npm run build
 npx wrangler@4 deploy --dry-run
 ```
 
-1단계 화면에는 작업 현황 메뉴와 웹 기록 옵션이 없고(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE = false`), 생성기는 API를 호출하지 않으며 ZIP에 기록 설정을 넣지 않습니다. 자동 인계 편집기와 자동 작업 전용 파일 수정 권한 설정도 숨겨져 있고 ZIP은 자동 인계가 꺼진 상태로 만들어집니다(`AUTO_HANDOFF_AVAILABLE = false`). 그래서 ZIP의 `start`는 담당별 새 창에서 공식 CLI를 여는 단순 시작을 씁니다.
+1단계 화면은 `web/index.html` + `web/stage1-*.mjs`이고 API를 호출하지 않습니다(CSP `connect-src 'none'`). ZIP에는 `.mjs`도 Node.js 실행기도 없고, 압축을 푼 폴더에서 `./workflow`(Windows cmd는 `workflow`)가 OS·CLI·Git·프로젝트 설명을 확인한 뒤 담당마다 새 창(macOS Terminal, Windows 기본 터미널)에서 공식 CLI를 엽니다. 사용자 PC에는 그 CLI의 설치·로그인만 필요합니다(Node.js·Windows Terminal 필요 없음). 예전 생성기(`web/stage2-builder.html` + `app.mjs`)는 저장소에 보관하지만 `npm run build`가 공개 자산에서 뺍니다. 작업 현황·웹 기록·자동 인계 스위치(`web/features.mjs`의 `WEB_RECORDS_AVAILABLE`·`AUTO_HANDOFF_AVAILABLE`, 모두 `false`)는 그 보관 화면과 그 ZIP에만 해당합니다.
 
 ### 배포를 막는 시험의 범위
 
-2026-10-15(⑥) 기준이며 시험 수는 ⑦에서 갱신했습니다. 배포를 실제로 막는 것은 Cloudflare 빌드 명령 안의 `npm test`와 `npm run build`뿐입니다. 브라우저 E2E는 배포를 막지 않습니다.
+2026-10-15(⑥) 기준이며 시험 수와 `windows` job은 2026-10-17에 갱신했습니다. 배포를 실제로 막는 것은 Cloudflare 빌드 명령 안의 `npm test`와 `npm run build`뿐입니다. 브라우저 E2E와 GitHub Actions는 배포를 막지 않습니다.
 
 | 확인 | 실행 시점 | 배포를 막나 |
 | --- | --- | --- |
-| `npm test`(Node 내장 모듈, 421개 — `_headers` 값과 페이지의 CSP 적합성 포함) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
+| `npm test`(Node 내장 모듈, 2026-10-17 기준 540개 — `_headers` 값과 페이지의 CSP 적합성 포함. pwsh·`script`·`dash`·`unzip`이 없는 환경과 Windows 전용 시험은 skip) | Cloudflare Build command, main push마다 | **예** — 실패하면 빌드 실패, 배포 안 함 |
 | `npm run build`(정적 export) | 같은 Build command | **예** |
 | GitHub Actions job `test`(`npm test`·`npm run build`) | 모든 브랜치 push·PR | 아니오 — Cloudflare 빌드와 따로, 동시에 실행 |
 | GitHub Actions job `e2e`(브라우저 E2E, `test` 성공 뒤) | 모든 브랜치 push·PR | 아니오 — main에서는 배포와 동시 또는 배포 뒤에 끝남 |
+| GitHub Actions job `windows`(`windows-latest`, `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창) | 모든 브랜치 push·PR | 아니오 — 원격에는 main만 두므로 첫 결과는 배포와 함께 나옴. 2026-10-17 추가. 실패하면 바로 고치거나 되돌리는 커밋을 push([1단계 설계 9절](STAGE1_DESIGN.md#9-검증-계획)) |
 | 로컬 `npm run test:e2e` | main 병합·push 전([README의 작업 규칙](../README.md#main-병합-전-확인-작업-규칙)) | 규칙으로만 지킴 |
 
 **Cloudflare 빌드에 E2E를 넣지 않은 이유.** 근거는 Cloudflare 공식 문서 원문(`cloudflare/cloudflare-docs` 저장소 `e416090`, 2026-10-15의 `src/content/docs/workers/ci-cd/builds/build-image.mdx`·`limits-and-pricing.mdx`·`build-caching.mdx`)과 이 저장소의 Playwright 1.56.1 출력입니다. Cloudflare 빌드에서 실제로 시도하지는 않았습니다(대시보드 설정 변경은 사용자 몫이고 이 작업에서는 배포하지 않음).
@@ -99,7 +102,7 @@ curl.exe -sI https://ai-workflow-studio.hs827.workers.dev/app.mjs
 curl.exe -s -o NUL -w "%{http_code}\n" https://ai-workflow-studio.hs827.workers.dev/_headers
 ```
 
-기대값: 앞의 두 응답에 위 표의 7개 헤더가 값까지 그대로 있고(HTTP/2에서는 이름이 소문자로 보임) `strict-transport-security`는 없습니다. 기존 `content-type`·`cache-control`·`etag`는 그대로입니다. 세 번째 명령은 `404`입니다(`_headers`가 파일로 제공되지 않음). 브라우저로 열었을 때 개발자 도구 콘솔에 CSP 오류가 없고 `/favicon.ico` 요청이 없어야 합니다. 헤더가 없으면 빌드 로그에서 `npm run build`가 `29 public files`를 출력했는지와 Deploy command가 최상위 `wrangler.jsonc`(자산 `./dist`)를 쓰는지 확인합니다.
+기대값: 앞의 두 응답에 위 표의 7개 헤더가 값까지 그대로 있고(HTTP/2에서는 이름이 소문자로 보임) `strict-transport-security`는 없습니다. 기존 `content-type`·`cache-control`·`etag`는 그대로입니다. 세 번째 명령은 `404`입니다(`_headers`가 파일로 제공되지 않음). 브라우저로 열었을 때 개발자 도구 콘솔에 CSP 오류가 없고 `/favicon.ico` 요청이 없어야 합니다. 헤더가 없으면 빌드 로그에서 `npm run build`가 `38 public files`(2026-10-17 1단계 교체 뒤. `stage1-*.mjs`가 더해지고 `stage2-builder.html`은 빠짐. 그 전 main은 29개)를 출력했는지와 Deploy command가 최상위 `wrangler.jsonc`(자산 `./dist`)를 쓰는지 확인합니다.
 
 ### 다른 정적 호스팅
 
@@ -107,9 +110,9 @@ curl.exe -s -o NUL -w "%{http_code}\n" https://ai-workflow-studio.hs827.workers.
 
 ## Windows·macOS 실행 명령: 현재와 제안
 
-현재 ZIP의 공통 진입점은 프로젝트 폴더에서 실행하는 `node workflow.mjs start`입니다. Node.js 20 이상과 선택한 공식 CLI 설치·로그인이 필요하며, Windows에서는 Windows Terminal도 필요합니다. 1단계 `start`는 담당마다 새 창(Windows Terminal 새 창, macOS는 Terminal)을 열어 공식 CLI를 대화형으로 실행하고 첫 지시로 문서를 읽힙니다. 이 단순 시작은 Windows·macOS 모두 실제 PC 검증 전이며 체크리스트는 [후행 작업](FOLLOW_UP.md)의 1단계 절에 있습니다. 이전 native 경로의 Windows 실기 결과는 [MVP_STATUS.md](MVP_STATUS.md)를 따르고, **macOS의 실제 창 시작·인계·완료·창 종료 검증은 남아 있습니다.** 아래 서버용 Node.js 22.13 조건은 ZIP 실행 조건과 구분합니다.
+현재(2026-10-17, 이 브랜치) 1단계 ZIP의 진입점은 압축을 푼 프로젝트 폴더에서 실행하는 `./workflow`입니다(macOS zsh·bash와 Windows PowerShell 공통, Windows cmd는 `workflow`). macOS는 POSIX sh 실행기, Windows는 `workflow.cmd` → Windows PowerShell 5.1의 `.workflow/start/launch.ps1`이며, 선택한 공식 CLI 설치·로그인만 필요합니다(Node.js·Windows Terminal 필요 없음). 담당마다 새 창(macOS Terminal, Windows 기본 터미널)에서 공식 CLI를 대화형으로 실행하고 첫 지시로 문서를 읽힙니다. 두 OS 모두 실제 PC·실제 CLI 검증 전이며 확인 항목은 [1단계 설계](STAGE1_DESIGN.md) 10절에 있습니다. 예전 진입점 `node workflow.mjs start`(Node.js 20 이상, Windows는 Windows Terminal 필요)는 보관한 2단계 생성기의 ZIP에만 남아 있고, 그 체크리스트는 [후행 작업](FOLLOW_UP.md)의 1단계 절에 있습니다. 이전 native 경로의 Windows 실기 결과는 [MVP_STATUS.md](MVP_STATUS.md)를 따르고, **macOS의 실제 창 시작·인계·완료·창 종료 검증은 남아 있습니다.** 아래 서버용 Node.js 22.13 조건은 ZIP 실행 조건과 구분합니다.
 
-다음 배포안은 **공통 Node CLI 패키지를 한 번 설치하여 `bin` 명령을 등록하고, 각 프로젝트에서 잠정 명령 `workflow start`를 사용하는 방식**입니다. 현재 폴더의 `.workflow`와 ZIP 버전 호환성을 확인한 뒤 해당 프로젝트 실행기로 연결하도록 설계합니다. `doctor`, `context`, `run`, `resume`, `sync`, `connect`도 같은 진입점을 사용하되 이름 충돌과 패키지 이름은 공개 전 확정합니다. 아직 패키지를 게시하거나 명령을 설치·등록하지 않았습니다.
+(2026-10-16 이전의 제안입니다. 1단계가 Node 없는 `./workflow` 시작으로 정해져 지금은 진행하지 않습니다.) 다음 배포안은 **공통 Node CLI 패키지를 한 번 설치하여 `bin` 명령을 등록하고, 각 프로젝트에서 잠정 명령 `workflow start`를 사용하는 방식**입니다. 현재 폴더의 `.workflow`와 ZIP 버전 호환성을 확인한 뒤 해당 프로젝트 실행기로 연결하도록 설계합니다. `doctor`, `context`, `run`, `resume`, `sync`, `connect`도 같은 진입점을 사용하되 이름 충돌과 패키지 이름은 공개 전 확정합니다. 아직 패키지를 게시하거나 명령을 설치·등록하지 않았습니다.
 
 CLI 탐색에는 표준 PATH와 명시적으로 선택한 실행 경로를 사용하고 특정 PC의 Codex 앱 캐시 경로를 배포 코드에 고정하지 않습니다. Node.js·공식 CLI·로그인은 선행 조건으로 안내합니다. 초보자용 Windows/macOS 서명 설치 파일은 그 이후 단계이며, macOS 배포 서명·공증과 실제 설치·제거 시험도 별도로 필요합니다.
 

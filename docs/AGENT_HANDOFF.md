@@ -1,14 +1,16 @@
 # 에이전트 인계 — 2026-10-16 기준
 
+> **2026-10-17 변경:** 브랜치 `feature/mvp1-no-node-start`에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)(Node 없는 시작, 담당 1~3명, OS별 ZIP)로 바꿨습니다. `/`는 새 1단계 화면(`web/index.html` + `web/stage1-*.mjs`)이고, ZIP에는 `.mjs`가 없으며 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)로 시작합니다. 예전 생성기는 `web/stage2-builder.html`로 보관합니다(공개 배포 제외). 이 브랜치가 main에 병합되면 배포되는 흐름이 바뀝니다. 아래 1~6절의 `node workflow.mjs start` 이야기는 그 전(2026-10-16까지)의 1단계이며, 지금은 보관한 2단계 생성기와 그 ZIP에만 해당합니다.
+
 로컬에서 이어서 작업할 에이전트가 **가장 먼저** 읽는 문서입니다. 상세 근거는 [MVP_STATUS.md](MVP_STATUS.md)(검증 기록), [FOLLOW_UP.md](FOLLOW_UP.md)(남은 일), [DEPLOYMENT.md](DEPLOYMENT.md)(배포)에 있습니다. 2026-10-14 이전의 긴 인계 문서는 [archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md](archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md)에 이력으로 보관합니다.
 
 ## 1. 제품과 단계
 
-"Workflow Studio(가제)"는 AI 코딩(바이브 코딩)용 **Spring Initializr 같은 설정 사이트**입니다. 웹에서 작업 방식·A/B 에이전트(Claude Code / Codex CLI) 할당·지침·프로젝트 컨텍스트를 정해 ZIP을 받고, 프로젝트 폴더에 풀어 `node workflow.mjs start`로 각 CLI에 문서를 넣습니다.
+"Workflow Studio(가제)"는 AI 코딩(바이브 코딩)용 **Spring Initializr 같은 설정 사이트**입니다. 웹에서 개발 OS·프로젝트·작업 방식(템플릿/직접 작성)과 담당 1~3명(Claude Code / Codex CLI)의 역할·모델을 정해 ZIP을 받고, 압축을 푼 폴더에서 `./workflow`로 담당마다 창을 열어 각 CLI가 자기 문서를 읽고 시작합니다(2026-10-17부터, [1단계 설계](STAGE1_DESIGN.md)). 그 전에는 ZIP을 프로젝트 폴더에 풀어 `node workflow.mjs start`로 시작했습니다(지금은 보관한 2단계 생성기의 ZIP).
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
-| **1단계(1차 MVP)** | 웹 생성기(설정 → ZIP) + `start`(담당별 새 터미널 창에서 공식 CLI를 대화형으로 열고 첫 프롬프트로 문서 읽기 지시) | **배포 중**: <https://ai-workflow-studio.hs827.workers.dev/>. 실제 PC 검증만 남음 |
+| **1단계(1차 MVP)** | 웹(개발 OS, 담당 1~3명) → OS별 ZIP → `./workflow`(담당별 새 창에서 공식 CLI를 대화형으로 열고 첫 지시로 문서 읽기). 사용자 PC에는 CLI만 필요 | 배포 주소: <https://ai-workflow-studio.hs827.workers.dev/>(main 병합 전까지는 예전 `node workflow.mjs start` 흐름이 배포 중). 실제 PC 검증·Windows CI 첫 결과 남음 |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 코드는 보관, 1단계 화면·ZIP에서 꺼 둠 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
@@ -17,7 +19,7 @@
 ## 2. 저장소 구조
 
 ```text
-web/        생성기 화면 + ZIP에 들어가는 실행기 템플릿(*-template.mjs) — 1단계 본체
+web/        1단계 화면(index.html, stage1-*.mjs) + 보관한 2단계 생성기(stage2-builder.html, app.mjs, *-template.mjs)
   features.mjs   2단계 스위치: WEB_RECORDS_AVAILABLE=false, AUTO_HANDOFF_AVAILABLE=false
 server/     2단계 작업 현황 서버(보관용, 배포 안 함): portable-worker, serve-portable, D1 마이그레이션
 scripts/    export-static.mjs(빌드 → dist/, dist/_headers 생성), site-headers.mjs(보안 헤더 정의)
@@ -43,11 +45,13 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 - **main push → 자동 배포.** Cloudflare Workers Builds(GitHub 연동)가 `npm test && npm run build` → `npx wrangler@4 deploy`. 테스트가 실패하면 배포되지 않고 이전 버전이 유지됩니다. 반영까지 보통 2~7분.
 - 대시보드 설정(Worker `ai-workflow-studio` → Settings → Builds): Build `npm test && npm run build`, Deploy `npx wrangler@4 deploy`, Non-production(Preview) `npx wrangler@4 versions upload`, Root `/`, 변수 `NODE_VERSION=22`. 토큰·DB·비밀값 없음.
-- **GitHub CI**(`.github/workflows/ci.yml`): 모든 push에서 `test` job(npm test + 빌드)과 `e2e` job(브라우저 E2E). 배포(CD) 단계 없음.
+- **GitHub CI**(`.github/workflows/ci.yml`): 모든 push에서 `test` job(npm test + 빌드), `e2e` job(브라우저 E2E), `windows` job(`windows-latest`에서 `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창. 2026-10-17 추가, 아직 실행된 적 없음). 배포(CD) 단계 없음. 원격에는 main만 두므로 `windows` job의 첫 결과는 새 Windows ZIP이 배포되는 main push와 함께 나옵니다(아래 6절 2번).
 - **E2E는 Cloudflare 배포를 막지 않습니다**(빌드 이미지에 브라우저 실행 라이브러리 없음). 그래서 병합 전 로컬 E2E가 규칙입니다. 실제로 막을지는 사용자 결정 대기([DEPLOYMENT.md](DEPLOYMENT.md#배포를-막는-시험의-범위)).
 - 예전 배포(Pages·Worker·D1 `workflow-studio-personal`, OpenAI Sites)는 사용자가 삭제함. 저장소에서 다시 배포할 수 없음.
 
 ## 5. 지금까지 한 일 (2026-10-15, 모두 main 반영·배포 확인)
+
+이 표는 예전 1단계(`node workflow.mjs start`)의 이력입니다. 2026-10-17의 1단계 교체는 맨 위 변경 안내와 [1단계 설계](STAGE1_DESIGN.md)를 보세요.
 
 | main 병합 | 내용 | 핵심 수정·결정 |
 | --- | --- | --- |
@@ -65,6 +69,17 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 ## 6. 남은 일 (우선순위)
 
+2026-10-17 새 1단계(브랜치 `feature/mvp1-no-node-start`) 기준입니다.
+
+1. **반박형 검토 마무리와 병합 전 확인:** `npm test`와 `npm run test:e2e` 전부 통과. Mac에서는 pwsh 동작 시험이 기본으로 skip되므로 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도 돌려 결과를 [MVP_STATUS](MVP_STATUS.md)에 따로 적습니다.
+2. **Windows CI 첫 결과 확인:** 원격에는 main만 둔다는 규칙과 사용자의 "검증·검토 뒤 로컬 main에 병합하고 push" 지시(2026-10-17)에 따라, `windows` job의 첫 결과는 main push(=배포)와 함께 받습니다([1단계 설계](STAGE1_DESIGN.md) 9절의 (c)). 실패하면 바로 고치거나 되돌리는 커밋을 push하고 결과를 [MVP_STATUS](MVP_STATUS.md)에 적습니다. 병합 전에 결과가 필요해지면(임시 브랜치 push, `workflow_dispatch`) 규칙 변경이므로 사용자에게 먼저 묻습니다.
+3. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
+4. **병합:** 로컬 main에 `--no-ff` 병합 뒤 push, 배포 확인(헤더·`38 public files`·받은 ZIP).
+5. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 프리셋(사용자가 가져옴).
+6. **2단계:** 아래 예전 목록의 4번과 같습니다.
+
+예전 1단계(`node workflow.mjs start`, 지금은 보관한 2단계 생성기의 ZIP) 기준 목록은 이력으로 남깁니다. 1번의 doctor·`start --dry-run`·`context` 승인 확인과 3번의 "1단계 ZIP에서 2단계 모듈 제외"는 새 1단계 ZIP에 `.mjs`가 없어 해당하지 않습니다.
+
 1. **실제 PC 검증(사용자 수행, 에이전트는 결과로 수정):** 맥 먼저(한 번도 실기 없음, 첫 실행 Terminal 자동화 권한 창 확인), 그다음 Windows. 체크리스트: [FOLLOW_UP.md](FOLLOW_UP.md#실제-pc에서-zip--start-검증--미완료). 확인 포인트: doctor(버전 INFO·인증 PASS), `start --dry-run`(simple), 새 창 두 개, 첫 프롬프트 → `context` 승인 → A 요약·질문 / B 대기, Ctrl+C 동작, npm 설치 CLI 인식.
 2. **사용자 결정 대기:** E2E로 배포를 실제로 막을지(PR 필수 검사 등 — 지금 흐름이 바뀜), ⑦ 디자인 제안(모바일 토스트가 문구를 가림, 작은 글자 등, FOLLOW_UP ⑦ 절), 프리셋(사용자가 가져옴).
 3. **1단계 후속(검증 뒤):** 1단계 ZIP에서 2단계 모듈 제외(약 230KB) — 사용자가 "PC 검증 뒤"로 정함.
@@ -74,7 +89,12 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 - **2단계 ZIP 바이트를 바꾸지 말 것:** launcher·doctor·package 공통 코드를 고치면 `STAGE_TWO_DIGESTS` 시험이 실패합니다. 의도한 2단계 변경일 때만 갱신.
 - **native 모듈(`native-*`, `terminal-lifecycle`, `handoff-*`, reporter 계열)은 2단계 보관용**이라 1단계 작업에서 건드리지 않습니다.
-- **Windows 인용:** PowerShell 원문에 경로·사용자 값을 넣지 말 것(base64로 전달). wt.exe는 `;`를 명령 구분자로 씀.
+- **Windows 인용(새 1단계):** sh·cmd·ps1 원문에는 검증된 토큰과 고정 ASCII만 넣고 사용자가 쓴 글은 절대 넣지 않습니다(`menu.txt` 같은 데이터 파일로만). 창에 넘길 경로·CLI·모델·첫 지시는 `WORKFLOW_STUDIO_*` 환경변수로, 창 스크립트는 고정 `-EncodedCommand`로 넘깁니다(PowerShell은 ‘ ’ ‚ ‛도 작은따옴표로 읽음). 새 1단계는 wt.exe를 쓰지 않습니다. 예전 2단계 ZIP의 함정(wt.exe는 `;`를 명령 구분자로 씀, base64 전달)은 그 코드에만 해당합니다.
+- **Windows PowerShell 5.1의 경로 와일드카드:** `-File`·`./script` 경로와 `Start-Process -WorkingDirectory`를 와일드카드 패턴으로 먼저 풉니다. 그래서 프로젝트 이름에 `[ ]`·백틱을 받지 않고, `workflow.cmd`는 경로에 `[ ]`가 있으면 PowerShell을 부르기 전에 멈춥니다. PowerShell 7은 리터럴 경로를 먼저 보므로 pwsh 시험으로는 드러나지 않습니다.
+- **macOS 창(`.command`):** Terminal은 `.command`를 새 로그인 셸에 `<파일> ; exit;`로 입력해 실행하고, 창 환경은 `./workflow`를 돌린 셸의 환경이 아닙니다. 그래서 CLI를 `exec`하지 않고 자식으로 돌린 뒤 `exec "${SHELL:-/bin/sh}" -i`로 프로젝트 폴더의 셸을 남기고, 실행기의 PATH를 `.command`에 씁니다(npm 설치 CLI의 `#!/usr/bin/env node`). 자세한 이유는 [1단계 설계](STAGE1_DESIGN.md) 6절.
+- **Windows UNC 경로:** cmd는 `\\server\share`·`\\wsl.localhost\…`를 현재 폴더로 쓰지 못하므로 `workflow.cmd`는 그런 경로에서 안내 후 멈춥니다. `pushd`로 바꾸지 마세요(임시 드라이브를 지우면 열린 창의 폴더가 사라지고, 두면 연결이 쌓임. 설계 7절).
+- **Windows Codex 사본:** 이스케이프한 사본은 문서보다 몇 배 크고 Codex는 긴 출력의 가운데를 자르므로, 문서 한 줄을 JSON 한 줄(`lines`)로 두어 줄 범위로 이어 읽게 합니다. 한 줄짜리 `content`로 되돌리지 마세요(설계 7절).
+- **실행 정책:** `powershell.exe -ExecutionPolicy Bypass`는 `PSExecutionPolicyPreference`로 자식에게 물려지므로 `launch.ps1`은 CLI·창을 열기 전에 지웁니다. 창에는 `-ExecutionPolicy`를 주지 않습니다.
 - **CSP:** 인라인 `<script>`, `style=""` 속성, 외부 출처를 추가하면 E2E·단위 시험이 실패합니다.
 - **`_headers`는 `scripts/site-headers.mjs`에서 정의**하고 export가 생성합니다. `web/`에 두지 말 것(2단계 서버가 web/을 그대로 서빙).
 - **E2E 로컬 실행:** `npm ci --prefix e2e` 후 `npx --prefix e2e playwright install --only-shell chromium`(최초 1회, 고정 버전 1.56.1 기준) → `npm run test:e2e`. 자세한 내용은 README의 개발 절.

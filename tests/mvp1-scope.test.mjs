@@ -18,8 +18,11 @@ const {WEB_RECORDS_AVAILABLE} = features;
 // Automatic handoff is stage 2 as well: its editor is hidden and the ZIP turns it off,
 // while the browser copy and the JSON backup keep the user's stage graph.
 // The page script runs against a minimal in-memory DOM; no server or browser is used.
+// That generator is the archived stage-2 page now: web/stage2-builder.html, moved byte for byte from
+// the old web/index.html and still loading app.mjs (docs/STAGE1_DESIGN.md 3.1). The new stage-1
+// page in web/index.html is covered by tests/stage1-page.test.mjs.
 
-const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+const html = await readFile(new URL('../web/stage2-builder.html', import.meta.url), 'utf8');
 const KEY = 'workflow-studio.config.v2', OPT_IN = 'workflow-studio.web-records-optin';
 const reporting = {enabled:true, projectId:'b8b49941-1b17-4cbb-a86b-70a85eecfc5d', siteUrl:'https://records.example', transport:'https', apiUrl:'https://records.example/api'};
 

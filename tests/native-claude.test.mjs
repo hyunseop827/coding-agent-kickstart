@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,chmod} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,chmod,stat} from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
 import {createServer} from 'node:net';
 import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -130,8 +131,11 @@ test('Claude launch pins verified version and allocates independent native sessi
   assert.ok(!JSON.stringify(metadata).includes('fixture-secret'));
   assert.equal(f.launches.A.args[0],'--session-id');assert.equal(f.launches.A.args[1],f.launches.A.sessionId);
   const settings=JSON.parse(await readFile(f.launches.A.settingsPath,'utf8'));
+  // The hook script path is fileURLToPath(import.meta.url), which Node resolves with fs.realpathSync
+  // (macOS: /var -> /private/var); the descriptor path keeps the root spelling given to the launch.
+  const hookScript=realpathSync(path.join(f.lib,'native-claude.mjs'));
   for(const event of ['SessionStart','UserPromptSubmit','Stop','MessageDisplay','PreToolUse','PermissionDenied']){
-    const hook=settings.hooks[event][0].hooks[0];assert.equal(hook.command,process.execPath);assert.deepEqual(hook.args,[path.join(f.lib,'native-claude.mjs'),'hook',f.launches.A.descriptorPath]);
+    const hook=settings.hooks[event][0].hooks[0];assert.equal(hook.command,process.execPath);assert.deepEqual(hook.args,[hookScript,'hook',f.launches.A.descriptorPath]);
     assert.equal(hook.onFailure,['UserPromptSubmit','PreToolUse'].includes(event)?'block':undefined);
   }
   assert.deepEqual(Object.keys(settings),['hooks']);
@@ -192,11 +196,26 @@ test('Claude web model fallback is explicit and invalid model fails before versi
 
 test('registration is private and rejects foreign native sessions or missing official auth',async t=>{
   const f=await fixture(t,{register:false});
+  const directory=path.dirname(f.launches.A.descriptorPath),statePath=path.join(directory,'state.json'),credentialsPath=path.join(directory,'inbox-private.json');
   await assert.rejects(f.hook('A','SessionStart'),/credentials are unavailable/);
   assert.deepEqual(await f.hook('A','SessionStart',{session_id:randomUUID()}),{});
+  // Neither the missing-auth nor the foreign-session hook may leave a registration behind.
+  for(const file of [statePath,credentialsPath])await assert.rejects(readFile(file),{code:'ENOENT'});
   await assert.rejects(f.adapter({}).preflight(['claude'],{snapshot:{config:f.config,workflow:f.workflow}}),/not registered/);
-  const child=spawnSync(process.execPath,[path.join(f.lib,'native-claude.mjs'),'hook',f.launches.A.descriptorPath],{input:JSON.stringify({session_id:f.launches.A.sessionId,cwd:f.root,hook_event_name:'SessionStart'}),encoding:'utf8',env:{...process.env,CLAUDE_CODE_MESSAGING_SOCKET:'fixture-inbox',CLAUDE_CODE_MESSAGING_TOKEN:'fixture-secret'},windowsHide:true});
+  // Spawn exactly the configured hook command. Its script path is the realpath spelling that the
+  // module compares with import.meta.url; with the /var spelling on macOS the entry check would not
+  // match and the hook would exit 0 without doing anything, so the checks below would be vacuous.
+  const settings=JSON.parse(await readFile(f.launches.A.settingsPath,'utf8')),configured=settings.hooks.SessionStart[0].hooks[0];
+  assert.equal(configured.command,process.execPath);assert.equal(configured.args[0],realpathSync(path.join(f.lib,'native-claude.mjs')));
+  const child=spawnSync(configured.command,configured.args,{input:JSON.stringify({session_id:f.launches.A.sessionId,cwd:f.root,hook_event_name:'SessionStart'}),encoding:'utf8',env:{...process.env,CLAUDE_CODE_MESSAGING_SOCKET:'fixture-inbox',CLAUDE_CODE_MESSAGING_TOKEN:'fixture-secret'},windowsHide:true});
   assert.equal(child.status,0);assert.equal(child.stdout,'');assert.equal(child.stderr,'');
+  // The real hook process registered this session: state and the private credentials were written.
+  const state=JSON.parse(await readFile(statePath,'utf8'));
+  assert.equal(state.sessionId,f.launches.A.sessionId);assert.equal(state.phase,'starting');assert.equal(state.active,null);
+  assert.equal(state.cliPid,process.pid);assert.ok(Number.isFinite(Date.parse(state.registeredAt)));
+  assert.deepEqual(JSON.parse(await readFile(credentialsPath,'utf8')),{sessionId:f.launches.A.sessionId,socket:'fixture-inbox',token:'fixture-secret',version:'2.1.296'});
+  if(process.platform!=='win32')assert.equal((await stat(credentialsPath)).mode&0o077,0);
+  assert.ok(!JSON.stringify(state).includes('fixture-secret'));
 });
 
 test('official inbox sends auth and verified user envelope over a real local socket without claiming ACK',async t=>{
