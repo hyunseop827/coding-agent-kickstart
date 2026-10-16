@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,stat,rm,chmod,symlink,link,realpath,access} from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -415,7 +416,9 @@ test('generated stage-1 start --dry-run shows the simple plan with model choices
     assert.equal(Object.hasOwn(plan, 'bindingChecks'), false);
     assert.deepEqual(plan.plans.map(item => [item.agent, item.cli, item.model, item.modelSource]), expected);
     for (const item of plan.plans) {
-      assert.equal(item.cwd, root);
+      // The launcher root comes from import.meta.url, which Node resolves with fs.realpathSync
+      // (macOS: /var -> /private/var); compare against that same spelling of the fixture root.
+      assert.equal(item.cwd, realpathSync(root));
       assert.ok(item.prompt.startsWith('Run this exact read-only document command from the project root:\nnode workflow.mjs context --agent ' + item.agent + ' --workflow build-review\n'));
       assert.ok(item.prompt.includes('Launch model selection for this session: ' + (item.model || 'inherit the official CLI default') + '. Source: ' + item.modelSource + '.'));
       assert.deepEqual(item.args, [...(item.model ? ['--model', item.model] : []), item.prompt]);

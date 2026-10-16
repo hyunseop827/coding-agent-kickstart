@@ -35,15 +35,18 @@ async function fixture(t,{pair=['claude','codex'],primaryAgent='B'}={}){
   const primary=sessions.find(session=>session.agent===primaryAgent);
   const proof={id:'fixture-run',workflowId:workflow.id,status:'completed',snapshot:{workflow,config,modelAssignments:{A:'model-A',B:'model-B'}},sessions,attempts,notices:[{agentId:primaryAgent,status:'delivered',toolCalls:0,nativeThreadId:primary.threadId,nativeTurnId:'notice-'+primaryAgent}]};
   const descriptors=new Map(sessions.map(session=>[session.terminalControl.hostId,{schemaVersion:1,hostId:session.terminalControl.hostId,root,directory:path.dirname(session.terminalControl.descriptorPath),agent:session.agent,cli:session.cli,threadId:session.threadId,model:session.model,workflowId:workflow.id,configHash:hash(config),token:randomBytes(32).toString('hex'),address:process.platform==='win32'?'\\\\.\\pipe\\workflow-test-'+randomUUID():path.join(root,session.agent+'.sock'),receiptPath:path.join(root,session.agent+'-receipt.json'),executable:process.execPath,args:['-e','setInterval(()=>{},1000)'],env:{}}]));
-  const calls=[],sleeps=[];
+  const calls=[],sleeps=[],macTabs=[];
   const dependencies={
     readDescriptor:async(_root,control)=>{calls.push('descriptor:'+control.hostId);return descriptors.get(control.hostId);},
     hostRequest:async(descriptor,payload)=>{calls.push(payload.type+':'+descriptor.agent);const session=sessions.find(item=>item.agent===descriptor.agent);return payload.type==='status'?{status:'running',hostId:descriptor.hostId,terminalPid:session.terminalPid,terminalStartedTicks:session.terminalStartedTicks}:{status:'closed',hostId:descriptor.hostId};},
     inspectSession:async target=>{calls.push('inspect:'+target.agent);return {idle:true,lastOwnedTurnId:target.lastOwnedTurnId};},
-    sleep:async ms=>{sleeps.push(ms);}
+    sleep:async ms=>{sleeps.push(ms);},
+    // On macOS the close path also closes the owned Terminal tab. Record the request instead of
+    // reading mac-tab.json or running osascript; closeOwnedMacTab has its own test below.
+    closeMacTab:async(_root,control)=>{macTabs.push(control.hostId);return 'own-tab-closed';}
   };
   const writeDescriptors=async()=>{for(const session of sessions){await mkdir(path.dirname(session.terminalControl.descriptorPath),{recursive:true});await writeFile(session.terminalControl.descriptorPath,JSON.stringify(descriptors.get(session.terminalControl.hostId)));}};
-  return {root,native,workflow,config,proof,sessions,descriptors,dependencies,calls,sleeps,writeDescriptors};
+  return {root,native,workflow,config,proof,sessions,descriptors,dependencies,calls,sleeps,macTabs,writeDescriptors};
 }
 
 test('completion proof identifies the latest owned turn and saved model for every pair and primary',async t=>{
@@ -78,6 +81,9 @@ test('all four pairs wait the full grace period and recheck both sessions before
     assert.ok(receipt.agents.every(item=>item.processExitConfirmed));assert.equal(receipt.graceMs,5000);assert.equal(receipt.atomicExit,false);
     assert.deepEqual(f.sleeps,Array(10).fill(500));assert.equal(f.calls.filter(item=>item.startsWith('status:')).length,22);assert.equal(f.calls.filter(item=>item.startsWith('inspect:')).length,22);
     assert.deepEqual(f.calls.slice(-2),['close:A','close:B']);
+    const darwin=process.platform==='darwin';
+    assert.deepEqual(receipt.agents.map(item=>item.windowClosure),Array(2).fill(darwin?'own-tab-closed':'terminal-profile-dependent'));
+    assert.deepEqual(f.macTabs,darwin?f.sessions.map(session=>session.terminalControl.hostId):[]);
   }
 });
 
@@ -116,6 +122,8 @@ test('a later host refusal preserves the confirmed partial receipt without retry
   f.dependencies.hostRequest=async(descriptor,payload)=>{if(payload.type==='close'&&descriptor.agent==='B'){f.calls.push('close:B');return {status:'kept_open',reason:'new_native_activity'};}return hostRequest(descriptor,payload);};
   const receipt=await f.native.closeCompletedTerminals({root:f.root,proof:f.proof,...f.dependencies});
   assert.equal(receipt.status,'partial');assert.equal(receipt.reason,'host_declined_closure');assert.deepEqual(receipt.agents.map(item=>item.agent),['A']);assert.deepEqual(f.calls.slice(-2),['close:A','close:B']);
+  // Only the host that confirmed its exit may have its macOS tab closed.
+  assert.deepEqual(f.macTabs,process.platform==='darwin'?[f.sessions.find(session=>session.agent==='A').terminalControl.hostId]:[]);
 });
 
 test('real descriptor validation rejects unknown, malformed and escaped paths before host access',async t=>{
