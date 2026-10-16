@@ -13,7 +13,7 @@ export const sq=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
 export const POSIX=process.platform!=='win32';
 // What a stub records about its process; TERM and KEEP_ME show that only the listed variables go, and
 // CLAUDE_CODE_DISABLE_TERMINAL_TITLE that a Claude Code window keeps its Workflow title.
-export const RECORDED_ENV=[...POSIX_ENV_VARS,'TERM','KEEP_ME','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
+export const RECORDED_ENV=[...POSIX_ENV_VARS,'TERM','GIT_EDITOR','KEEP_ME','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
 
 /** Host tool path through the test runner's own PATH, or null. */
 export function hostTool(name){
@@ -98,7 +98,7 @@ export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit
   const onWindow={sigint}[window]??':';
   for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *CONTEXT-SETUP*) ${onSetup} ;; *) ${onWindow} ;; esac`);
   // Only the external commands the launcher and these stubs need besides the fakes.
-  for(const name of ['grep','chmod','mkdir','rm']){
+  for(const name of ['grep','chmod','mkdir','rm','env']){
     const found=hostTool(name);
     if(!found)throw new Error('missing host tool '+name);
     symlinkSync(found,path.join(bin,name));

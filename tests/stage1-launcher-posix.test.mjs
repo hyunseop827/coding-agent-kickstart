@@ -7,7 +7,8 @@ import os from 'node:os';
 import {resolveStage1,CONTEXT_MARKER} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
 import {posixLauncher,posixWindowsStub,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
-import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runLauncher,runInTerminal,terminalSkipReason} from './stage1-posix-fixture.mjs';
+import {CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
+import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runLauncher,runInTerminal,terminalSkipReason,RECORDED_ENV} from './stage1-posix-fixture.mjs';
 import {CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // The real macOS `workflow` from buildStage1Files, run with a stub bin directory as its whole PATH (no
@@ -27,8 +28,8 @@ const PROMPT={
   codexSetup:'Read .workflow/CONTEXT-SETUP.md and follow its instructions. Respond to the user in the language of the project documents.',
 };
 // Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
-const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['KEEP_ME','kept']]);
-const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
+const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
+const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['GIT_EDITOR','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
 // A Claude Code window also gets CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1, so Claude Code keeps the 'Workflow <X>' title.
 const windowEnv=cli=>({...CLEAN,CLAUDE_CODE_DISABLE_TERMINAL_TITLE:cli==='claude'?'1':'<unset>'});
 
@@ -282,6 +283,16 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
   assert.match(result.stdout,/^Workflow Studio \(macOS\) — 담당 3명: A, B, C\n- CLI claude: .+\n- CLI codex: .+\n/);
   assert.match(result.stdout,/\n담당 창을 열었습니다: A B C\n각 창에서 담당이 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다\.\n담당끼리 넘길 내용은 받을 담당의 창에 직접 옮겨 주세요\.\n/);
   assert.deepEqual(of(s.log,'open').map(({args,cwd})=>[args,cwd]),['A','B','C'].map(id=>[['-a','Terminal',commandPath(s.real,id)],s.real]));
+  // A Terminal that is not running yet starts with the environment of open, and its later windows inherit
+  // it: open gets only the basics (no agent-session markers, nothing else of the caller's environment).
+  // Real-CLI check, 2026-10-17: a Terminal started from an agent session passed CLAUDE_CODE_CHILD_SESSION
+  // on to the Claude Code window, which then saved no transcript.
+  for(const call of of(s.log,'open'))assert.deepEqual(call.env,Object.fromEntries(RECORDED_ENV.map(name=>[name,'<unset>'])),'open runs with env -i');
+  // Only PATH goes along (launchd gives a newly started app HOME, USER, SHELL, TMPDIR; Terminal sets LANG);
+  // the stub shell adds its own PWD, SHLVL and _.
+  const openEnv=readFileSync(s.log,'utf8').split('---\n').filter(text=>text.startsWith('tool=open\n')).map(text=>text.split('\n').filter(line=>line.startsWith('envline=')).map(line=>line.slice(8,line.indexOf('=',8))).filter(name=>!['PWD','SHLVL','_','OLDPWD'].includes(name)).sort());
+  assert.deepEqual(openEnv,[['PATH'],['PATH'],['PATH']]);
+  assert.ok(result.stdout.trimEnd().endsWith(CLAUDE_TRUST_HINT),'a Claude Code window: the trust hint ends the summary');
   assert.deepEqual(added(before,tree(s.root)),['.workflow/runtime/','.workflow/runtime/start/',...['A','B','C'].map(id=>`.workflow/runtime/start/${id}.command`)],'runtime files only');
   const expected={A:['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')],B:[PROMPT.codexWindow('B')],C:['--model','openai/gpt-5.1:high',PROMPT.codexWindow('C')]};
   for(const [id,args] of Object.entries(expected)){
@@ -536,6 +547,7 @@ test('two or three agents with an empty context: the menu from menu.txt, then th
       [{tool:cli,cwd:s.real,args:[...(model?['--model',model]:[]),cli==='claude'?PROMPT.claudeSetup:PROMPT.codexSetup],env:CLEAN,terminal:'yes'}],label);
     assert.match(output,new RegExp(`${pick} 담당과 프로젝트 설명을 정리합니다\\. 끝나면 CLI를 종료하세요\\(Claude Code는 /exit, Codex는 /quit\\)\\.`));
     assert.match(output,/- 프로젝트 설명: 정리되었습니다\./);
+    assert.ok(output.includes(CLAUDE_TRUST_HINT),'the setup message carries the Claude Code trust hint');
     assert.deepEqual(of(s.log,'open').map(call=>call.args[2]),['A','B','C'].slice(0,count).map(id=>commandPath(s.real,id)),'windows after the setup');
     for(const file of ['pwned','pwned2'])assert.ok(!existsSync(path.join(s.root,file))&&!existsSync(path.join(s.dir,file)),'menu labels are only printed');
   }

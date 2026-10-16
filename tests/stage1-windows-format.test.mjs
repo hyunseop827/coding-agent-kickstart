@@ -1,5 +1,6 @@
 import test,{after,describe} from 'node:test';
 import assert from 'node:assert/strict';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,chmodSync,readdirSync,realpathSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -133,6 +134,10 @@ test('the window command is a constant UTF-16LE base64 script that reads, clears
     assert.equal(powerShellCode(ps1).match(/ExecutionPolicy/g),null);
     assert.ok(ps1.includes("\r\n$LauncherVariables = @('PSExecutionPolicyPreference')\r\n"));
     assert.ok(ps1.includes("  foreach ($name in ($SessionVariables + $StartVariables + $LauncherVariables)) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }\r\n"));
+    assert.ok(ps1.includes("\r\n  if ($env:GIT_EDITOR -eq 'true') { Remove-Item -LiteralPath 'Env:GIT_EDITOR' -ErrorAction SilentlyContinue }\r\n"),'the host GIT_EDITOR=true is cleared');
+    assert.equal(ps1.split("Write-Host '"+CLAUDE_TRUST_HINT.replaceAll("'","''")+"'").length-1,2,'the trust hint before the setup session and after the windows open');
+    // The same agent-session markers as the macOS launcher (web/stage1-config.mjs), e.g. CLAUDE_CODE_CHILD_SESSION.
+    assert.ok(ps1.includes('\r\n$SessionVariables = @('+AGENT_SESSION_ENV_VARS.map(name=>"'"+name+"'").join(', ')+')\r\n'));
     assert.ok(ps1.includes("$PowerShellPath = $SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'"));
     assert.ok(ps1.includes('$WorkingDirectory = ConvertTo-WildcardLiteral $Root\r\n'));
     assert.ok(ps1.includes('Start-Process -FilePath $PowerShellPath -WorkingDirectory $WorkingDirectory -ArgumentList $ChildArguments -ErrorAction Stop'));

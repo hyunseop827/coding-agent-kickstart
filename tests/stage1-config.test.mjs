@@ -172,3 +172,23 @@ test('resolve gives the download form and throws every message when invalid',()=
   assert.throws(()=>resolveStage1(createStage1Defaults()),error=>error.message==='개발 OS를 선택해주세요.\n프로젝트 이름을 입력해주세요.\nA 담당 역할 이름을 입력해주세요.\nA 담당 역할 문서를 입력해주세요.\nB 담당 역할 이름을 입력해주세요.\nB 담당 역할 문서를 입력해주세요.');
   const input=structuredClone(state);resolveStage1(input);assert.deepEqual(input,state,'the input is not modified');
 });
+
+test('the agent-session markers the launchers clear are host markers, never user settings or credentials',async()=>{
+  const {AGENT_SESSION_ENV_VARS:list}=await import('../web/stage1-config.mjs');
+  assert.ok(Object.isFrozen(list));
+  assert.deepEqual([...new Set(list)],list,'unique');
+  assert.ok(list.every(name=>/^(AI_AGENT|CLAUDECODE|CLAUDE_[A-Z0-9_]+|CODEX_[A-Z0-9_]+)$/.test(name)),'only agent-session names');
+  // Pinned: any change to what the launchers clear is a deliberate edit here.
+  assert.deepEqual(list,['AI_AGENT','CLAUDECODE','CLAUDE_AGENT_SDK_MCP_NO_PREFIX','CLAUDE_AGENT_SDK_VERSION','CLAUDE_CODE_ACCOUNT_UUID','CLAUDE_CODE_CHILD_SESSION','CLAUDE_CODE_DESKTOP_APP_VERSION','CLAUDE_CODE_EAGER_FLUSH','CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES','CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL','CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING','CLAUDE_CODE_ENTRYPOINT','CLAUDE_CODE_EXECPATH','CLAUDE_CODE_HOST_SESSION_ID','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN','CLAUDE_CODE_OAUTH_SCOPES','CLAUDE_CODE_ORGANIZATION_UUID','CLAUDE_CODE_REPORT_FINDINGS','CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH','CLAUDE_CODE_SESSION_ATTENDED','CLAUDE_CODE_SESSION_ID','CLAUDE_CODE_SIMPLE','CLAUDE_CODE_SSE_PORT','CLAUDE_CODE_STARTUP_FAILURE_RESULTS','CLAUDE_CODE_TERMINAL_MCP_TOOLS','CLAUDE_CODE_USER_EMAIL','CLAUDE_EFFORT','CLAUDE_PID','CLAUDE_PREVIEW_CLASSIFIER_FLOOR','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_SESSION_ID','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CODEX_THREAD_ID']);
+  // Seen in a Claude Code session started by the Claude desktop app (2026-10-17): a CLI that inherits
+  // CLAUDE_CODE_CHILD_SESSION saves no transcript.
+  for(const name of ['CLAUDECODE','CLAUDE_CODE_CHILD_SESSION','CLAUDE_CODE_SESSION_ID','CLAUDE_CODE_ENTRYPOINT','CLAUDE_CODE_SIMPLE','CLAUDE_CODE_MESSAGING_TOKEN','CODEX_THREAD_ID'])assert.ok(list.includes(name),name);
+  // How users configure or sign in the CLIs stays with them.
+  for(const name of ['CLAUDE_CODE_OAUTH_TOKEN','ANTHROPIC_API_KEY','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_MAX_OUTPUT_TOKENS','CLAUDE_CONFIG_DIR','CODEX_HOME','OPENAI_API_KEY','CLAUDE_CODE_DISABLE_TERMINAL_TITLE','CLAUDE_CODE_DISABLE_CRON','GIT_EDITOR'])assert.ok(!list.includes(name),name);
+});
+
+test('the Claude Code trust hint is one plain line both launchers can print as it is',async()=>{
+  const {CLAUDE_TRUST_HINT:hint}=await import('../web/stage1-config.mjs');
+  assert.match(hint,/'No, exit'/);assert.match(hint,/'Yes, I trust this folder'/);
+  assert.doesNotMatch(hint,/["$`\\\n\r]/,'no sh double-quote specials, no line break');
+});

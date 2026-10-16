@@ -24,6 +24,7 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
     assert.match(readme,/`Git 저장소로 만들까요\? \(git init\) \[Y\/n\]`/);assert.match(readme,/거절하면 다음부터 묻지 않습니다/);assert.match(readme,/Git이 없으면 한 줄 안내만 하고 계속합니다/);
     assert.match(readme,/`누구와 정리할까요\?`/);assert.match(readme,/Enter만 누르면 A/);assert.ok(readme.includes('`프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`'),'the prompt both launchers print');
     assert.match(readme,/Claude Code는 `\/exit`, Codex는 `\/quit`/);
+    assert.ok(readme.includes('Claude Code의 폴더 신뢰 화면은 기본 선택이 `No, exit`이라 Enter만 누르면 종료됩니다. 화살표로 `Yes, I trust this folder`를 고른 뒤 Enter를 누르세요.'));
     assert.match(readme,/그 창의 CLI 안에서 `\/model`/);
     assert.match(readme,/웹에서 다시 설정해 ZIP을 새로 받으세요/);
     assert.match(readme,/## 담당끼리 주고받기\n\n담당끼리는 직접 연결되어 있지 않습니다\. .*받을 담당의 창에 붙여 넣으세요/);
