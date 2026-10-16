@@ -1,14 +1,16 @@
 # 에이전트 인계 — 2026-10-16 기준
 
+> **2026-10-17 변경:** 브랜치 `feature/mvp1-no-node-start`에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)(Node 없는 시작, 담당 1~3명, OS별 ZIP)로 바꿨습니다. `/`는 새 1단계 화면(`web/index.html` + `web/stage1-*.mjs`)이고, ZIP에는 `.mjs`가 없으며 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)로 시작합니다. 예전 생성기는 `web/stage2-builder.html`로 보관합니다(공개 배포 제외). 이 브랜치가 main에 병합되면 배포되는 흐름이 바뀝니다. 아래 1~6절의 `node workflow.mjs start` 이야기는 그 전(2026-10-16까지)의 1단계이며, 지금은 보관한 2단계 생성기와 그 ZIP에만 해당합니다.
+
 로컬에서 이어서 작업할 에이전트가 **가장 먼저** 읽는 문서입니다. 상세 근거는 [MVP_STATUS.md](MVP_STATUS.md)(검증 기록), [FOLLOW_UP.md](FOLLOW_UP.md)(남은 일), [DEPLOYMENT.md](DEPLOYMENT.md)(배포)에 있습니다. 2026-10-14 이전의 긴 인계 문서는 [archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md](archive/AGENT_WORKFLOW_PROJECT_HANDOFF.md)에 이력으로 보관합니다.
 
 ## 1. 제품과 단계
 
-"Workflow Studio(가제)"는 AI 코딩(바이브 코딩)용 **Spring Initializr 같은 설정 사이트**입니다. 웹에서 작업 방식·A/B 에이전트(Claude Code / Codex CLI) 할당·지침·프로젝트 컨텍스트를 정해 ZIP을 받고, 프로젝트 폴더에 풀어 `node workflow.mjs start`로 각 CLI에 문서를 넣습니다.
+"Workflow Studio(가제)"는 AI 코딩(바이브 코딩)용 **Spring Initializr 같은 설정 사이트**입니다. 웹에서 개발 OS·프로젝트·작업 방식(템플릿/직접 작성)과 담당 1~3명(Claude Code / Codex CLI)의 역할·모델을 정해 ZIP을 받고, 압축을 푼 폴더에서 `./workflow`로 담당마다 창을 열어 각 CLI가 자기 문서를 읽고 시작합니다(2026-10-17부터, [1단계 설계](STAGE1_DESIGN.md)). 그 전에는 ZIP을 프로젝트 폴더에 풀어 `node workflow.mjs start`로 시작했습니다(지금은 보관한 2단계 생성기의 ZIP).
 
 | 단계 | 범위 | 상태 |
 | --- | --- | --- |
-| **1단계(1차 MVP)** | 웹 생성기(설정 → ZIP) + `start`(담당별 새 터미널 창에서 공식 CLI를 대화형으로 열고 첫 프롬프트로 문서 읽기 지시) | **배포 중**: <https://ai-workflow-studio.hs827.workers.dev/>. 실제 PC 검증만 남음 |
+| **1단계(1차 MVP)** | 웹(개발 OS, 담당 1~3명) → OS별 ZIP → `./workflow`(담당별 새 창에서 공식 CLI를 대화형으로 열고 첫 지시로 문서 읽기). 사용자 PC에는 CLI만 필요 | 배포 주소: <https://ai-workflow-studio.hs827.workers.dev/>(main 병합 전까지는 예전 `node workflow.mjs start` 흐름이 배포 중). 실제 PC 검증·Windows CI 첫 결과 남음 |
 | 2단계 | 템플릿(프리셋) 확정 → 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록 | 코드는 보관, 1단계 화면·ZIP에서 꺼 둠 |
 | 3단계 | 웹에서 프롬프트 입력(원격 제어) | 미구현 |
 
@@ -17,7 +19,7 @@
 ## 2. 저장소 구조
 
 ```text
-web/        생성기 화면 + ZIP에 들어가는 실행기 템플릿(*-template.mjs) — 1단계 본체
+web/        1단계 화면(index.html, stage1-*.mjs) + 보관한 2단계 생성기(stage2-builder.html, app.mjs, *-template.mjs)
   features.mjs   2단계 스위치: WEB_RECORDS_AVAILABLE=false, AUTO_HANDOFF_AVAILABLE=false
 server/     2단계 작업 현황 서버(보관용, 배포 안 함): portable-worker, serve-portable, D1 마이그레이션
 scripts/    export-static.mjs(빌드 → dist/, dist/_headers 생성), site-headers.mjs(보안 헤더 정의)
@@ -48,6 +50,8 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 - 예전 배포(Pages·Worker·D1 `workflow-studio-personal`, OpenAI Sites)는 사용자가 삭제함. 저장소에서 다시 배포할 수 없음.
 
 ## 5. 지금까지 한 일 (2026-10-15, 모두 main 반영·배포 확인)
+
+이 표는 예전 1단계(`node workflow.mjs start`)의 이력입니다. 2026-10-17의 1단계 교체는 맨 위 변경 안내와 [1단계 설계](STAGE1_DESIGN.md)를 보세요.
 
 | main 병합 | 내용 | 핵심 수정·결정 |
 | --- | --- | --- |

@@ -2,6 +2,13 @@
 
 맨 위 절이 최신입니다. 그 아래 절은 당시 구조·배포 기준의 **이력**이며 내용을 그대로 보존합니다. 이력에 나오는 예전 Pages·Worker·D1(`workflow-studio-personal`)·테스트용 Sites 배포는 2026-10-15에 사용자가 삭제하기로 결정했습니다([배포 가이드](DEPLOYMENT.md)의 이력 절).
 
+## 2026-10-17 — 1단계 교체: Node 없는 `./workflow` 시작 (main 병합 전)
+
+브랜치 `feature/mvp1-no-node-start`에서 1단계를 [1단계 설계](STAGE1_DESIGN.md)대로 바꿨습니다. `/`는 새 1단계 화면(개발 OS, 담당 1~3명, 템플릿/직접 작성)이고, ZIP에는 `.mjs`가 없으며 압축을 푼 폴더에서 `./workflow`(cmd는 `workflow`)로 시작합니다. 예전 생성기는 `web/stage2-builder.html`로 보관하고 공개 배포에서 뺐습니다. **이 브랜치를 main에 병합하면 배포되는 흐름이 바뀌므로**, 아래 2026-10-15 절의 `node workflow.mjs start` 흐름은 그때부터 이력(보관한 2단계 생성기의 ZIP)입니다.
+
+- 자동 시험(이 Mac, 2026-10-17, 화면 검토 지적 반영 뒤): `npm test` 530개 중 500 통과·30 skip·실패 0, `npm run test:e2e` 24/24, `node --test tests/mvp1-zip-text.test.mjs` 7/7.
+- 실제 PC(새 1단계 ZIP의 실제 Terminal·Windows 창, 실제 CLI)와 Windows CI job의 첫 결과는 아직 없습니다(설계 문서 9·10절).
+
 ## 2026-10-15 — 1차 MVP 정리와 새 배포
 
 1차 MVP 범위는 **웹 생성기(설정 → ZIP 다운로드)와 ZIP 안의 실행 명령** `node workflow.mjs start`입니다. 템플릿(프리셋) 확정과 그에 맞춘 자동 인계, 작업 현황(대시보드)·웹 기록은 2단계, 웹에서 프롬프트 입력(원격 제어)은 3단계로 나눴습니다(자동 인계는 아래 ③에서 2단계로 옮김). 1단계 start는 ④에서 담당별 새 창에 공식 CLI를 여는 단순 경로로 바꿨고, ⑤에서 1단계 ZIP의 사용자 대상 문구를 정리했습니다. ⑥에서 수동으로 하던 화면 확인을 브라우저 E2E 시험과 GitHub Actions job으로 옮겼습니다. ⑦에서 정적 사이트에 보안 헤더를 붙이고 접근성 검사와 작은 사용성 수정을 더했습니다. 단계별 남은 일은 [후행 작업](FOLLOW_UP.md)에 있습니다.
