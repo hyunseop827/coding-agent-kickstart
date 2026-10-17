@@ -1,10 +1,10 @@
 # Leftovers from the pre-2026-10-15 layout in existing clones
 # (mvp/.portable secrets, mvp/node_modules, mvp/dist-static, mvp/.next ...).
-# Nothing under mvp/ is tracked any more; see README "기존 클론 이전".
+# Nothing under mvp/ is tracked any more.
 /mvp/
 
 # dependencies (any depth; includes e2e/node_modules of the browser test package)
-node_modules/
+node_modules
 
 # browser E2E failure evidence (screenshots and page logs, npm run test:e2e)
 /e2e/test-results/
@@ -16,7 +16,8 @@ dist/
 # Cloudflare Wrangler local state and dry-run output (any depth)
 .wrangler/
 
-# stage-2 records server: local DB, owner secret and private deployment settings (any depth)
+# Local DB, owner secret and private deployment settings of the removed stage-2 records server,
+# kept ignored so an old clone that still has them never commits them (any depth)
 .portable/
 
 # env files and local secrets

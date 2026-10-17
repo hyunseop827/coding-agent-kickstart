@@ -9,7 +9,7 @@ export const OS_CHOICES=Object.freeze(['macos','windows']);
 export const CLI_CHOICES=Object.freeze(['claude','codex']);
 export const CLI_LABELS=Object.freeze({claude:'Claude Code',codex:'Codex'});
 export const OS_LABELS=Object.freeze({macos:'macOS',windows:'Windows'});
-// Same as the stage-2 model rule (package.mjs validateConfig).
+// A model ID: a letter or digit, then up to 159 letters, digits and . _ : / [ ] - (no spaces or quotes).
 export const MODEL_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/;
 export const CONTEXT_MARKER='<!-- workflow-studio:context-empty -->';
 export const DEFAULT_AGENT_COUNT=2;

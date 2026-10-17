@@ -19,7 +19,7 @@ test('constants and defaults: no OS, custom mode, two agents with A=claude B=cod
   assert.equal(STAGE1_FORMAT,'workflow-studio.stage1');
   assert.deepEqual(AGENT_IDS,['A','B','C']);assert.deepEqual(OS_CHOICES,['macos','windows']);assert.deepEqual(CLI_CHOICES,['claude','codex']);
   assert.equal(CONTEXT_MARKER,'<!-- workflow-studio:context-empty -->');
-  assert.equal(MODEL_PATTERN.source,String.raw`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$`,'copy of the stage-2 model rule');
+  assert.equal(MODEL_PATTERN.source,String.raw`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$`,'the model rule');
   const defaults=createStage1Defaults();
   assert.deepEqual(defaults,{format:STAGE1_FORMAT,version:1,os:null,project:{name:'',context:''},mode:'custom',templateId:null,agentCount:2,commonInstructions:'',
     agents:{A:{cli:'claude',model:'',roleName:'',roleDocument:''},B:{cli:'codex',model:'',roleName:'',roleDocument:''},C:{cli:'claude',model:'',roleName:'',roleDocument:''}}});

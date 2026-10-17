@@ -9,12 +9,8 @@ const defaultRoot=fileURLToPath(new URL('../',import.meta.url));
 const forbiddenDirectories=new Set(['node_modules','artifacts','runtime','server','dist','dist-static']);
 const forbiddenFiles=/^(?:\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|_worker\.[cm]?js|project\.json|package(?:-lock)?\.json|pnpm-lock\.yaml|wrangler\..*)$/i;
 const forbiddenExtensions=/\.(?:key|pem|p12|pfx|sqlite3?|db|log)$/i;
-// Static-host rule files are written by this export only (scripts/site-headers.mjs). In web/
-// the stage-2 records server would publish them as files or apply them to its own assets.
+// Static-host rule files are written by this export only (scripts/site-headers.mjs), never kept in web/.
 const hostingRuleFiles=/^(?:_headers|_redirects|_routes\.json)$/i;
-// Kept in web/ but never published: the archived stage-2 generator page (docs/STAGE1_DESIGN.md 3.1),
-// which the stage-2 records server still opens from web/. Paths are relative to web/.
-const unpublishedFiles=new Set(['stage2-builder.html']);
 
 function contained(base,target) {
   const relative=path.relative(base,target);
@@ -47,7 +43,6 @@ async function inventory(base,{publicAssets=false}={}) {
     for(const name of (await readdir(folder)).sort()) {
       const child=path.join(relative,name),file=contained(base,path.join(base,child)),value=await lstat(file);
       if(value.isSymbolicLink()||!value.isDirectory()&&!value.isFile())throw new Error('Static export accepts only regular files and directories: '+child);
-      if(publicAssets&&!value.isDirectory()&&unpublishedFiles.has(child.split(path.sep).join('/')))continue;
       if(publicAssets)publicName(child,value.isDirectory());
       if(value.isDirectory()){directories.push(child);await visit(child);}else files.set(child,file);
     }

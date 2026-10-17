@@ -22,8 +22,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-      # The tests and the static export use only Node built-ins
-      # (node:test, node:sqlite), so no npm install step is needed.
+      # The tests and the static export use only Node built-ins (node:test and the like),
+      # so no npm install step is needed.
       - name: Show Node version
         run: node --version
       - name: Run tests

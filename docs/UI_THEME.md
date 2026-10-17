@@ -48,7 +48,7 @@
 - 버튼을 누르면 결과("테마: 라이트")를 `#announcer`(`role=status`)로 한 번 알립니다.
 - `localStorage`의 `workflow-studio.theme`에는 라이트·다크를 직접 고른 경우에만 씁니다. 시스템으로 돌아오면 지웁니다. 저장소를 못 쓰는 환경에서도 동작합니다(저장만 안 됨).
 - 다른 탭의 변경, OS 설정 변경(시스템일 때만), 뒤로 가기 캐시에서 되살아난 페이지(`pageshow`)를 따라갑니다.
-- `data-theme`가 없으면(JS가 꺼졌을 때, 그리고 `style.css`를 같이 쓰는 예전 2단계 페이지 `web/stage2-builder.html`) 색은 다크이고, 이때 테마 버튼은 숨깁니다.
+- `data-theme`가 없으면(JS가 꺼졌을 때) 색은 다크이고, 이때 테마 버튼은 숨깁니다.
 - CSP(`script-src 'self'`, `style-src 'self'`)와 맞습니다: 인라인 스크립트·스타일 없음.
 - 브라우저 시험(`e2e/generator.test.mjs`): axe 검사(첫 화면, 사용법·파일 미리보기 대화상자, 빠진 항목 목록, 담당 3명, 빈 템플릿 목록, 템플릿 선택, 잘못된 모델 값)를 라이트와 다크 둘 다 하고, 테마 버튼의 순환·저장·새로고침·다른 탭·저장소 차단을 확인합니다.
 
@@ -62,10 +62,6 @@
 
 - 기본: 번들한 JetBrains Mono NL Nerd Font Mono(리가처 없음, `web/fonts`). 글자 대체는 `Menlo, Consolas, "DejaVu Sans Mono"` 뒤에 한글용 `Apple SD Gothic Neo, Malgun Gothic, Noto Sans CJK KR, Noto Sans KR`, 마지막으로 `monospace`입니다.
 - 어디서나 같게 보이도록 `font-synthesis:none`, 리가처 끄기, `text-size-adjust`, 얇은 `scrollbar-color`, `color-scheme`을 지정했습니다.
-
-## 예전 2단계 페이지와의 관계
-
-`web/stage2-builder.html`(삭제 예정)은 `style.css`를 같이 씁니다. 색은 그대로 다크지만, 전역 규칙인 글꼴 스택, 렌더링 속성(리가처·합성 끄기, `text-size-adjust`), 스크롤바 색, 입력칸 테두리(`--field-line`)는 이 페이지에도 적용됩니다.
 
 ## 아직 정하지 않았거나 하지 않은 것
 

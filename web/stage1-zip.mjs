@@ -1,5 +1,5 @@
-/** Stored (uncompressed) ZIP writer. For entries without `mode` the bytes are those of package.mjs
- * createZip (tests/stage1-zip.test.mjs compares them); `mode` adds Unix permissions to the central
+/** Stored (uncompressed) ZIP writer. The bytes are fixed by the sha256 digests in
+ * tests/stage1-zip.test.mjs; `mode` adds Unix permissions to the central
  * directory (version made by 0x0314, external attributes of a regular file) so that unzip tools
  * restore an executable `workflow`. The same input always gives the same bytes. */
 const encoder=new TextEncoder();

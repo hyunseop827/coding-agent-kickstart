@@ -1,15 +1,12 @@
 // Response headers for the stage-1 static site. `npm run build` writes them to dist/_headers,
 // which Cloudflare Workers Static Assets reads as header rules instead of serving it as a file
-// (developers.cloudflare.com/workers/static-assets/headers/). They are kept out of web/ on
-// purpose: the stage-2 records server serves web/ as is (server/serve-portable.mjs would
-// publish a web/_headers file, and server/wrangler.portable.jsonc would apply it to its own
-// assets), so stage 2 keeps its current behaviour.
+// (developers.cloudflare.com/workers/static-assets/headers/). They are kept out of web/, so web/
+// holds the page's files only.
 //
 // The policy allows only what the generator page uses today: same-origin classic and module scripts,
 // stylesheets and fonts, the empty data: favicon in index.html, ZIP and JSON downloads made
 // from blob: URLs (a download is not a fetch, so no connect-src is needed), and no network
-// requests at all. Turning on WEB_RECORDS_AVAILABLE in web/features.mjs makes the page call
-// /api on its own origin; connect-src must then become 'self'.
+// requests at all. A page that calls an API on its own origin (a later stage) needs connect-src 'self'.
 // The browser E2E (e2e/) serves dist/ with these same headers and fails on any CSP violation.
 
 export const CONTENT_SECURITY_POLICY = [
