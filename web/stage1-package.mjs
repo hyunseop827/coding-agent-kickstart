@@ -20,7 +20,7 @@ export function buildStage1Spec(config){
     const target={os:config.os,cli,id};
     return {id,cli,model,identityArgs:identityArgs(target),windowPrompt:windowPrompt(target),setupPrompt:multi?setupPrompt(target):null,
       fallbackWindowPrompt:fallbackWindowPrompt(target),fallbackSetupPrompt:multi?fallbackSetupPrompt(target):null,
-      documents:{window:windowDocuments(id),setup:multi?setupDocuments():null}};
+      documents:{window:windowDocuments(id),setup:multi?setupDocuments(id):null}};
   });
   return {os:config.os,contextMarker:CONTEXT_MARKER,agents,hasMenu:multi};
 }

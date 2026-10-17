@@ -263,7 +263,7 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   let calls=project.calls().map(parseCall);
   assert.deepEqual(calls.map(call=>[call.name,call.argv,call.cwd,call['env.CLAUDECODE'],call['env.TERM'],call['env.PSExecutionPolicyPreference']]),
     [['codex',[...buildStage1Spec(resolveStage1(project.state)).agents[1].identityArgs,buildStage1Spec(resolveStage1(project.state)).agents[1].setupPrompt],'root','unset','unset','unset']]);
-  assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),expectedSnapshot(project.root,'B',['PROJECT_CONTEXT.md']));
+  assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),expectedSnapshot(project.root,'B',['PROJECT_CONTEXT.md','agents/B.md']));
   assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','context','B.json')),'no window snapshot when no window opens');
   // A fresh folder: Enter accepts git init, Enter picks A, and an unanswered [y/N] keeps the windows closed.
   const second=setup(t,windowsState({count:2,clis:['claude','codex']}));

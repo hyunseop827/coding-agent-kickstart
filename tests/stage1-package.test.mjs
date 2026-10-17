@@ -132,7 +132,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.match(b.fallbackSetupPrompt,/^You are agent B\. The project description is empty and you are its setup agent: read \.workflow\/PROJECT_CONTEXT\.md and follow its setup steps now\. The files are UTF-8 Markdown/);
   // Every first prompt says which language to answer in: the prompt is English, the documents Korean.
   for(const agent of spec.agents)for(const prompt of [agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(prompt.endsWith('Respond to the user in the language of the project documents.'),prompt);
-  assert.deepEqual(b.documents,{window:['PROJECT_CONTEXT.md','agents/B.md'],setup:['PROJECT_CONTEXT.md']});
+  assert.deepEqual(b.documents,{window:['PROJECT_CONTEXT.md','agents/B.md'],setup:['PROJECT_CONTEXT.md','agents/B.md']});
   for(const agent of spec.agents){
     assert.deepEqual(Object.keys(agent),['id','cli','model','identityArgs','windowPrompt','setupPrompt','fallbackWindowPrompt','fallbackSetupPrompt','documents']);
     for(const prompt of [agent.identityArgs[1],agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(isSafePrompt(prompt),prompt);

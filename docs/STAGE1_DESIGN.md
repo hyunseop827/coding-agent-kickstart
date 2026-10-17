@@ -152,6 +152,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 모든 첫 지시 끝: `Respond to the user in the language of the project documents.` 이유: 첫 메시지가 영어라 담당이 영어로 답할 수 있다.
 - **담당 ID 지침:** `You are workflow agent <X> in this project folder. Follow AGENTS.md as agent <X>. Your role document is .workflow/agents/<X>.md.`를 CLI 자체 지침으로 넘긴다. Claude Code는 `--append-system-prompt <글>`, Codex는 `-c developer_instructions=<글>`.
   - Codex는 `-c` 값을 먼저 TOML로 읽고, 실패하면 글 그대로 쓴다. 이 글은 TOML이 아니라 그대로 쓰인다. 따옴표로 감싸지 않는 이유: PowerShell 5.1이 네이티브 명령에 넘기는 인자의 따옴표를 바르게 넘기지 않는다.
+  - Codex 창에서는 사용자 설정의 `developer_instructions`가 이 글로 바뀐다(`-c`가 그 키를 덮어씀). 사용자 지침은 전역 `~/.codex/AGENTS.md`에 두면 그대로 읽힌다.
 - CLI 인자 순서: 담당 ID 지침 두 개 → (모델이 있으면) `--model <ID>` → 첫 지시. 창과 정리 세션 모두 같다.
 - 정확한 문구는 `web/stage1-prompts.mjs`가 기준이다.
 
@@ -235,7 +236,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - UTF-8 **BOM 포함**, CRLF. 이유: 5.1은 BOM 없는 파일을 ANSI로 읽는다.
 - 제한 언어 모드에서 도는 구문만 쓴다: cmdlet, 기본 연산자, `[string] [char] [int] [bool]` 변환, `Trim` `Contains` `ToCharArray`. .NET 정적 호출·`::new`·`Add-Type`·`New-Object`·`ConvertTo-Json`·`-replace`·큰따옴표 문자열·백틱 문자·`&& || ?: ?? ?.` 금지(시험이 원문을 검사).
 - 출력은 모두 `Write-Host`.
-- 원문의 값은 검증된 토큰과 고정 첫 지시뿐이고, 모두 작은따옴표 리터럴이다.
+- 원문의 값은 검증된 토큰과 고정 첫 지시·담당 ID 지침뿐이고, 모두 작은따옴표 리터럴이다.
 
 **동작**
 - 순서는 macOS와 같되 6단계(`.workflow/runtime/start` 확인)는 없다. 창을 하나 못 열면 그 자리에서 멈춘다(종료 코드 1). 종료 코드는 macOS와 같고, `context`의 인자 오류·모르는 ID도 2다.
@@ -261,7 +262,8 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 정리 세션 전에 `setup-<X>.json`, 창을 열기 직전에 `<X>.json`을 `.workflow/runtime/context/`에 쓴다.
 - 형식: `{"schemaVersion": 2, "agentId", "documents": [{"path", "lines": [...]}]}`, 2칸 들여쓰기, LF, ASCII(`\uXXXX` 이스케이프).
 - `lines`는 문서를 LF 뒤에서 나눈 줄이고, 500 코드 포인트가 넘는 줄은 500개씩 나눈다. 배열 항목 하나가 출력 한 줄이라 잘린 부분을 줄 범위로 이어 읽을 수 있다. **한 줄짜리 `content`로 되돌리지 않는다.**
-- 문서: 창용은 `PROJECT_CONTEXT`, `agents/<X>` 순서, 정리용은 `PROJECT_CONTEXT`뿐. `AGENTS.md`는 넣지 않는다. 이유: Codex가 셸 없이 직접 UTF-8로 읽는다(소스 기준).
+- 문서: 창용과 정리용 모두 `PROJECT_CONTEXT`, `agents/<X>` 순서. `AGENTS.md`는 넣지 않는다. 이유: Codex가 셸 없이 직접 UTF-8로 읽는다(소스 기준).
+- 에이전트는 창이 열린 직후의 첫 읽기 말고는 사본을 읽기 전에 언제나 `./workflow context <X>`로 새로 만든다(`AGENTS.md`가 지시). 이유: 사본은 만든 때의 문서라, 새 대화·요약 뒤에 그대로 읽으면 그 사이의 변경을 놓친다.
 - 합계 2 MiB 상한. U+FFFD가 있으면 거부한다. 실패하면 경고하고 `.md`를 직접 읽는 대체 첫 지시로 시작한다.
 - `./workflow context <X>`: 그 담당의 창용 사본을 다시 만들고 경로 한 줄만 출력한다(수정 시각이 바뀐 문서를 에이전트가 다시 읽을 때, 2.3).
 

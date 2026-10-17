@@ -50,7 +50,7 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   const solo=readmeDocument(resolved({count:1}));
   assert.doesNotMatch(solo,/누구와 정리할까요|담당끼리 주고받기/);assert.match(solo,/A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다/);
   assert.match(solo,/설정한 CLI\(Claude Code\)/);
-  assert.doesNotMatch(solo,/menu\.txt/);
+  assert.doesNotMatch(solo,/menu\.txt|어느 담당인지 먼저 묻습니다/);assert.match(solo,/이 폴더에서 CLI를 직접 켜도 담당은 A로 일합니다\./);
   // CLAUDE.md is listed only when a Claude Code agent exists.
   assert.doesNotMatch(readmeDocument(resolved({clis:['codex','codex']})),/`CLAUDE\.md`/);
   // The CLI's own trust, login and approval questions come before it reads anything.
@@ -79,8 +79,9 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   for(const file of windowDocuments('<내 ID>'))assert.ok(text.includes('| `.workflow/'+file+'` |'),file);
   assert.match(text,/이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요\. Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다\./);
   assert.ok(text.includes("  stat -f '%m %N' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md\n"),'macOS modification-time check');
+  assert.ok(text.includes('이 명령이 실패하면(다른 `stat`이 먼저 잡힌 경우) `/usr/bin/stat`으로 다시 실행하세요.'),'a GNU stat first on PATH has a way out');
   assert.match(text,/새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요\. 마지막으로 읽은 수정 시각을 모르면\(대화가 요약됐을 때 등\) 다시 읽으세요\./);
-  assert.match(text,/2\. 읽기만 합니다\. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 사용자가 요청할 때 시작합니다\. 역할 문서에 작업 절차가 있어도 같습니다\.\n3\. 이해한 역할을 3줄 이내로 요약하고 사용자의 요청을 기다립니다\. 다음 할 일을 스스로 정해 시작하지 마세요\./);
+  assert.match(text,/2\. 읽기만 합니다\. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 사용자가 요청할 때 시작합니다\. 역할 문서에 작업 절차가 있어도 같습니다\. 아래 "프로젝트 설명이 비어 있을 때"의 정리만 예외입니다\.\n3\. 이해한 역할을 3줄 이내로 요약하고 사용자의 요청을 기다립니다\. 다음 할 일을 스스로 정해 시작하지 마세요\./);
   assert.ok(text.includes('`'+CONTEXT_MARKER+'` 표식이 있으면(어느 줄에 있든) 아직 비어 있는 것입니다.'),'the launchers find the marker anywhere');
   assert.match(text,/- 첫 지시가 정리를 맡긴 경우에만 그 파일의 "정리 방법"대로 정리합니다\.\n- 그 밖에는 사용자에게 프로젝트 설명이 비어 있다고 알리세요\. 열린 담당 창들을 닫고 터미널에서 `\.\/workflow`를 다시 실행하면 정리할 담당을 고를 수 있다고 안내한 뒤 기다리세요\./);
   assert.match(text,/## 공통 지침\n\n공통 규칙 원문\n- 항목\n/);
@@ -101,11 +102,12 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.ok(windows.includes('  Get-Item -LiteralPath .workflow/PROJECT_CONTEXT.md, .workflow/agents/<내 ID>.md | Select-Object Name, LastWriteTimeUtc\n'));
   assert.ok(windows.includes("Bash(Git Bash)에서는 `stat -c '%Y %n' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md`입니다."));
   assert.doesNotMatch(windows,/stat -f/);
-  assert.match(windows,/Windows의 Codex 담당은 한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1이 UTF-8 문서를 잘못 읽을 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
+  assert.match(windows,/Windows의 Codex 담당은 한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1이 UTF-8 문서를 잘못 읽을 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`\(정리 세션은 `setup-<내 ID>\.json`\)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
   // The guards of its first prompt, and the copy is rebuilt only when the documents changed.
   assert.match(windows,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\. 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
   assert.match(windows,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
-  assert.match(windows,/문서가 바뀌었으면 PowerShell에서 `\.\/workflow context <내 ID>`로 사본을 새로 만든 뒤 다시 읽으세요\. 사본이 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
+  // A copy is the documents as they were when it was made: every read but the first one rebuilds it first.
+  assert.match(windows,/창이 열리며 받은 첫 지시로 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
   assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context/);
   // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];
@@ -162,5 +164,5 @@ test('every generated document avoids Node.js, stage-2 commands and stage-2 feat
 
 test('document lists match what AGENTS.md and the setup steps tell the agent to read',()=>{
   assert.deepEqual(windowDocuments('B'),['PROJECT_CONTEXT.md','agents/B.md']);
-  assert.deepEqual(setupDocuments(),['PROJECT_CONTEXT.md']);
+  assert.deepEqual(setupDocuments('B'),windowDocuments('B'),'the setup agent reads both documents too');
 });

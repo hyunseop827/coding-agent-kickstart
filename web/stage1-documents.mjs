@@ -7,7 +7,8 @@ import {CONTEXT_MARKER,CLI_LABELS,OS_LABELS} from './stage1-config.mjs';
 
 /** .workflow-relative documents an agent reads, in reading order (its Windows Codex snapshot lists them the same way). */
 export const windowDocuments=id=>['PROJECT_CONTEXT.md','agents/'+id+'.md'];
-export const setupDocuments=()=>['PROJECT_CONTEXT.md'];
+// The setup agent reads the same two documents (AGENTS.md tells every agent to read both first).
+export const setupDocuments=windowDocuments;
 
 const line=text=>text.endsWith('\n')?text:text+'\n';
 const cell=text=>text.replaceAll('\\','\\\\').replaceAll('|','\\|');
@@ -34,7 +35,8 @@ function agentTable(config,{model=false}={}){
 
 // How to see whether the two documents changed since they were read: macOS sh, or PowerShell / Git Bash on Windows.
 function modifiedCheck(config){
-  if(config.os==='macos')return `\n  \`\`\`sh\n  stat -f '%m %N' ${DOCS}\n  \`\`\`\n`;
+  // Plain stat, not /usr/bin/stat: Claude Code runs the plain name without asking in its default mode (real CLI, 2026-10-18).
+  if(config.os==='macos')return `\n  \`\`\`sh\n  stat -f '%m %N' ${DOCS}\n  \`\`\`\n\n  이 명령이 실패하면(다른 \`stat\`이 먼저 잡힌 경우) \`/usr/bin/stat\`으로 다시 실행하세요.\n`;
   return `\n  \`\`\`powershell\n  Get-Item -LiteralPath ${DOCS.replace(' ',', ')} | Select-Object Name, LastWriteTimeUtc\n  \`\`\`\n\n  Bash(Git Bash)에서는 \`stat -c '%Y %n' ${DOCS}\`입니다.\n`;
 }
 
@@ -47,7 +49,7 @@ export function agentsDocument(config){
     :'- 이 폴더의 담당은 A 한 명입니다. 당신은 A 담당입니다.';
   const reading=[
     `- 이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요.${hasClaude(config)?' Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다.':''}`,
-    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1이 UTF-8 문서를 잘못 읽을 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 사본은 창을 열 때 만들어집니다. 문서가 바뀌었으면 PowerShell에서 \`./workflow context <내 ID>\`로 사본을 새로 만든 뒤 다시 읽으세요. 사본이 없으면 \`.md\` 문서를 ${UTF8_READ}.`]:[]),
+    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1이 UTF-8 문서를 잘못 읽을 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`(정리 세션은 \`setup-<내 ID>.json\`)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 창이 열리며 받은 첫 지시로 읽을 때 말고는(새 대화, 요약 뒤, 문서가 바뀌었을 때), 사본을 읽기 전에 언제나 PowerShell에서 \`./workflow context <내 ID>\`로 \`<내 ID>.json\`을 새로 만드세요. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다. 사본을 만들 수 없으면 \`.md\` 문서를 ${UTF8_READ}.`]:[]),
     `- 읽을 때 두 문서의 수정 시각도 확인해 두세요.\n${modifiedCheck(config)}`,
     '- 새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요. 마지막으로 읽은 수정 시각을 모르면(대화가 요약됐을 때 등) 다시 읽으세요.',
   ];
@@ -85,7 +87,7 @@ ${reading.join('\n')}
 창이 열리며 시작하라는 첫 지시를 받으면:
 
 1. 위 두 문서를 읽습니다.
-2. 읽기만 합니다. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 사용자가 요청할 때 시작합니다. 역할 문서에 작업 절차가 있어도 같습니다.
+2. 읽기만 합니다. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 사용자가 요청할 때 시작합니다. 역할 문서에 작업 절차가 있어도 같습니다. 아래 "프로젝트 설명이 비어 있을 때"의 정리만 예외입니다.
 3. 이해한 역할을 3줄 이내로 요약하고 사용자의 요청을 기다립니다. 다음 할 일을 스스로 정해 시작하지 마세요.
 
 ## 프로젝트 설명이 비어 있을 때
@@ -181,7 +183,7 @@ Git 저장소로 만들지 않아도 담당들은 일할 수 있습니다. 나�
 각 담당에게는 그 담당의 창에서 직접 요청하세요. 담당은 \`AGENTS.md\`(작업 방식), \`.workflow/PROJECT_CONTEXT.md\`(프로젝트 설명), 자기 역할 문서(\`.workflow/agents/<ID>.md\`)를 따릅니다.
 
 - **문서를 고쳤을 때:** 프로젝트 설명이나 역할 문서를 고치면, 담당이 다음 작업을 받을 때 수정 시각을 보고 알아서 다시 읽습니다. \`AGENTS.md\`를 고쳤다면 \`./workflow\`를 다시 실행해 창을 새로 여세요(CLI는 이 문서를 시작할 때 읽습니다).
-- **새 대화를 시작하거나 CLI를 다시 켰을 때:** \`./workflow\`가 연 창에서는 \`/clear\`·\`/new\`로 새 대화를 시작해도 담당이 자기 ID를 기억하고 문서를 다시 읽습니다. 이 폴더에서 CLI를 직접 켜면 담당이 어느 담당인지 먼저 묻습니다.
+- **새 대화를 시작하거나 CLI를 다시 켰을 때:** \`./workflow\`가 연 창에서는 \`/clear\`·\`/new\`로 새 대화를 시작해도 담당이 자기 ID를 기억하고 문서를 다시 읽습니다. ${multi?'이 폴더에서 CLI를 직접 켜면 담당이 어느 담당인지 먼저 묻습니다.':'이 폴더에서 CLI를 직접 켜도 담당은 A로 일합니다.'}
 ${multi?`
 ## 담당끼리 주고받기
 
