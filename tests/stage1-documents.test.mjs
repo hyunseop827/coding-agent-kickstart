@@ -107,7 +107,7 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.match(windows,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\. 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
   assert.match(windows,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
   // A copy is the documents as they were when it was made: every read but the first one rebuilds it first.
-  assert.match(windows,/창이 열리며 받은 첫 지시로 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
+  assert.match(windows,/창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
   assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context/);
   // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];

@@ -49,7 +49,7 @@ export function agentsDocument(config){
     :'- 이 폴더의 담당은 A 한 명입니다. 당신은 A 담당입니다.';
   const reading=[
     `- 이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요.${hasClaude(config)?' Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다.':''}`,
-    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1이 UTF-8 문서를 잘못 읽을 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`(정리 세션은 \`setup-<내 ID>.json\`)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 창이 열리며 받은 첫 지시로 읽을 때 말고는(새 대화, 요약 뒤, 문서가 바뀌었을 때), 사본을 읽기 전에 언제나 PowerShell에서 \`./workflow context <내 ID>\`로 \`<내 ID>.json\`을 새로 만드세요. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다. 사본을 만들 수 없으면 \`.md\` 문서를 ${UTF8_READ}.`]:[]),
+    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1이 UTF-8 문서를 잘못 읽을 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`(정리 세션은 \`setup-<내 ID>.json\`)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는(새 대화, 요약 뒤, 문서가 바뀌었을 때), 사본을 읽기 전에 언제나 PowerShell에서 \`./workflow context <내 ID>\`로 \`<내 ID>.json\`을 새로 만드세요. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다. 사본을 만들 수 없으면 \`.md\` 문서를 ${UTF8_READ}.`]:[]),
     `- 읽을 때 두 문서의 수정 시각도 확인해 두세요.\n${modifiedCheck(config)}`,
     '- 새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요. 마지막으로 읽은 수정 시각을 모르면(대화가 요약됐을 때 등) 다시 읽으세요.',
   ];
