@@ -243,7 +243,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(await page.title(), /Workflow Studio/);
         assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
         assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
-        assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark');
+        assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark light');
         assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
         for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-custom', '#count-2', '#cli-A', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), '프로젝트 이름/');
@@ -789,7 +789,7 @@ describe('response headers (dist/_headers)', () => {
       await page.evaluate(() => document.fonts.ready);
       const expected = headersFor(server.rules, '/');
       for (const name of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy']) assert.ok(expected[name], name + ' comes from dist/_headers');
-      for (const pathname of ['/', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
+      for (const pathname of ['/', '/theme.js', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
         assert.ok(responses.has(pathname), pathname + ' was loaded');
         const headers = await responses.get(pathname).allHeaders();
         for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);
