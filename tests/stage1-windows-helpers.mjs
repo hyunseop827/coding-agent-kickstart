@@ -73,7 +73,7 @@ export const CONTEXT_CASES=Object.freeze([
 
 /** key=value lines of --dry-run. */
 export function parsePlan(stdout){
-  return Object.fromEntries(stdout.split(/\r?\n/).filter(line=>/^[a-z][a-z.ABC]*=/.test(line)).map(line=>{const at=line.indexOf('=');return [line.slice(0,at),line.slice(at+1)];}));
+  return Object.fromEntries(stdout.split(/\r?\n/).filter(line=>/^[a-z][a-z.ABCD]*=/.test(line)).map(line=>{const at=line.indexOf('=');return [line.slice(0,at),line.slice(at+1)];}));
 }
 export const decodePowerShellCommand=encoded=>Buffer.from(encoded,'base64').toString('utf16le');
 

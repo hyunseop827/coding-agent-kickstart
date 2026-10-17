@@ -156,18 +156,19 @@ test('OS check: only Darwin goes on; Git Bash, Linux and others stop with exit 1
   assert.deepEqual(tree(s.root),before);
 });
 
-test('--dry-run prints the plan for 1-3 agents, CLI mixes and model IDs, and writes or runs nothing',{skip:gitSkip},t=>{
+test('--dry-run prints the plan for 1-4 agents, CLI mixes and model IDs, and writes or runs nothing',{skip:gitSkip},t=>{
   const cases=[
     {count:1,clis:['codex'],models:['gpt-5.1-codex'],context:''},
     {count:2,clis:['claude','codex'],models:['claude-opus-4[1m]','openai/gpt-5.1:high'],context:''},
     {count:3,clis:['codex','codex','claude'],models:['','o3','claude-sonnet-4-5[1m]'],context:'이미 쓴 설명'},
     {count:3,clis:['claude','claude','claude'],models:[],context:''},
+    {count:4,clis:['claude','codex','claude','codex'],models:['sonnet','','claude-opus-4[1m]','gpt-5.1:high'],context:''},
   ];
   for(const item of cases){
     const s=project(t,{state:item});
     const before=tree(s.root);
     const result=runLauncher(s.root,{args:['--dry-run'],env:s.env});
-    const ids=['A','B','C'].slice(0,item.count),clis=[...new Set(item.clis.slice(0,item.count))];
+    const ids=['A','B','C','D'].slice(0,item.count),clis=[...new Set(item.clis.slice(0,item.count))];
     const empty=item.context==='';
     assert.equal(result.status,0,result.stderr);
     assert.equal(result.stderr,'');
@@ -464,8 +465,8 @@ test('dash, bash and zsh run the same plan as /bin/sh',{skip:skip||(SHELLS.lengt
 
 const tty=(s,{input='',args=[],shell=null,env={}}={})=>runInTerminal(s.root,shell?[shell,'workflow',...args]:['./workflow',...args],{env:{...s.env,...env},input});
 
-test('terminal dry-run: setup=ask only for 2-3 agents with an empty context',{skip:ttySkip},t=>{
-  for(const [count,context,setup] of [[1,'','none'],[2,'','ask'],[3,'','ask'],[2,'설명','none']]){
+test('terminal dry-run: setup=ask only for 2-4 agents with an empty context',{skip:ttySkip},t=>{
+  for(const [count,context,setup] of [[1,'','none'],[2,'','ask'],[3,'','ask'],[4,'','ask'],[2,'설명','none']]){
     const s=project(t,{state:{count,context}});
     const {status,output}=tty(s,{args:['--dry-run']});
     assert.equal(status,0,output);

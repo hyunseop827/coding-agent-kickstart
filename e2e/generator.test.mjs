@@ -1,6 +1,6 @@
 // Browser end-to-end tests of the stage-1 page as deployed: the built dist/ on a static server,
 // opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
-// user takes (OS, project, 1-3 agents or a template, CLI and model, download, reload), check the
+// user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload), check the
 // downloaded macOS and Windows ZIPs entry by entry, unpack the macOS one into a path with a space and
 // Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal window).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy

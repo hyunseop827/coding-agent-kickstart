@@ -89,9 +89,9 @@ test('both sh scripts pass a dash syntax check',{skip:dash?false:'dash is not av
 
 // Every user-written field carries unique markers (ZQ1-ZQ9, 고유표식) inside shell, cmd and PowerShell
 // metacharacters; none may reach a launcher script, whatever the launcher itself contains.
-const HOSTILE=["’‘‚‛ZQ1","$(touch ZQ2)","`ZQ3`","a;b&c|ZQ4","%PATH%ZQ5","!x!ZQ6","^ZQ7","'ZQ8\"","ZQ9 고유표식역할"];
+const HOSTILE=["’‘‚‛ZQ1","$(touch ZQ2)","`ZQ3`","a;b&c|ZQ4","%PATH%ZQ5","!x!ZQ6","^ZQ7","'ZQ8\"","ZQ9 고유표식역할","<ZQ10>","ZQ11\\ 고유표식"];
 test('user text never appears in workflow, workflow.cmd or launch.ps1, whatever it contains',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3]){
+  for(const os of ['macos','windows'])for(const count of [1,2,3,4]){
     // % [ ] ` are not allowed in a project name (3.3); the other fields still carry %PATH% and backticks.
     const name="’$(ZQ0);&!x!^ #~ {y} (1) 고유표식폴더";
     const input=state({os,count,name,context:HOSTILE.join('\n')});
@@ -110,7 +110,7 @@ test('user text never appears in workflow, workflow.cmd or launch.ps1, whatever 
   }
 });
 
-test('spec: validated tokens and fixed ASCII prompts only, documents relative to .workflow/, setup only for 2-3 agents',()=>{
+test('spec: validated tokens and fixed ASCII prompts only, documents relative to .workflow/, setup only for 2-4 agents',()=>{
   const resolved=resolveStage1(state({os:'windows',count:3,clis:['claude','codex','codex'],models:['claude-opus-4[1m]','','gpt-5.1:high']}));
   const spec=buildStage1Spec(resolved);
   assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','hasMenu']);
