@@ -6,6 +6,9 @@ export const STAGE1_TEMPLATES=Object.freeze([]);
 export const TEMPLATE_ID_PATTERN=/^[a-z][a-z0-9-]{0,63}$/;
 export const ROLE_NAME_MAX=40;
 export const TEXT_MAX=100000;
+// Common instructions live in the ZIP's AGENTS.md, which Codex reads only up to 32 KiB in all (larger is cut
+// silently) and every CLI session loads; 5,000 characters keep it under 24 KiB (tests/stage1-documents.test.mjs).
+export const COMMON_MAX=5000;
 // C0/C1 controls, lone surrogates, line/paragraph separators and bidi controls: menu.txt prints role names verbatim.
 const CONTROL=/[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const LINE_BREAK=/[\r\n\u2028\u2029]/;
@@ -48,7 +51,7 @@ export function validateTemplates(list){
     else if(hasBrokenCharacter(template.name))errors.push(`${label}: 이름에 ${BROKEN_NOTE}가 있습니다.`);
     if(template.description!==undefined&&(typeof template.description!=='string'||template.description.length>300))errors.push(`${label}: 설명은 300자 이하여야 합니다.`);
     else if(template.description!==undefined&&hasBrokenCharacter(template.description))errors.push(`${label}: 설명에 ${BROKEN_NOTE}가 있습니다.`);
-    if(template.commonInstructions!==undefined&&(typeof template.commonInstructions!=='string'||template.commonInstructions.length>TEXT_MAX))errors.push(`${label}: 공통 지침은 100,000자 이하여야 합니다.`);
+    if(template.commonInstructions!==undefined&&(typeof template.commonInstructions!=='string'||template.commonInstructions.length>COMMON_MAX))errors.push(`${label}: 공통 지침은 5,000자 이하여야 합니다.`);
     else if(template.commonInstructions!==undefined&&hasBrokenCharacter(template.commonInstructions))errors.push(`${label}: 공통 지침에 ${BROKEN_NOTE}가 있습니다.`);
     const agents=template.agents;
     if(!Array.isArray(agents)||agents.length<1||agents.length>3){errors.push(`${label}: 담당은 1~3명이어야 합니다.`);return;}

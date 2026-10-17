@@ -447,7 +447,7 @@ for (const [label, options] of Object.entries(viewports)) {
             assert.equal(await page.locator(`#model-${id}`).getAttribute('placeholder'), '비워 두면 CLI 기본 모델');
             assert.equal(await page.locator(`#role-name-${id}`).getAttribute('maxlength'), null, 'no UTF-16 cut: the 40-character rule is checked in code points');
           }
-          assert.equal(await page.locator('#file-count').textContent(), {1:'9개 파일', 2:'13개 파일', 3:'15개 파일'}[count]);
+          assert.equal(await page.locator('#file-count').textContent(), {1:'8개 파일', 2:'10개 파일', 3:'11개 파일'}[count]);
         }
         // A role name of 40 characters with emoji is kept whole; one more is said under the field at once.
         await page.locator('#role-name-A').fill('설계 담당 ' + '😀'.repeat(34));
@@ -557,7 +557,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#custom-pane').isVisible(), false);
         assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
         assert.deepEqual((await page.locator('#agent-cards h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
-        assert.equal(await page.locator('#file-count').textContent(), '15개 파일');
+        assert.equal(await page.locator('#file-count').textContent(), '11개 파일');
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'template chosen', reviewed);
         await assertNoHorizontalOverflow(page, 'template chosen');
@@ -571,10 +571,10 @@ for (const [label, options] of Object.entries(viewports)) {
         const {folder} = await assertStageOneZip(page, files, {templates:FIXTURE_TEMPLATES});
         const text = relative => files.get(`${folder}/${relative}`).toString('utf8');
         for (const agent of FIXTURE_TEMPLATES[0].agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${agent.roleDocument}${agent.roleDocument.endsWith('\n') ? '' : '\n'}`, agent.id);
-        assert.ok(text('.workflow/WORKFLOW.md').includes(FIXTURE_TEMPLATES[0].commonInstructions.trim()));
-        const project = JSON.parse(text('.workflow/project.json'));
-        assert.deepEqual(project.workflow, {mode:'template', templateId:'review-flow', templateName:'설계·구현·리뷰', commonInstructions:FIXTURE_TEMPLATES[0].commonInstructions});
-        assert.deepEqual(project.agents.map(agent => [agent.id, agent.cli, agent.model, agent.roleName]), [['A', 'claude', 'opus', '설계'], ['B', 'codex', null, '구현'], ['C', 'codex', null, '리뷰']]);
+        // The template's common instructions go to AGENTS.md, which every CLI loads; README names the template and the models.
+        assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + FIXTURE_TEMPLATES[0].commonInstructions));
+        assert.match(text('AGENTS.md'), /\| A \| 설계 \| Claude Code \|\n\| B \| 구현 \| Codex \|\n\| C \| 리뷰 \| Codex \|\n/);
+        assert.match(text('README-workflow.md'), /\| A \| 설계 \| Claude Code \| opus \|\n\| B \| 구현 \| Codex \| CLI 기본값 \|\n\| C \| 리뷰 \| Codex \| CLI 기본값 \|\n\n작업 방식: 템플릿 — 설계·구현·리뷰\n/);
         assert.equal(text('.workflow/start/menu.txt'), 'A · 설계 (Claude Code)\nB · 구현 (Codex)\nC · 리뷰 (Codex)\n');
 
         // Another template changes the count in place.
@@ -701,7 +701,7 @@ for (const [label, options] of Object.entries(viewports)) {
         const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
         await preview.waitFor({state:'visible'});
         assert.deepEqual(await page.locator('.preview-file').allTextContents(), [...files.keys()].map(item => item.slice(folder.length + 1)));
-        assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'workflow');
+        assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'AGENTS.md', 'the preview opens on the shared work table');
         await page.locator('.preview-file', {hasText:/^\.workflow\/start\/launch\.ps1$/}).click();
         assert.equal(await page.getByRole('region', {name:`${folder}/.workflow/start/launch.ps1`}).count(), 1, 'the file text region is named after the file');
         assert.equal(await page.locator('#preview-text').textContent(), ps1.toString('utf8'));
@@ -794,9 +794,10 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(await page.locator('#next-steps-os').textContent(), new RegExp('^' + (kept ? 'Windows' : 'macOS') + '에서'));
         // The ZIP is what the screen shows.
         const {files} = await downloadZip(page, tempDir);
-        const folder = `앞뒤 ${label}`, project = JSON.parse(files.get(`${folder}/.workflow/project.json`).toString('utf8'));
-        assert.equal(project.os, shown.os[0]);
-        assert.deepEqual(project.agents.map(agent => [agent.id, agent.cli]), shown.cards.map(id => [id, shown.clis[id]]));
+        const folder = `앞뒤 ${label}`, file = name => files.get(`${folder}/${name}`).toString('utf8');
+        assert.match(file('README-workflow.md'), new RegExp(`\\(${shown.os[0] === 'windows' ? 'Windows' : 'macOS'}\\)\n`));
+        const table = [...file('AGENTS.md').matchAll(/^\| ([A-C]) \| .* \| (Claude Code|Codex) \|$/gm)].map(match => [match[1], match[2] === 'Codex' ? 'codex' : 'claude']);
+        assert.deepEqual(table, shown.cards.map(id => [id, shown.clis[id]]));
         assert.equal(files.has(`${folder}/.workflow/start/launch.ps1`), shown.os[0] === 'windows');
         assertCleanRun(observer);
       });

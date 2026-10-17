@@ -77,7 +77,7 @@ const CONTEXT_FILLED='# 프로젝트 설명\n\n정리한 설명입니다.\n';
  * Stub bin directory that is the launcher's whole PATH (no Node.js). Options:
  * uname: what `uname -s` prints; open: exit status of the fake open; xcode: whether `xcode-select -p`
  * succeeds; git: false leaves git out; gitInit: whether `git init` succeeds; clis: fake CLIs to provide;
- * setup: what a fake CLI does when started with a CONTEXT-SETUP prompt: 'fill' rewrites
+ * setup: what a fake CLI does when started with a setup prompt: 'fill' rewrites
  * PROJECT_CONTEXT.md without the marker, 'sigint' sends SIGINT to its process group like Ctrl+C
  * and, only if it is still alive afterwards (SIGINT ignored), writes the `survived` file,
  * anything else leaves the file as it is; window: the same for any other prompt ('sigint' or nothing).
@@ -96,7 +96,7 @@ export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit
   const sigint=`kill -s INT 0; printf '' > ${sq(survived)}; exit 0`;
   const onSetup={fill:`printf '%s' ${sq(CONTEXT_FILLED)} > .workflow/PROJECT_CONTEXT.md`,sigint}[setup]??':';
   const onWindow={sigint}[window]??':';
-  for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *CONTEXT-SETUP*) ${onSetup} ;; *) ${onWindow} ;; esac`);
+  for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *'its setup agent'*) ${onSetup} ;; *) ${onWindow} ;; esac`);
   // Only the external commands the launcher and these stubs need besides the fakes.
   for(const name of ['grep','chmod','mkdir','rm','env']){
     const found=hostTool(name);

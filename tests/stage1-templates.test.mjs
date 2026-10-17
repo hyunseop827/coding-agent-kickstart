@@ -6,7 +6,7 @@ const agent=(id,roleName='역할 '+id,roleDocument='문서 '+id)=>({id,roleName,
 const valid=[
   {id:'solo',name:'혼자 하기',agents:[agent('A')]},
   {id:'build-review',name:'구현과 리뷰',description:'두 담당',commonInstructions:'공통 지침',agents:[agent('A'),agent('B')]},
-  {id:'a-0',name:'n'.repeat(100),description:'d'.repeat(300),commonInstructions:'c'.repeat(100000),agents:[agent('A','가'.repeat(40),'x'.repeat(100000)),agent('B'),agent('C',"’$(x)`;&|%P%!x!^")]},
+  {id:'a-0',name:'n'.repeat(100),description:'d'.repeat(300),commonInstructions:'c'.repeat(5000),agents:[agent('A','가'.repeat(40),'x'.repeat(100000)),agent('B'),agent('C',"’$(x)`;&|%P%!x!^")]},
 ];
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
@@ -29,7 +29,7 @@ test('each template rule is reported in Korean with the template it belongs to',
     [[...one({},base),...one({},base)],/^템플릿 2\(t\): id가 다른 템플릿과 겹칩니다\.$/],
     [one({name:''},base),/이름은 제어 문자 없는 한 줄 1~100자/],[one({name:'n'.repeat(101)},base),/이름은/],[one({name:'두\n줄'},base),/이름은/],
     [one({description:'d'.repeat(301)},base),/설명은 300자 이하/],[one({description:3},base),/설명은/],
-    [one({commonInstructions:'c'.repeat(100001)},base),/공통 지침은 100,000자 이하/],
+    [one({commonInstructions:'c'.repeat(5001)},base),/공통 지침은 5,000자 이하/],
     [one({},[]),/담당은 1~3명/],[one({},[agent('A'),agent('B'),agent('C'),agent('D')]),/담당은 1~3명/],[one({agents:'A'}),/담당은 1~3명/],[one({}),/담당은 1~3명/],
     [one({},[agent('B')]),/1번째 담당의 id는 A여야/],[one({},[agent('A'),agent('C')]),/2번째 담당의 id는 B여야/],
     [one({},[agent('A','')]),/A 담당 역할 이름을 입력해주세요/],[one({},[agent('A','가'.repeat(41))]),/A 담당 역할 이름은 40자 이하/],

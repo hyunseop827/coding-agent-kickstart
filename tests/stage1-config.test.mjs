@@ -75,7 +75,7 @@ test('folder names: Korean and inner spaces pass, every rule rejects without rew
 
 test('validation lists every problem in page order with the control it belongs to',()=>{
   const state=complete(3);
-  Object.assign(state,{os:null,project:{name:'a/b',context:'x'.repeat(100001)},commonInstructions:'y'.repeat(100001)});
+  Object.assign(state,{os:null,project:{name:'a/b',context:'x'.repeat(100001)},commonInstructions:'y'.repeat(5001)});
   Object.assign(state.agents.A,{roleName:'',roleDocument:'  ',model:'-bad'});
   Object.assign(state.agents.B,{roleName:'두\n줄',roleDocument:'z'.repeat(100001),model:'ok-model'});
   Object.assign(state.agents.C,{roleName:'가'.repeat(41),model:'has space'});
@@ -84,7 +84,7 @@ test('validation lists every problem in page order with the control it belongs t
   assert.deepEqual(errors.map(error=>error.message),[
     '개발 OS를 선택해주세요.','프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.','프로젝트 설명은 100,000자 이하로 입력해주세요.',
     'A 담당 역할 이름을 입력해주세요.','A 담당 역할 문서를 입력해주세요.','B 담당 역할 이름은 한 줄로 입력해주세요.','B 담당 역할 문서는 100,000자 이하로 입력해주세요.',
-    'C 담당 역할 이름은 40자 이하로 입력해주세요.','공통 지침은 100,000자 이하로 입력해주세요.',
+    'C 담당 역할 이름은 40자 이하로 입력해주세요.','공통 지침은 5,000자 이하로 입력해주세요.',
     'A 담당 모델 ID가 올바르지 않습니다. 영문·숫자로 시작하는 160자 이하로, 영문·숫자와 . _ : / [ ] - 만 쓸 수 있습니다. 비우면 CLI 기본값을 씁니다.',
     'C 담당 모델 ID가 올바르지 않습니다. 영문·숫자로 시작하는 160자 이하로, 영문·숫자와 . _ : / [ ] - 만 쓸 수 있습니다. 비우면 CLI 기본값을 씁니다.',
   ]);

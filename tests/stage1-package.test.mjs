@@ -15,15 +15,16 @@ function state({os='macos',count=2,mode='custom',name='내 프로젝트',context
   if(mode==='template')Object.assign(value,{mode,templateId:'team-'+count,agentCount:1});
   return value;
 }
-function expectedPaths(os,count){
+// A is Claude Code in these states, so CLAUDE.md is there whenever an agent is.
+function expectedPaths(os,count,claude=count>0){
   const ids=AGENT_IDS.slice(0,count),multi=count>1;
-  return ['workflow','workflow.cmd',...(os==='windows'?['.workflow/start/launch.ps1']:[]),...(multi?['.workflow/start/menu.txt']:[]),'README-workflow.md','.workflow/.gitignore','.workflow/project.json',
-    '.workflow/PROJECT_CONTEXT.md','.workflow/WORKFLOW.md',...ids.map(id=>`.workflow/agents/${id}.md`),...ids.map(id=>`.workflow/START-${id}.md`),...(multi?['.workflow/CONTEXT-SETUP.md']:[])];
+  return ['AGENTS.md',...(claude?['CLAUDE.md']:[]),'README-workflow.md','workflow','workflow.cmd','.workflow/.gitignore','.workflow/PROJECT_CONTEXT.md',
+    ...ids.map(id=>`.workflow/agents/${id}.md`),...(os==='windows'?['.workflow/start/launch.ps1']:[]),...(multi?['.workflow/start/menu.txt']:[])];
 }
 const file=(files,relative)=>files.find(item=>item.path.split('/').slice(1).join('/')===relative);
 const SCRIPTS=['workflow','workflow.cmd','.workflow/start/launch.ps1'];
 
-test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu and setup only for 2-3 agents',()=>{
+test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu only for 2-3 agents',()=>{
   for(const os of ['macos','windows'])for(const count of [1,2,3])for(const mode of ['custom','template']){
     const label=`${os} ${count} ${mode}`,input=state({os,count,mode});
     const files=buildStage1Files(input,{templates:TEMPLATES});
@@ -37,8 +38,9 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
       assert.equal(item.mode,item.path==='내 프로젝트/workflow'?0o755:0o644,item.path);
     }
     assert.equal(file(files,'.workflow/.gitignore').content,'runtime/\n');
-    const resolved=resolveStage1(input,{templates:TEMPLATES});
-    assert.deepEqual(JSON.parse(file(files,'.workflow/project.json').content),resolved);
+    assert.equal(file(files,'CLAUDE.md').content,'@AGENTS.md\n');
+    assert.match(file(files,'AGENTS.md').content,/^# 작업 방식 — 내 프로젝트\n/);
+    assert.match(file(files,'AGENTS.md').content,mode==='template'?/## 공통 지침\n\n템플릿 지침\n/:/## 공통 지침\n\n공통\n/);
     if(count>1){
       const menu=file(files,'.workflow/start/menu.txt').content;
       const names=mode==='template'?AGENT_IDS.slice(0,count).map(id=>'템플릿 '+id):AGENT_IDS.slice(0,count).map(id=>id+' 역할');
@@ -48,6 +50,17 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
     assert.match(readme,/\.\/workflow/);assert.doesNotMatch(readme,/node|workflow\.mjs/i);
     if(os==='windows')assert.match(readme,/\.\\workflow\.cmd/);
     if(mode==='template')assert.match(file(files,'.workflow/agents/A.md').content,/^# A 담당 — 템플릿 A\n\n템플릿 문서 A\n$/);
+  }
+});
+
+test('CLAUDE.md only when a Claude Code agent exists',()=>{
+  for(const os of ['macos','windows']){
+    const codex=buildStage1Files(state({os,count:2,clis:['codex','codex']}));
+    assert.deepEqual(codex.map(item=>item.path),expectedPaths(os,2,false).map(item=>'내 프로젝트/'+item));
+    assert.deepEqual(listStage1Paths(state({os,count:2,clis:['codex','codex']})),codex.map(item=>item.path));
+    // Only the agents shown count: a hidden Claude Code slot makes no CLAUDE.md.
+    assert.deepEqual(buildStage1Files(state({os,count:1,clis:['codex','claude']})).map(item=>item.path),expectedPaths(os,1,false).map(item=>'내 프로젝트/'+item));
+    assert.ok(file(buildStage1Files(state({os,count:2,clis:['codex','claude']})),'CLAUDE.md'));
   }
 });
 
@@ -100,26 +113,29 @@ test('user text never appears in workflow, workflow.cmd or launch.ps1, whatever 
 test('spec: validated tokens and fixed ASCII prompts only, documents relative to .workflow/, setup only for 2-3 agents',()=>{
   const resolved=resolveStage1(state({os:'windows',count:3,clis:['claude','codex','codex'],models:['claude-opus-4[1m]','','gpt-5.1:high']}));
   const spec=buildStage1Spec(resolved);
-  assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','optionalRootDocuments','hasMenu']);
+  assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','hasMenu']);
   assert.equal(spec.os,'windows');assert.equal(spec.contextMarker,CONTEXT_MARKER);assert.equal(spec.hasMenu,true);
-  assert.deepEqual(spec.optionalRootDocuments,['AGENTS.md','CLAUDE.md','PROJECT_CONTEXT.md','CONVENTIONS.md']);
   assert.deepEqual(spec.agents.map(agent=>[agent.id,agent.cli,agent.model]),[['A','claude','claude-opus-4[1m]'],['B','codex',null],['C','codex','gpt-5.1:high']]);
   const [a,b]=spec.agents;
-  assert.equal(a.windowPrompt,'Use your Read tool to read .workflow/START-A.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands. Respond to the user in the language of the project documents.');
+  // The agent ID also goes in as the CLI's own instructions, so /clear, /new and compaction keep it (real CLIs, 2026-10-18).
+  assert.deepEqual(a.identityArgs,['--append-system-prompt','You are workflow agent A in this project folder. Follow AGENTS.md as agent A. Your role document is .workflow/agents/A.md.']);
+  assert.deepEqual(b.identityArgs,['-c','developer_instructions=You are workflow agent B in this project folder. Follow AGENTS.md as agent B. Your role document is .workflow/agents/B.md.']);
+  assert.equal(a.windowPrompt,'You are agent A. Follow the startup steps in AGENTS.md as agent A. Read the documents with your Read tool, not with shell commands. Respond to the user in the language of the project documents.');
+  assert.equal(a.setupPrompt,'You are agent A. The project description is empty and you are its setup agent: read .workflow/PROJECT_CONTEXT.md with your Read tool, not with shell commands, and follow its setup steps now. Respond to the user in the language of the project documents.');
   assert.equal(a.fallbackWindowPrompt,a.windowPrompt);
   // Windows Codex: read-only reads of the ASCII snapshot (by line range when a CLI cuts the long output), and the
   // guards the stage-2 start needed in real runs (no converting command, helper script, reader file or copy, no
   // encoding change) before any rule is read.
-  assert.equal(b.windowPrompt,'Read .workflow/runtime/context/B.json first, with read-only commands. It is ASCII-escaped JSON that holds your START document and the documents it lists, split into lines: read the escaped text directly as those documents and follow the START document. If the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, temporary reader files or converted copies of the documents, or change encoding settings. Do not read the Korean .md files with shell commands. Respond to the user in the language of the project documents.');
-  assert.equal(b.setupPrompt,'Read .workflow/runtime/context/setup-B.json first, with read-only commands. It is ASCII-escaped JSON that holds the CONTEXT-SETUP document and the documents it lists, split into lines: read the escaped text directly as those documents and follow the CONTEXT-SETUP document. If the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, temporary reader files or converted copies of the documents, or change encoding settings. Do not read the Korean .md files with shell commands. Respond to the user in the language of the project documents.');
-  assert.equal(b.fallbackWindowPrompt,'Read .workflow/START-B.md and follow its startup instructions. The files are UTF-8 Markdown, so read them as UTF-8 text (in PowerShell use Get-Content -Raw -Encoding UTF8). Do not create helper scripts, reader files or converted copies of the documents, and do not change encoding settings. Respond to the user in the language of the project documents.');
-  assert.match(b.fallbackSetupPrompt,/^Read \.workflow\/CONTEXT-SETUP\.md and follow its instructions\. The files are UTF-8 Markdown/);
+  assert.equal(b.windowPrompt,'You are agent B. Follow the startup steps in AGENTS.md as agent B. Read your documents from .workflow/runtime/context/B.json first, with read-only commands. It is ASCII-escaped JSON with one document line per JSON line: read the escaped text directly as the documents, and if the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, reader files or converted copies, or change encoding settings. Do not read the Korean .md files with shell commands. Respond to the user in the language of the project documents.');
+  assert.equal(b.setupPrompt,'You are agent B. The project description is empty and you are its setup agent: read .workflow/runtime/context/setup-B.json with read-only commands and follow the setup steps in it now. It is ASCII-escaped JSON with one document line per JSON line: read the escaped text directly as the documents, and if the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, reader files or converted copies, or change encoding settings. Do not read the Korean .md files with shell commands. Respond to the user in the language of the project documents.');
+  assert.equal(b.fallbackWindowPrompt,'You are agent B. Follow the startup steps in AGENTS.md as agent B. The files are UTF-8 Markdown, so read them as UTF-8 text (in PowerShell use Get-Content -Raw -Encoding UTF8). Do not create helper scripts, reader files or converted copies of the documents, and do not change encoding settings. Respond to the user in the language of the project documents.');
+  assert.match(b.fallbackSetupPrompt,/^You are agent B\. The project description is empty and you are its setup agent: read \.workflow\/PROJECT_CONTEXT\.md and follow its setup steps now\. The files are UTF-8 Markdown/);
   // Every first prompt says which language to answer in: the prompt is English, the documents Korean.
   for(const agent of spec.agents)for(const prompt of [agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(prompt.endsWith('Respond to the user in the language of the project documents.'),prompt);
-  assert.deepEqual(b.documents,{window:['START-B.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/B.md'],setup:['CONTEXT-SETUP.md','PROJECT_CONTEXT.md','WORKFLOW.md']});
+  assert.deepEqual(b.documents,{window:['PROJECT_CONTEXT.md','agents/B.md'],setup:['PROJECT_CONTEXT.md']});
   for(const agent of spec.agents){
-    assert.deepEqual(Object.keys(agent),['id','cli','model','windowPrompt','setupPrompt','fallbackWindowPrompt','fallbackSetupPrompt','documents']);
-    for(const prompt of [agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(isSafePrompt(prompt),prompt);
+    assert.deepEqual(Object.keys(agent),['id','cli','model','identityArgs','windowPrompt','setupPrompt','fallbackWindowPrompt','fallbackSetupPrompt','documents']);
+    for(const prompt of [agent.identityArgs[1],agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(isSafePrompt(prompt),prompt);
     assert.ok(agent.model===null||MODEL_PATTERN.test(agent.model));
   }
   assert.doesNotMatch(JSON.stringify(spec),/[^\x20-\x7e]/,'the spec is ASCII');
@@ -127,7 +143,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   const solo=buildStage1Spec(resolveStage1(state({os:'macos',count:1,clis:['codex']})));
   assert.equal(solo.hasMenu,false);
   assert.deepEqual(solo.agents.map(({setupPrompt,fallbackSetupPrompt,documents})=>[setupPrompt,fallbackSetupPrompt,documents.setup]),[[null,null,null]]);
-  assert.equal(solo.agents[0].windowPrompt,'Read .workflow/START-A.md and follow its startup instructions. Respond to the user in the language of the project documents.');
+  assert.equal(solo.agents[0].windowPrompt,'You are agent A. Follow the startup steps in AGENTS.md as agent A. Respond to the user in the language of the project documents.');
   assert.equal(solo.agents[0].fallbackWindowPrompt,solo.agents[0].windowPrompt);
   // Defense in depth: an unvalidated configuration is refused.
   for(const broken of [{...resolved,os:'linux'},{...resolved,agents:[]},{...resolved,agents:[{...resolved.agents[0],model:'bad model'}]},{...resolved,agents:[{...resolved.agents[0],id:'B'}]},{...resolved,agents:[{...resolved.agents[0],cli:'sh'}]}])

@@ -1,12 +1,13 @@
 import {CONTEXT_MARKER,CLI_LABELS,OS_LABELS} from './stage1-config.mjs';
 
-/** Korean Markdown placed in the stage-1 ZIP. Every generator takes the resolved configuration
- * (resolveStage1). User text appears here only, never in a launcher script. */
+/** Korean Markdown placed in the stage-1 ZIP (docs/STAGE1_DESIGN.md 4). Every generator takes the
+ * resolved configuration (resolveStage1). User text appears here only, never in a launcher script.
+ * An agent reads three things: AGENTS.md (loaded by the CLI itself at every session start, with the
+ * table, rules and common instructions), the project description and its own role document. */
 
-export const OPTIONAL_ROOT_DOCUMENTS=Object.freeze(['AGENTS.md','CLAUDE.md','PROJECT_CONTEXT.md','CONVENTIONS.md']);
 /** .workflow-relative documents an agent reads, in reading order (its Windows Codex snapshot lists them the same way). */
-export const windowDocuments=id=>['START-'+id+'.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/'+id+'.md'];
-export const setupDocuments=()=>['CONTEXT-SETUP.md','PROJECT_CONTEXT.md','WORKFLOW.md'];
+export const windowDocuments=id=>['PROJECT_CONTEXT.md','agents/'+id+'.md'];
+export const setupDocuments=()=>['PROJECT_CONTEXT.md'];
 
 const line=text=>text.endsWith('\n')?text:text+'\n';
 const cell=text=>text.replaceAll('\\','\\\\').replaceAll('|','\\|');
@@ -14,19 +15,98 @@ const idList=config=>config.agents.map(agent=>agent.id).join('·');
 const cliList=config=>[...new Set(config.agents.map(agent=>agent.cli))].map(cli=>CLI_LABELS[cli]).join(', ');
 const code=text=>text.includes('`')?text:'`'+text+'`';
 const snapshotAgent=(config,agent)=>config.os==='windows'&&agent.cli==='codex';
+const hasSnapshot=config=>config.agents.some(agent=>snapshotAgent(config,agent));
+const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
-const rootList=OPTIONAL_ROOT_DOCUMENTS.map(name=>'`'+name+'`').join(', ');
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태';
 const SHELL_WRITE='셸 명령(Set-Content, Out-File, >)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
 // How Windows Codex reads its snapshot: the same guards as its first prompt (stage1-prompts.mjs). The
 // escaped copy is several times the size of the documents, so it may be read by line range.
-const SNAPSHOT_READ='문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다). 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요(예: `Get-Content <파일> | Select-Object -Skip 30 -First 30`). 다른 명령(ConvertFrom-Json 등)으로 바꾸지 마세요(바꾼 한국어는 PowerShell 출력에서 깨질 수 있습니다). 읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요. 한국어 `.md` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1은 UTF-8 문서를 잘못 읽을 수 있습니다).';
+const SNAPSHOT_READ='문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다). 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요(예: `Get-Content <파일> | Select-Object -Skip 30 -First 30`). 다른 명령(ConvertFrom-Json 등)으로 바꾸지 마세요(바꾼 한국어는 PowerShell 출력에서 깨질 수 있습니다). 읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요.';
 const LANGUAGE='사용자에게는 이 문서와 같은 언어(한국어)로 답하세요.';
+const DOCS='.workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md';
 
-function agentTable(config){
-  return '| ID | 역할 이름 | CLI | 모델 |\n| --- | --- | --- | --- |\n'+config.agents.map(agent=>`| ${agent.id} | ${cell(agent.roleName)} | ${CLI_LABELS[agent.cli]} | ${agent.model?cell(agent.model):'CLI 기본값'} |`).join('\n')+'\n';
+function agentTable(config,{model=false}={}){
+  const head=model?'| ID | 역할 이름 | CLI | 모델 |\n| --- | --- | --- | --- |\n':'| ID | 역할 | CLI |\n| --- | --- | --- |\n';
+  return head+config.agents.map(agent=>`| ${agent.id} | ${cell(agent.roleName)} | ${CLI_LABELS[agent.cli]} |${model?` ${agent.model?cell(agent.model):'CLI 기본값'} |`:''}`).join('\n')+'\n';
 }
+
+// How to see whether the two documents changed since they were read: macOS sh, or PowerShell / Git Bash on Windows.
+function modifiedCheck(config){
+  if(config.os==='macos')return `\n  \`\`\`sh\n  stat -f '%m %N' ${DOCS}\n  \`\`\`\n`;
+  return `\n  \`\`\`powershell\n  Get-Item -LiteralPath ${DOCS.replace(' ',', ')} | Select-Object Name, LastWriteTimeUtc\n  \`\`\`\n\n  Bash(Git Bash)에서는 \`stat -c '%Y %n' ${DOCS}\`입니다.\n`;
+}
+
+/** The ZIP's AGENTS.md: Codex reads it at every session start, Claude Code through CLAUDE.md. It is the
+ * work table all agents share, so it survives a new conversation, compaction and a CLI restarted by hand. */
+export function agentsDocument(config){
+  const multi=config.agents.length>1,{commonInstructions}=config.workflow;
+  const who=multi
+    ?'- 창을 열 때 받은 첫 지시와 시스템 지침에 담당 ID가 있습니다. 그 ID로 일하세요.\n- ID를 모르면(이 폴더에서 CLI를 직접 켰을 때 등) 사용자에게 어느 담당인지 묻고, 답을 받기 전에는 다른 일을 하지 마세요.'
+    :'- 이 폴더의 담당은 A 한 명입니다. 당신은 A 담당입니다.';
+  const reading=[
+    `- 이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요.${hasClaude(config)?' Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다.':''}`,
+    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1이 UTF-8 문서를 잘못 읽을 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 사본은 창을 열 때 만들어집니다. 문서가 바뀌었으면 PowerShell에서 \`./workflow context <내 ID>\`로 사본을 새로 만든 뒤 다시 읽으세요. 사본이 없으면 \`.md\` 문서를 ${UTF8_READ}.`]:[]),
+    `- 읽을 때 두 문서의 수정 시각도 확인해 두세요.\n${modifiedCheck(config)}`,
+    '- 새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요. 마지막으로 읽은 수정 시각을 모르면(대화가 요약됐을 때 등) 다시 읽으세요.',
+  ];
+  const empty=multi
+    ?'- 첫 지시가 정리를 맡긴 경우에만 그 파일의 "정리 방법"대로 정리합니다.\n- 그 밖에는 사용자에게 프로젝트 설명이 비어 있다고 알리세요. 열린 담당 창들을 닫고 터미널에서 `./workflow`를 다시 실행하면 정리할 담당을 고를 수 있다고 안내한 뒤 기다리세요. 사용자가 그대로 진행하자고 하면 진행합니다.'
+    :'- 시작할 때 먼저 그 파일의 "정리 방법"대로 사용자와 정리한 뒤, 역할을 요약하고 기다립니다.';
+  const exchange=multi
+    ?'## 담당끼리 주고받기\n\n담당끼리는 직접 연결되어 있지 않습니다. 다른 담당에게 넘길 내용은 짧게 정리해 사용자에게 보여 주고, 받을 담당의 창에 옮겨 달라고 부탁하세요. 다른 담당의 CLI(claude, codex)를 직접 실행하거나 다른 담당의 일을 대신하지 마세요.\n'
+    :'## 다른 CLI\n\n다른 CLI(claude, codex)를 직접 실행해 일을 나누지 마세요.\n';
+  return `# 작업 방식 — ${config.project.name}
+
+이 폴더에서 일하는 모든 담당이 따르는 작업 방식입니다. Claude Code와 Codex는 시작할 때마다 이 문서를 자동으로 읽습니다.
+
+## 담당
+
+${agentTable(config)}
+${multi?`담당 ${config.agents.length}명(${idList(config)})이 각자 다른 창에서 일합니다.`:'담당은 A 한 명입니다.'}
+
+## 내가 누구인지
+
+${who}
+- 내 역할은 \`.workflow/agents/<내 ID>.md\`에 있습니다. 다른 담당의 역할 문서는 따르지 마세요.
+
+## 문서 읽기
+
+| 문서 | 내용 |
+| --- | --- |
+| \`.workflow/PROJECT_CONTEXT.md\` | 프로젝트 설명(모든 담당) |
+| \`.workflow/agents/<내 ID>.md\` | 내 역할 |
+
+${reading.join('\n')}
+
+## 시작할 때
+
+창이 열리며 시작하라는 첫 지시를 받으면:
+
+1. 위 두 문서를 읽습니다.
+2. 읽기만 합니다. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 사용자가 요청할 때 시작합니다. 역할 문서에 작업 절차가 있어도 같습니다.
+3. 이해한 역할을 3줄 이내로 요약하고 사용자의 요청을 기다립니다. 다음 할 일을 스스로 정해 시작하지 마세요.
+
+## 프로젝트 설명이 비어 있을 때
+
+\`.workflow/PROJECT_CONTEXT.md\`에 \`${CONTEXT_MARKER}\` 표식이 있으면(어느 줄에 있든) 아직 비어 있는 것입니다.
+
+${empty}
+
+## 공통 지침
+
+${commonInstructions?line(commonInstructions):'따로 정한 공통 지침은 없습니다.\n'}
+${exchange}
+## 언어
+
+${LANGUAGE}
+`;
+}
+
+/** CLAUDE.md, only when a Claude Code agent exists: Claude Code skips a lone AGENTS.md in older
+ * versions and whenever a CLAUDE.md is found in a parent folder, but always follows this import. */
+export const claudeDocument=()=>'@AGENTS.md\n';
 
 export function readmeDocument(config){
   const mac=config.os==='macos',multi=config.agents.length>1,folder=config.folderName;
@@ -55,13 +135,22 @@ export function readmeDocument(config){
     '- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.',
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ];
-  const files=mac?[
-    '- `workflow` — 실행기(`./workflow`)',
-    '- `workflow.cmd` — Windows에서 실행하면 이 ZIP이 macOS용이라고 안내합니다',
-  ]:[
-    '- `workflow.cmd` — 실행 진입 파일(PowerShell `./workflow`, cmd `workflow`)',
-    '- `.workflow/start/launch.ps1` — 실행기 본체',
-    '- `workflow` — Git Bash에서 실행하면 `workflow.cmd`로 넘깁니다',
+  const files=[
+    '- `AGENTS.md` — 모든 담당이 따르는 작업 방식(담당 표, 공통 지침, 규칙). Claude Code와 Codex가 시작할 때 자동으로 읽습니다',
+    ...(hasClaude(config)?['- `CLAUDE.md` — Claude Code가 `AGENTS.md`를 읽게 하는 한 줄(`@AGENTS.md`)']:[]),
+    '- `.workflow/PROJECT_CONTEXT.md` — 프로젝트 설명(모든 담당이 읽음)',
+    '- `.workflow/agents/<ID>.md` — 담당별 역할 문서',
+    ...(mac?[
+      '- `workflow` — 실행기(`./workflow`)',
+      '- `workflow.cmd` — Windows에서 실행하면 이 ZIP이 macOS용이라고 안내합니다',
+    ]:[
+      '- `workflow.cmd` — 실행 진입 파일(PowerShell `./workflow`, cmd `workflow`)',
+      '- `.workflow/start/launch.ps1` — 실행기 본체',
+      '- `workflow` — Git Bash에서 실행하면 `workflow.cmd`로 넘깁니다',
+    ]),
+    ...(multi?['- `.workflow/start/menu.txt` — `./workflow`가 보여 주는 정리 담당 메뉴']:[]),
+    '- `.workflow/runtime/` — 실행할 때 만들어지는 파일(Git에서 제외)',
+    '- `README-workflow.md` — 이 안내',
   ];
   return `# ${config.project.name} — 작업 폴더 안내 (${OS_LABELS[config.os]})
 
@@ -69,7 +158,7 @@ export function readmeDocument(config){
 
 ## 담당
 
-${agentTable(config)}
+${agentTable(config,{model:true})}${config.workflow.templateName?`\n작업 방식: 템플릿 — ${config.workflow.templateName}\n`:''}
 ## 시작하기
 
 1. ${open}
@@ -89,7 +178,10 @@ Git 저장소로 만들지 않아도 담당들은 일할 수 있습니다. 나�
 
 ## 담당과 일하기
 
-각 담당에게는 그 담당의 창에서 직접 요청하세요. 담당은 자기 역할 문서(\`.workflow/agents/<ID>.md\`)와 공통 문서(\`.workflow/WORKFLOW.md\`, \`.workflow/PROJECT_CONTEXT.md\`)를 따릅니다.
+각 담당에게는 그 담당의 창에서 직접 요청하세요. 담당은 \`AGENTS.md\`(작업 방식), \`.workflow/PROJECT_CONTEXT.md\`(프로젝트 설명), 자기 역할 문서(\`.workflow/agents/<ID>.md\`)를 따릅니다.
+
+- **문서를 고쳤을 때:** 프로젝트 설명이나 역할 문서를 고치면, 담당이 다음 작업을 받을 때 수정 시각을 보고 알아서 다시 읽습니다. \`AGENTS.md\`를 고쳤다면 \`./workflow\`를 다시 실행해 창을 새로 여세요(CLI는 이 문서를 시작할 때 읽습니다).
+- **새 대화를 시작하거나 CLI를 다시 켰을 때:** \`./workflow\`가 연 창에서는 \`/clear\`·\`/new\`로 새 대화를 시작해도 담당이 자기 ID를 기억하고 문서를 다시 읽습니다. 이 폴더에서 CLI를 직접 켜면 담당이 어느 담당인지 먼저 묻습니다.
 ${multi?`
 ## 담당끼리 주고받기
 
@@ -110,58 +202,6 @@ ${trouble.join('\n')}
 ## 폴더 안의 파일
 
 ${files.join('\n')}
-- \`README-workflow.md\` — 이 안내
-- \`.workflow/\` — 담당 문서와 설정(자세한 내용은 \`.workflow/WORKFLOW.md\`)
-`;
-}
-
-// What .workflow/start/ holds: launch.ps1 on Windows, menu.txt with two or three agents.
-function startRow(config){
-  const multi=config.agents.length>1;
-  if(config.os==='windows')return [['`.workflow/start/`',multi?'실행기(`launch.ps1`)와 정리 담당 메뉴(`menu.txt`)':'실행기(`launch.ps1`)']];
-  return multi?[['`.workflow/start/`','정리 담당 메뉴(`menu.txt`)']]:[];
-}
-
-export function workflowDocument(config){
-  const multi=config.agents.length>1,{workflow}=config;
-  const files=[
-    ['`.workflow/PROJECT_CONTEXT.md`','프로젝트 설명(모든 담당이 읽음)'],
-    ['`.workflow/WORKFLOW.md`','이 문서'],
-    ['`.workflow/agents/<ID>.md`','담당별 역할 문서'],
-    ['`.workflow/START-<ID>.md`','담당별 시작 안내'],
-    ...(multi?[['`.workflow/CONTEXT-SETUP.md`','프로젝트 설명 정리 안내']]:[]),
-    ['`.workflow/project.json`','웹에서 고른 설정(참고용)'],
-    ...startRow(config),
-    ['`.workflow/runtime/`','실행할 때 만들어지는 파일(Git에서 제외)'],
-    ['`README-workflow.md`','사용 안내'],
-  ];
-  const exchange=multi
-    ?'## 담당끼리 주고받기 (수동)\n\n담당끼리는 직접 연결되어 있지 않습니다. 다른 담당에게 넘길 내용이 생기면 짧게 정리해 사용자에게 보여 주고, 그 내용을 받을 담당의 창에 옮겨 달라고 사용자에게 부탁하세요. 다른 담당의 CLI(claude, codex)를 직접 실행하거나 다른 담당의 일을 대신하지 마세요.\n'
-    :'## 다른 CLI\n\n이 구성의 담당은 A 한 명입니다. 다른 CLI(claude, codex)를 직접 실행해 일을 나누지 마세요.\n';
-  return `# 작업 방식
-
-- 프로젝트: ${config.project.name}
-- 작업 방식: ${workflow.templateName?'템플릿 — '+workflow.templateName:'직접 작성'}
-- 개발 OS: ${OS_LABELS[config.os]}
-
-## 담당
-
-${agentTable(config)}
-${multi?`담당 ${config.agents.length}명(${idList(config)})이 각자 다른 창에서 일합니다. `:''}각 담당은 자기 역할 문서(\`.workflow/agents/<ID>.md\`)를 따르고, 다른 담당의 역할 문서를 자기 규칙으로 쓰지 않습니다. 모델은 각 CLI 안에서 \`/model\`로 바꿀 수 있습니다.
-${workflow.commonInstructions?`
-## 공통 지침
-
-${line(workflow.commonInstructions)}`:''}
-${exchange}
-## 프로젝트 설명
-
-\`.workflow/PROJECT_CONTEXT.md\`가 지금의 프로젝트 설명입니다. 새 작업을 받을 때마다 다시 읽으세요.
-
-## 파일
-
-| 경로 | 내용 |
-| --- | --- |
-${files.map(([file,text])=>`| ${file} | ${text} |`).join('\n')}
 `;
 }
 
@@ -169,121 +209,37 @@ export function agentDocument(config,agent){
   return `# ${agent.id} 담당 — ${agent.roleName}\n\n${line(agent.roleDocument)}`;
 }
 
-function readingNote(config,agent){
-  if(agent.cli==='claude')return '문서는 Read 도구로 읽으세요. 셸 명령(cat, Get-Content 등)으로 읽지 마세요. 없는 파일은 건너뜁니다.';
-  if(!snapshotAgent(config,agent))return '다음 문서를 차례로 읽으세요. 없는 파일은 건너뜁니다.';
-  return `당신의 문서는 \`.workflow/runtime/context/${agent.id}.json\`에 들어 있습니다. 이 파일은 이 안내와 아래 문서(있는 것만)를 ASCII로 이스케이프한 JSON입니다. ${SNAPSHOT_READ} 다시 읽어야 하면 PowerShell에서 \`./workflow context ${agent.id}\`를 실행해 사본을 새로 만든 뒤 그 JSON을 다시 읽으세요. 사본이 없어 이 안내를 \`.md\`로 직접 받았다면 문서를 ${UTF8_READ}.`;
-}
-
-export function startDocument(config,agent){
-  const multi=config.agents.length>1,snapshot=snapshotAgent(config,agent);
-  const write='파일은 UTF-8로 저장하세요.'+(snapshot?' '+SHELL_WRITE:'');
-  const empty=multi
-    ?`사용자에게 프로젝트 설명이 아직 정리되지 않았다고 알리세요. 지금 열린 담당 창들을 닫고 터미널에서 \`./workflow\`를 다시 실행하면 설명을 정리할 담당을 고를 수 있다고 권한 뒤 기다리세요. 직접 정리하지 마세요. 사용자가 그대로 진행하자고 하면 4로 넘어갑니다.`
-    :`당신이 유일한 담당이므로 먼저 설명을 정리합니다.
-
-1. 사용자에게 ${TOPICS}를 차례로 물으세요. 기존 문서에 이미 있는 내용은 다시 묻지 말고 맞는지만 확인하세요.
-2. 정리한 내용을 짧게 요약해 맞는지 확인받으세요.
-3. 확인받은 내용으로 \`.workflow/PROJECT_CONTEXT.md\`를 다시 쓰세요. 표식은 파일 어디에도 남기지 말고(설명 안에 인용하지도 마세요), ${TOPICS}를 절로 나눠 분명하게 씁니다. ${write}
-4. 그다음 4로 넘어갑니다.`;
-  // A Windows Codex agent cannot tell from the escaped copy whether the .md files changed, so it always refreshes it.
-  const later=[
-    snapshot?`- 새 작업을 받을 때마다 PowerShell에서 \`./workflow context ${agent.id}\`로 사본을 새로 만든 뒤 \`.workflow/runtime/context/${agent.id}.json\`을 다시 읽으세요(\`.workflow/PROJECT_CONTEXT.md\`가 들어 있습니다).`
-      :'- 새 작업을 받을 때마다 `.workflow/PROJECT_CONTEXT.md`를 다시 읽으세요.',
-    ...(multi?['- 다른 담당에게 넘길 내용은 짧게 정리해 사용자에게 보여 주고, 그 담당의 창에 옮겨 달라고 부탁하세요. 다른 담당의 CLI를 직접 실행하지 마세요.']:[]),
-  ];
-  return `# 시작 안내 — ${agent.id} 담당
-
-- 프로젝트: ${config.project.name}
-- 담당 ID: ${agent.id}
-- 역할 이름: ${agent.roleName}
-- CLI: ${CLI_LABELS[agent.cli]}
-
-당신은 이 프로젝트의 ${agent.id} 담당입니다. ${multi?`이 프로젝트에는 담당 ${config.agents.length}명(${idList(config)})이 각자 다른 창에서 일합니다.`:'이 프로젝트의 담당은 당신 한 명입니다.'}
-
-## 1. 문서 읽기
-
-${readingNote(config,agent)}
-
-1. \`.workflow/PROJECT_CONTEXT.md\` — 프로젝트 설명
-2. \`.workflow/WORKFLOW.md\` — 담당 구성과 함께 일하는 규칙
-3. \`.workflow/agents/${agent.id}.md\` — 당신의 역할 문서
-4. 프로젝트 루트의 ${rootList} — 있는 것만 읽고, 적용되는 지침을 확인하세요.
-
-## 2. 시작할 때는 읽기만 합니다
-
-지금은 시작 단계입니다. 문서와 파일을 읽기만 하세요. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 하지 마세요. 역할 문서에 작업 절차가 있어도 사용자가 요청할 때 시작합니다.${multi?'':' 아래 3의 프로젝트 설명 정리만 예외입니다.'}
-
-## 3. 프로젝트 설명이 비어 있을 때
-
-\`.workflow/PROJECT_CONTEXT.md\`에 \`${CONTEXT_MARKER}\` 표식이 있으면(어느 줄에 있든) 프로젝트 설명이 아직 정리되지 않은 것입니다. 표식이 없으면 4로 넘어갑니다.
-
-${empty}
-
-## 4. 요약하고 기다리기
-
-읽은 내용으로 이해한 역할을 짧게 요약하고, 사용자의 요청을 기다리세요. 다음 할 일을 스스로 정해 시작하지 마세요. ${LANGUAGE}
-
-## 이후
-
-${later.join('\n')}
-`;
-}
-
+/** The project description. While empty it carries the marker and the setup steps the chosen agent
+ * follows; that agent rewrites the whole file, so the steps leave with the marker. */
 export function projectContextDocument(config){
-  const {name,context}=config.project;
+  const {name,context}=config.project,multi=config.agents.length>1;
   if(context)return `# 프로젝트 설명\n\n- 프로젝트: ${name}\n\n${line(context)}`;
-  const who=config.agents.length>1?'`./workflow`를 실행할 때 고른 정리 담당이':'A 담당이 시작하면서';
-  return `${CONTEXT_MARKER}\n# 프로젝트 설명\n\n- 프로젝트: ${name}\n\n아직 정리되지 않았습니다. ${who} 사용자와 대화해 이 파일을 다시 씁니다. 다시 쓸 때 첫 줄의 표식은 지웁니다.\n`;
-}
+  const who=multi?'`./workflow`를 실행할 때 고른 정리 담당':'A 담당';
+  const finish=multi
+    ?`다 썼으면 사용자에게 CLI를 종료하라고 안내하세요(${QUIT}). 종료하면 담당 창들이 열립니다.`
+    :'다 썼으면 `AGENTS.md`의 시작 절차대로 역할을 요약하고 기다리세요.';
+  return `${CONTEXT_MARKER}
+# 프로젝트 설명
 
-/** Only for two or three agents: the setup agent the user picks runs in the current terminal. */
-export function contextSetupDocument(config){
-  const claude=config.agents.some(agent=>agent.cli==='claude'),snapshot=config.agents.some(agent=>snapshotAgent(config,agent));
-  const notes=[
-    ...(claude?['- Claude Code라면 문서는 Read 도구로 읽으세요. 셸 명령으로 읽지 마세요.']:[]),
-    ...(snapshot?['- Windows의 Codex라면 이 안내와 아래 문서(있는 것만)는 `.workflow/runtime/context/setup-<당신의 ID>.json`에 ASCII로 이스케이프한 JSON으로 들어 있습니다. '+SNAPSHOT_READ+' 사본이 없어 이 안내를 `.md`로 직접 받았다면 문서를 '+UTF8_READ+'.']:[]),
-    '- 없는 파일은 건너뜁니다.',
-  ];
-  return `# 프로젝트 설명 정리 안내
+- 프로젝트: ${name}
 
-당신은 이 프로젝트의 정리 담당입니다. 사용자가 고른 담당으로, 사용자가 지금 쓰는 터미널에서 실행되었습니다. 이 정리가 끝나야 담당 창들이 열립니다. 지금 할 일은 프로젝트 설명 정리뿐입니다.
+아직 비어 있습니다. 아래 "정리 방법"은 ${who}만 따릅니다.
 
-## 1. 기존 문서 읽기
+## 정리 방법
 
-${notes.join('\n')}
-
-1. \`.workflow/PROJECT_CONTEXT.md\` — 지금의 프로젝트 설명(아직 비어 있음)
-2. \`.workflow/WORKFLOW.md\` — 담당 구성
-3. 프로젝트 루트의 ${rootList} — 있는 것만
-
-## 2. 사용자에게 묻기
-
-다음을 하나씩 물으세요. 문서에 이미 있는 내용은 다시 묻지 말고 맞는지만 확인하세요. ${LANGUAGE}
-
-- 목적: 무엇을 왜 만드는지
-- 사용자: 누가 쓰는지
-- 핵심 기능
-- 기술 스택·플랫폼
-- 제약: 일정, 성능, 보안, 지켜야 할 규칙 등
-- 현재 상태: 처음 시작하는지, 이미 있는 코드나 문서가 있는지
-
-## 3. 요약 확인
-
-정리한 내용을 짧게 요약해 보여 주고 맞는지 확인받으세요. 고칠 점이 있으면 반영해 다시 확인받습니다.
-
-## 4. PROJECT_CONTEXT.md 다시 쓰기
-
-확인받은 내용으로 \`.workflow/PROJECT_CONTEXT.md\`를 다시 쓰세요.
-
-- 첫 줄의 \`${CONTEXT_MARKER}\` 표식은 파일 어디에도 남기지 마세요(설명 안에 인용하지도 마세요). 표식이 파일 어디에든 있으면 아직 정리되지 않은 것으로 봅니다.
-- 제목 아래에 ${TOPICS}를 절로 나눠 분명하게 씁니다. 모르는 항목은 "미정"으로 둡니다.
-- 파일은 UTF-8로 저장하세요.${snapshot?' Windows의 Codex라면 '+SHELL_WRITE:''}
-
-구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요.
-
-## 5. 마치기
-
-다 썼으면 사용자에게 CLI를 종료하라고 안내하세요(${QUIT}). 종료하면 담당 창들이 열립니다.
+1. 사용자에게 다음을 하나씩 물으세요. 이미 아는 내용은 다시 묻지 말고 맞는지만 확인하세요. ${LANGUAGE}
+   - 목적: 무엇을 왜 만드는지
+   - 사용자: 누가 쓰는지
+   - 핵심 기능
+   - 기술 스택·플랫폼
+   - 제약: 일정, 성능, 보안, 지켜야 할 규칙 등
+   - 현재 상태: 처음 시작하는지, 이미 있는 코드나 문서가 있는지
+2. 정리한 내용을 짧게 요약해 보여 주고 맞는지 확인받으세요. 고칠 점이 있으면 반영해 다시 확인받습니다.
+3. 확인받은 내용으로 이 파일(\`.workflow/PROJECT_CONTEXT.md\`)을 통째로 다시 쓰세요.
+   - 제목은 \`# 프로젝트 설명\`이고, 그 아래에 ${TOPICS}를 절로 나눠 분명하게 씁니다. 모르는 항목은 "미정"으로 둡니다.
+   - 첫 줄의 표식과 이 "정리 방법"은 남기지 마세요. 표식을 설명 안에 인용하지도 마세요. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다.
+   - 파일은 UTF-8로 저장하세요.${hasSnapshot(config)?' Windows의 Codex라면 '+SHELL_WRITE:''}
+4. 구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요.
+5. ${finish}
 `;
 }

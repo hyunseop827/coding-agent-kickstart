@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER} from '../web/stage1-config.mjs';
-import {readmeDocument,workflowDocument,agentDocument,startDocument,projectContextDocument,contextSetupDocument,windowDocuments,setupDocuments,OPTIONAL_ROOT_DOCUMENTS} from '../web/stage1-documents.mjs';
+import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,windowDocuments,setupDocuments} from '../web/stage1-documents.mjs';
 
 function resolved({os='macos',count=2,clis=['claude','codex','claude'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
   const state=createStage1Defaults();
@@ -10,8 +10,7 @@ function resolved({os='macos',count=2,clis=['claude','codex','claude'],context='
   if(templateId)Object.assign(state,{mode:'template',templateId});
   return resolveStage1(state,{templates});
 }
-const all=config=>[readmeDocument(config),workflowDocument(config),projectContextDocument(config),...(config.agents.length>1?[contextSetupDocument(config)]:[]),
-  ...config.agents.flatMap(agent=>[agentDocument(config,agent),startDocument(config,agent)])];
+const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(config,agent))];
 // Stage-1 documents describe no Node.js runner, stage-2 command or feature.
 const FORBIDDEN=[/node/i,/workflow\.mjs/,/\bnpm\b/,/\brun\b/,/resume/i,/--detach/,/native/i,/자동 인계/,/웹 기록/,/작업 현황/,/대시보드/,/\bdoctor\b/,/--model-a/];
 
@@ -31,6 +30,11 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
     assert.match(readme,/각 담당에게는 그 담당의 창에서 직접 요청하세요/);
     assert.match(readme,/CLI를 찾지 못한다고 할 때/);
     assert.match(readme,/\| A \| A 역할 \| Claude Code \| CLI 기본값 \|/);assert.match(readme,/\| B \| B 역할 \\\| \| Codex \| CLI 기본값 \|/,'| in a role name is escaped in tables');
+    assert.match(readme,/담당은 `AGENTS\.md`\(작업 방식\), `\.workflow\/PROJECT_CONTEXT\.md`\(프로젝트 설명\), 자기 역할 문서\(`\.workflow\/agents\/<ID>\.md`\)를 따릅니다/);
+    assert.match(readme,/\*\*문서를 고쳤을 때:\*\* .*수정 시각을 보고 알아서 다시 읽습니다\. `AGENTS\.md`를 고쳤다면 `\.\/workflow`를 다시 실행해 창을 새로 여세요/);
+    assert.match(readme,/`\/clear`·`\/new`로 새 대화를 시작해도 담당이 자기 ID를 기억하고 문서를 다시 읽습니다\. 이 폴더에서 CLI를 직접 켜면 담당이 어느 담당인지 먼저 묻습니다/);
+    for(const file of ['AGENTS.md','CLAUDE.md','.workflow/PROJECT_CONTEXT.md','.workflow/agents/<ID>.md','.workflow/start/menu.txt','.workflow/runtime/','README-workflow.md'])assert.ok(readme.includes('- `'+file+'` — '),file);
+    assert.doesNotMatch(readme,/START-|WORKFLOW\.md|CONTEXT-SETUP|project\.json/);
     for(const pattern of FORBIDDEN)assert.doesNotMatch(readme,pattern);
   }
   assert.match(mac,/\(macOS\)/);assert.match(mac,/Terminal 앱/);assert.match(mac,/`sh workflow`/);assert.match(mac,/`chmod \+x workflow`/);assert.match(mac,/permission denied/);
@@ -46,6 +50,9 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   const solo=readmeDocument(resolved({count:1}));
   assert.doesNotMatch(solo,/누구와 정리할까요|담당끼리 주고받기/);assert.match(solo,/A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다/);
   assert.match(solo,/설정한 CLI\(Claude Code\)/);
+  assert.doesNotMatch(solo,/menu\.txt/);
+  // CLAUDE.md is listed only when a Claude Code agent exists.
+  assert.doesNotMatch(readmeDocument(resolved({clis:['codex','codex']})),/`CLAUDE\.md`/);
   // The CLI's own trust, login and approval questions come before it reads anything.
   for(const readme of [mac,windows,solo])assert.match(readme,/CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다\. 그 창\(정리 단계에서는 지금 터미널\)에서 답하면 담당이 문서를 읽기 시작합니다\./);
   // workflow.cmd stops on [ ] in the path; README says why and what to do.
@@ -60,25 +67,64 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(readmeDocument({...config,folderName:'a`b',project:{...config.project,name:'a`b'}}),/는 a`b\\a`b처럼/);
 });
 
-test('WORKFLOW.md: project, template, agent table, common instructions, file layout and the manual exchange rule',()=>{
-  const custom=workflowDocument(resolved({count:3,models:['opus','','gpt-5[x]'],common:'공통 규칙 원문\n- 항목'}));
-  assert.match(custom,/^# 작업 방식\n\n- 프로젝트: 내 프로젝트\n- 작업 방식: 직접 작성\n- 개발 OS: macOS\n/);
-  assert.match(custom,/\| ID \| 역할 이름 \| CLI \| 모델 \|\n\| --- \| --- \| --- \| --- \|\n\| A \| A 역할 \| Claude Code \| opus \|\n\| B \| B 역할 \\\| \| Codex \| CLI 기본값 \|\n\| C \| C 역할 \\\|\\\| \| Claude Code \| gpt-5\[x\] \|\n/);
-  assert.match(custom,/## 공통 지침\n\n공통 규칙 원문\n- 항목\n/);
-  assert.match(custom,/담당 3명\(A·B·C\)이 각자 다른 창에서 일합니다/);
-  assert.match(custom,/## 담당끼리 주고받기 \(수동\)\n\n.*사용자에게 보여 주고, 그 내용을 받을 담당의 창에 옮겨 달라고 사용자에게 부탁하세요\. 다른 담당의 CLI\(claude, codex\)를 직접 실행하거나/);
-  for(const file of ['.workflow/PROJECT_CONTEXT.md','.workflow/agents/<ID>.md','.workflow/START-<ID>.md','.workflow/CONTEXT-SETUP.md','.workflow/project.json','.workflow/runtime/'])assert.ok(custom.includes('| `'+file+'` |'),file);
-  // .workflow/start/ holds launch.ps1 on Windows and menu.txt with two or three agents; nothing for one macOS agent.
-  const startRow=config=>workflowDocument(config).split('\n').filter(line=>line.startsWith('| `.workflow/start/`'));
-  assert.deepEqual(startRow(resolved({count:3})),['| `.workflow/start/` | 정리 담당 메뉴(`menu.txt`) |']);
-  assert.deepEqual(startRow(resolved({count:1})),[]);
-  assert.deepEqual(startRow(resolved({os:'windows',count:2})),['| `.workflow/start/` | 실행기(`launch.ps1`)와 정리 담당 메뉴(`menu.txt`) |']);
-  assert.deepEqual(startRow(resolved({os:'windows',count:1})),['| `.workflow/start/` | 실행기(`launch.ps1`) |']);
-  const solo=workflowDocument(resolved({count:1}));
-  assert.doesNotMatch(solo,/## 공통 지침|CONTEXT-SETUP|담당끼리 주고받기/);assert.match(solo,/이 구성의 담당은 A 한 명입니다\. 다른 CLI\(claude, codex\)를 직접 실행해 일을 나누지 마세요/);
+test('AGENTS.md: the shared table, who the agent is, what to read and when to read again, startup, empty context, common instructions and the exchange rule',()=>{
+  const custom=resolved({count:3,models:['opus','','gpt-5[x]'],common:'공통 규칙 원문\n- 항목'}),text=agentsDocument(custom);
+  assert.match(text,/^# 작업 방식 — 내 프로젝트\n\n이 폴더에서 일하는 모든 담당이 따르는 작업 방식입니다\. Claude Code와 Codex는 시작할 때마다 이 문서를 자동으로 읽습니다\./);
+  // No model column: the agents do not need it (README keeps it).
+  assert.match(text,/\| ID \| 역할 \| CLI \|\n\| --- \| --- \| --- \|\n\| A \| A 역할 \| Claude Code \|\n\| B \| B 역할 \\\| \| Codex \|\n\| C \| C 역할 \\\|\\\| \| Claude Code \|\n/);
+  assert.doesNotMatch(text,/opus|gpt-5|CLI 기본값/);
+  assert.match(text,/담당 3명\(A·B·C\)이 각자 다른 창에서 일합니다/);
+  assert.match(text,/- 창을 열 때 받은 첫 지시와 시스템 지침에 담당 ID가 있습니다\. 그 ID로 일하세요\.\n- ID를 모르면\(이 폴더에서 CLI를 직접 켰을 때 등\) 사용자에게 어느 담당인지 묻고, 답을 받기 전에는 다른 일을 하지 마세요\./);
+  assert.match(text,/내 역할은 `\.workflow\/agents\/<내 ID>\.md`에 있습니다\. 다른 담당의 역할 문서는 따르지 마세요/);
+  for(const file of windowDocuments('<내 ID>'))assert.ok(text.includes('| `.workflow/'+file+'` |'),file);
+  assert.match(text,/이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요\. Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다\./);
+  assert.ok(text.includes("  stat -f '%m %N' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md\n"),'macOS modification-time check');
+  assert.match(text,/새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요\. 마지막으로 읽은 수정 시각을 모르면\(대화가 요약됐을 때 등\) 다시 읽으세요\./);
+  assert.match(text,/2\. 읽기만 합니다\. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 사용자가 요청할 때 시작합니다\. 역할 문서에 작업 절차가 있어도 같습니다\.\n3\. 이해한 역할을 3줄 이내로 요약하고 사용자의 요청을 기다립니다\. 다음 할 일을 스스로 정해 시작하지 마세요\./);
+  assert.ok(text.includes('`'+CONTEXT_MARKER+'` 표식이 있으면(어느 줄에 있든) 아직 비어 있는 것입니다.'),'the launchers find the marker anywhere');
+  assert.match(text,/- 첫 지시가 정리를 맡긴 경우에만 그 파일의 "정리 방법"대로 정리합니다\.\n- 그 밖에는 사용자에게 프로젝트 설명이 비어 있다고 알리세요\. 열린 담당 창들을 닫고 터미널에서 `\.\/workflow`를 다시 실행하면 정리할 담당을 고를 수 있다고 안내한 뒤 기다리세요\./);
+  assert.match(text,/## 공통 지침\n\n공통 규칙 원문\n- 항목\n/);
+  assert.match(text,/## 담당끼리 주고받기\n\n담당끼리는 직접 연결되어 있지 않습니다\. .*받을 담당의 창에 옮겨 달라고 부탁하세요\. 다른 담당의 CLI\(claude, codex\)를 직접 실행하거나 다른 담당의 일을 대신하지 마세요\./);
+  assert.match(text,/## 언어\n\n사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\.\n$/);
+  assert.doesNotMatch(text,/runtime\/context|Get-Item|apply_patch/,'nothing for Windows on macOS');
+  for(const pattern of FORBIDDEN)assert.doesNotMatch(text,pattern);
+  // Without common instructions the section says so; Codex-only agents get no Read tool line.
+  const codexOnly=agentsDocument(resolved({clis:['codex','codex']}));
+  assert.match(codexOnly,/## 공통 지침\n\n따로 정한 공통 지침은 없습니다\.\n/);assert.doesNotMatch(codexOnly,/Read 도구/);
+  // One agent: it is A, sets up an empty description itself, and splits no work over other CLIs.
+  const solo=agentsDocument(resolved({count:1}));
+  assert.match(solo,/담당은 A 한 명입니다\./);assert.match(solo,/- 이 폴더의 담당은 A 한 명입니다\. 당신은 A 담당입니다\./);assert.doesNotMatch(solo,/ID를 모르면|담당끼리 주고받기|정리할 담당을 고를 수/);
+  assert.match(solo,/- 시작할 때 먼저 그 파일의 "정리 방법"대로 사용자와 정리한 뒤, 역할을 요약하고 기다립니다\./);
+  assert.match(solo,/## 다른 CLI\n\n다른 CLI\(claude, codex\)를 직접 실행해 일을 나누지 마세요\./);
+  // Windows: the PowerShell and Git Bash checks, and the snapshot rules only when a Codex agent exists.
+  const windows=agentsDocument(resolved({os:'windows',clis:['claude','codex']}));
+  assert.ok(windows.includes('  Get-Item -LiteralPath .workflow/PROJECT_CONTEXT.md, .workflow/agents/<내 ID>.md | Select-Object Name, LastWriteTimeUtc\n'));
+  assert.ok(windows.includes("Bash(Git Bash)에서는 `stat -c '%Y %n' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md`입니다."));
+  assert.doesNotMatch(windows,/stat -f/);
+  assert.match(windows,/Windows의 Codex 담당은 한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1이 UTF-8 문서를 잘못 읽을 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
+  // The guards of its first prompt, and the copy is rebuilt only when the documents changed.
+  assert.match(windows,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\. 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
+  assert.match(windows,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
+  assert.match(windows,/문서가 바뀌었으면 PowerShell에서 `\.\/workflow context <내 ID>`로 사본을 새로 만든 뒤 다시 읽으세요\. 사본이 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
+  assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context/);
+  // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];
-  const template=workflowDocument(resolved({templates,templateId:'pair',common:'무시됨'}));
-  assert.match(template,/- 작업 방식: 템플릿 — 짝 작업\n/);assert.match(template,/## 공통 지침\n\n템플릿 지침\n/);assert.doesNotMatch(template,/무시됨/);
+  const template=agentsDocument(resolved({templates,templateId:'pair',common:'무시됨'}));
+  assert.match(template,/## 공통 지침\n\n템플릿 지침\n/);assert.doesNotMatch(template,/무시됨/);
+  assert.match(readmeDocument(resolved({templates,templateId:'pair'})),/작업 방식: 템플릿 — 짝 작업/);
+});
+
+test('AGENTS.md stays far below the 32 KiB Codex reads, even at every length limit',()=>{
+  const big='가'.repeat(5000),name='나'.repeat(64),role='다'.repeat(40);
+  const state=createStage1Defaults();
+  Object.assign(state,{os:'windows',project:{name,context:''},agentCount:3,commonInstructions:big});
+  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:['claude','codex','claude'][index],roleName:role,roleDocument:'x'}));
+  const bytes=new TextEncoder().encode(agentsDocument(resolveStage1(state))).length;
+  assert.ok(bytes<=24*1024,`${bytes} bytes`);
+});
+
+test('CLAUDE.md is the one import line Claude Code follows to AGENTS.md',()=>{
+  assert.equal(claudeDocument(),'@AGENTS.md\n');
 });
 
 test('agents/X.md holds the role name and the role document verbatim',()=>{
@@ -87,75 +133,26 @@ test('agents/X.md holds the role name and the role document verbatim',()=>{
   assert.equal(agentDocument(config,{...config.agents[0],roleDocument:'끝 줄바꿈 없음'}),'# A 담당 — A 역할\n\n끝 줄바꿈 없음\n');
 });
 
-test('START-X.md: who the agent is, what to read, read-only startup, empty-context handling and the CLI variant',()=>{
-  const multi=resolved({os:'windows',count:3,clis:['claude','codex','claude']});
-  const [claude,codex]=multi.agents.map(agent=>startDocument(multi,agent));
-  for(const [text,id] of [[claude,'A'],[codex,'B']]){
-    assert.match(text,new RegExp(`^# 시작 안내 — ${id} 담당\n\n- 프로젝트: 내 프로젝트\n- 담당 ID: ${id}\n- 역할 이름: ${id} 역할`));
-    for(const file of ['.workflow/PROJECT_CONTEXT.md','.workflow/WORKFLOW.md',`.workflow/agents/${id}.md`])assert.ok(text.includes('`'+file+'`'),file);
-    assert.match(text,/`AGENTS\.md`, `CLAUDE\.md`, `PROJECT_CONTEXT\.md`, `CONVENTIONS\.md` — 있는 것만/);
-    assert.match(text,/문서와 파일을 읽기만 하세요\. 구현, 파일 수정, 테스트 실행, 브랜치 만들기는 하지 마세요/);
-    assert.match(text,/이해한 역할을 짧게 요약하고, 사용자의 요청을 기다리세요/);
-    assert.ok(text.includes('`'+CONTEXT_MARKER+'` 표식이 있으면(어느 줄에 있든)'),'the launchers find the marker anywhere');
-    assert.match(text,/담당 3명\(A·B·C\)/);
-    assert.match(text,/지금 열린 담당 창들을 닫고 터미널에서 `\.\/workflow`를 다시 실행하면 설명을 정리할 담당을 고를 수 있다고 권한 뒤 기다리세요\. 직접 정리하지 마세요/);
-    assert.match(text,/다른 담당의 CLI를 직접 실행하지 마세요/);
-    for(const pattern of FORBIDDEN)assert.doesNotMatch(text,pattern);
-  }
-  assert.match(claude,/문서는 Read 도구로 읽으세요\. 셸 명령\(cat, Get-Content 등\)으로 읽지 마세요/);assert.doesNotMatch(claude,/runtime\/context/);
-  assert.match(codex,/`\.workflow\/runtime\/context\/B\.json`에 들어 있습니다/);assert.match(codex,/한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요/);
-  assert.match(codex,/PowerShell에서 `\.\/workflow context B`를 실행해 사본을 새로 만든 뒤/);assert.match(codex,/Get-Content -Raw -Encoding UTF8/);assert.doesNotMatch(codex,/Read 도구/);
-  // The guards of its first prompt (no converting command, helper script, copy or encoding change), and
-  // the snapshot is always rebuilt before reading again (the escaped copy cannot show a change).
-  assert.match(codex,/읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
-  // The escaped copy is several times the documents' size: one document line per JSON line, so a cut output can be read on by range.
-  assert.match(codex,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\./);
-  assert.match(codex,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
-  assert.doesNotMatch(codex,/디코드/);
-  assert.match(codex,/## 이후\n\n- 새 작업을 받을 때마다 PowerShell에서 `\.\/workflow context B`로 사본을 새로 만든 뒤 `\.workflow\/runtime\/context\/B\.json`을 다시 읽으세요/);
-  assert.doesNotMatch(codex,/문서가 바뀌었으면/);
-  assert.match(claude,/## 이후\n\n- 새 작업을 받을 때마다 `\.workflow\/PROJECT_CONTEXT\.md`를 다시 읽으세요\.\n/);
-  // The first prompt is English, the documents Korean: every agent is told which language to answer in.
-  for(const text of [claude,codex])assert.match(text,/사용자의 요청을 기다리세요\. 다음 할 일을 스스로 정해 시작하지 마세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
-  // macOS Codex reads the files directly; nothing about snapshots.
-  const mac=resolved({clis:['codex','codex','claude']}),macCodex=startDocument(mac,mac.agents[0]);
-  assert.match(macCodex,/다음 문서를 차례로 읽으세요/);assert.doesNotMatch(macCodex,/runtime\/context|Read 도구|workflow context/);
-  // The only agent writes the project description itself, removing the marker.
-  for(const [os,cli] of [['macos','claude'],['windows','codex']]){
-    const solo=resolved({os,count:1,clis:[cli]}),text=startDocument(solo,solo.agents[0]);
-    assert.match(text,/이 프로젝트의 담당은 당신 한 명입니다/);
-    assert.match(text,/당신이 유일한 담당이므로 먼저 설명을 정리합니다\.\n\n1\. 사용자에게 목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태를 차례로 물으세요/);
-    assert.match(text,/`\.workflow\/PROJECT_CONTEXT\.md`를 다시 쓰세요\. 표식은 파일 어디에도 남기지 말고\(설명 안에 인용하지도 마세요\)/);
-    assert.match(text,/아래 3의 프로젝트 설명 정리만 예외입니다/);
-    assert.doesNotMatch(text,/정리할 담당을 고를 수|다른 담당의 CLI/);
-    if(cli==='codex')assert.match(text,/apply_patch/);else assert.doesNotMatch(text,/apply_patch/);
-  }
-});
-
-test('PROJECT_CONTEXT.md starts with the marker line only when the description is empty',()=>{
-  const empty=projectContextDocument(resolved());
+test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps; a filled one holds the description only',()=>{
+  const empty=projectContextDocument(resolved({os:'windows',clis:['claude','codex']}));
   assert.equal(empty.split('\n')[0],CONTEXT_MARKER);
-  assert.match(empty,/- 프로젝트: 내 프로젝트/);assert.match(empty,/`\.\/workflow`를 실행할 때 고른 정리 담당이/);
-  assert.match(projectContextDocument(resolved({count:1})),/A 담당이 시작하면서 사용자와 대화해/);
+  assert.equal(empty.split(CONTEXT_MARKER).length,2,'the steps never quote the marker');
+  assert.match(empty,/- 프로젝트: 내 프로젝트/);assert.match(empty,/아래 "정리 방법"은 `\.\/workflow`를 실행할 때 고른 정리 담당만 따릅니다\./);
+  for(const topic of ['목적:','사용자:','핵심 기능','기술 스택·플랫폼','제약:','현재 상태:'])assert.ok(empty.includes('   - '+topic),topic);
+  assert.match(empty,/요약해 보여 주고 맞는지 확인받으세요/);
+  assert.match(empty,/이 파일\(`\.workflow\/PROJECT_CONTEXT\.md`\)을 통째로 다시 쓰세요/);
+  assert.match(empty,/첫 줄의 표식과 이 "정리 방법"은 남기지 마세요\. 표식을 설명 안에 인용하지도 마세요\. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다\./);
+  assert.match(empty,/파일은 UTF-8로 저장하세요\. Windows의 Codex라면 셸 명령\(Set-Content, Out-File, >\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\./);
+  assert.match(empty,/구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요/);
+  assert.match(empty,/CLI를 종료하라고 안내하세요\(Claude Code는 `\/exit`, Codex는 `\/quit`\)\. 종료하면 담당 창들이 열립니다/);
+  assert.match(empty,/맞는지만 확인하세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
+  assert.doesNotMatch(projectContextDocument(resolved({clis:['claude','codex']})),/apply_patch/,'macOS Codex writes as usual');
+  const solo=projectContextDocument(resolved({count:1}));
+  assert.match(solo,/아래 "정리 방법"은 A 담당만 따릅니다\./);assert.match(solo,/다 썼으면 `AGENTS\.md`의 시작 절차대로 역할을 요약하고 기다리세요\./);assert.doesNotMatch(solo,/\/exit/);
   const filled=projectContextDocument(resolved({context:'검색 서비스를 만듭니다.\n\n## 기능\n- 검색'}));
   assert.equal(filled,'# 프로젝트 설명\n\n- 프로젝트: 내 프로젝트\n\n검색 서비스를 만듭니다.\n\n## 기능\n- 검색\n');
   assert.ok(!filled.includes(CONTEXT_MARKER));
-});
-
-test('CONTEXT-SETUP.md: the setup agent asks, confirms, rewrites PROJECT_CONTEXT.md without the marker and tells the user how to exit',()=>{
-  const config=resolved({os:'windows',clis:['claude','codex']}),text=contextSetupDocument(config);
-  assert.match(text,/당신은 이 프로젝트의 정리 담당입니다\. 사용자가 고른 담당으로, 사용자가 지금 쓰는 터미널에서 실행되었습니다/);
-  for(const topic of ['목적:','사용자:','핵심 기능','기술 스택·플랫폼','제약:','현재 상태:'])assert.ok(text.includes('- '+topic),topic);
-  assert.match(text,/요약해 보여 주고 맞는지 확인받으세요/);
-  assert.ok(text.includes('`'+CONTEXT_MARKER+'` 표식은 파일 어디에도 남기지 마세요(설명 안에 인용하지도 마세요). 표식이 파일 어디에든 있으면 아직 정리되지 않은 것으로 봅니다.'));
-  assert.match(text,/구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요/);
-  assert.match(text,/CLI를 종료하라고 안내하세요\(Claude Code는 `\/exit`, Codex는 `\/quit`\)\. 종료하면 담당 창들이 열립니다/);
-  assert.match(text,/Claude Code라면 문서는 Read 도구로/);assert.match(text,/setup-<당신의 ID>\.json/);assert.match(text,/apply_patch/);
-  assert.match(text,/setup-<당신의 ID>\.json`에 ASCII로 이스케이프한 JSON으로 들어 있습니다\. 문서마다 `lines`에 .*읽기 전용 명령으로 읽고, .*줄 범위로 나눠 읽으세요.*ConvertFrom-Json.*도우미 스크립트/);assert.doesNotMatch(text,/디코드/);
-  assert.match(text,/맞는지만 확인하세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
-  const macClaude=contextSetupDocument(resolved({clis:['claude','claude']}));
-  assert.doesNotMatch(macClaude,/setup-<|apply_patch|Codex라면/);
-  for(const pattern of FORBIDDEN){assert.doesNotMatch(text,pattern);assert.doesNotMatch(macClaude,pattern);}
+  for(const pattern of FORBIDDEN)assert.doesNotMatch(empty,pattern);
 });
 
 test('every generated document avoids Node.js, stage-2 commands and stage-2 features',()=>{
@@ -163,11 +160,7 @@ test('every generated document avoids Node.js, stage-2 commands and stage-2 feat
     for(const text of all(resolved({os,count,clis})))for(const pattern of FORBIDDEN)assert.doesNotMatch(text,pattern,`${os} ${count} ${clis}`);
 });
 
-test('document lists match what START and CONTEXT-SETUP tell the agent to read',()=>{
-  assert.deepEqual(windowDocuments('B'),['START-B.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/B.md']);
-  assert.deepEqual(setupDocuments(),['CONTEXT-SETUP.md','PROJECT_CONTEXT.md','WORKFLOW.md']);
-  assert.deepEqual(OPTIONAL_ROOT_DOCUMENTS,['AGENTS.md','CLAUDE.md','PROJECT_CONTEXT.md','CONVENTIONS.md']);
-  const config=resolved({count:2}),start=startDocument(config,config.agents[1]),setup=contextSetupDocument(config);
-  for(const file of windowDocuments('B').slice(1))assert.ok(start.includes('`.workflow/'+file+'`'),file);
-  for(const file of setupDocuments().slice(1))assert.ok(setup.includes('`.workflow/'+file+'`'),file);
+test('document lists match what AGENTS.md and the setup steps tell the agent to read',()=>{
+  assert.deepEqual(windowDocuments('B'),['PROJECT_CONTEXT.md','agents/B.md']);
+  assert.deepEqual(setupDocuments(),['PROJECT_CONTEXT.md']);
 });
