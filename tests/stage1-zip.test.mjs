@@ -4,9 +4,8 @@ import {mkdtemp,writeFile,readFile,stat,rm} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {createStage1Zip} from '../web/stage1-zip.mjs';
-// Imported here only, to prove byte parity; stage-1 modules never import package.mjs.
-import {createZip} from '../web/package.mjs';
 
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 function parseZip(bytes){
@@ -33,12 +32,15 @@ const FILES=[
   {path:'a/b/c/d.txt',content:'\uFEFFbom\r\ncrlf\r\n'},
   {path:'emoji-😀.md',content:'😀 '.repeat(1000)},
 ];
+const ZIP_DIGESTS=['e22f625c68d6be6f735f02a5f16e7530deb6fe186f0e1c21001e5573f38f8514','8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85','e8cb56d970bc66385fded829ef9d0e3977d70e7dc64cdfaed6d9e7adf0b68cb1'];
 
-test('entries without mode are byte-identical to the stage-2 createZip',()=>{
-  assert.deepEqual(createStage1Zip(FILES),createZip(FILES));
-  assert.deepEqual(createStage1Zip([]),createZip([]));
+// The writer's bytes are fixed: the same files always give the same ZIP (taken when the writer
+// still matched the earlier generator's createZip byte for byte). Change them only with an intended
+// change to the ZIP format.
+const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
+test('entries without mode keep their fixed bytes',()=>{
   const many=Array.from({length:300},(_,index)=>({path:`p/${index}/파일-${index}.txt`,content:'x'.repeat(index)}));
-  assert.deepEqual(createStage1Zip(many),createZip(many));
+  assert.deepEqual([FILES,[],many].map(files=>sha256(createStage1Zip(files))),ZIP_DIGESTS);
 });
 
 test('mode records Unix permissions in the central directory only',()=>{

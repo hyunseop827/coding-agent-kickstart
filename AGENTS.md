@@ -100,8 +100,7 @@
 ## 6. 저장소 지도
 
 ```text
-web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단계(지금 제품)
-web/(그 밖의 파일), server/                                     예전 2단계 코드. 삭제 예정
+web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단계(지금 제품). web/에는 이것만 둔다
 scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(site-headers.mjs)
 tests/                       단위 시험(Node 내장 모듈만)
 e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-core 버전 고정)
@@ -109,7 +108,6 @@ e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-
 wrangler.jsonc               Cloudflare 정적 자산 배포 설정
 ```
 
-- 예전 2단계 코드는 삭제 전까지 건드리지 않는다. `tests/mvp1-zip-text.test.mjs`의 `STAGE_TWO_DIGESTS`가 그 ZIP 바이트를 고정한다.
 
 ## 7. 명령
 

@@ -1,9 +1,0 @@
-#web-connection-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;padding:12px;background:var(--bg);border-radius:6px}
-.web-token-list{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:8px}
-.web-token-list li{display:flex;gap:16px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}
-.web-token-list li span{overflow-wrap:anywhere;min-width:0}
-.web-token-list button{flex:none;color:var(--accent-dark)}
-#web-login-status,#web-connection-status{overflow-wrap:anywhere}
-.optional-records{display:flex;gap:7px;align-items:center;font-size:11px;color:var(--muted);margin:14px 0 0}
-.optional-records input{accent-color:var(--accent)}
-.optional-records span{font-size:10px}

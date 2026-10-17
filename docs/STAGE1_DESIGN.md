@@ -58,13 +58,11 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 ## 3. 구조
 
-### 3.1 예전 2단계 코드와의 경계
+### 3.1 파일
 
-- 1단계 파일은 `web/index.html`, `web/style.css`, `web/theme.js`, `web/fonts/`, `web/stage1-*.mjs`다(`style.css`는 예전 화면도 쓴다).
-- 그 밖의 `web/` 파일과 `server/`는 예전 2단계 코드다. **삭제 예정**이며, 삭제 전까지는 건드리지 않는다.
-- `stage1-*`와 예전 코드는 서로 import하지 않는다(`tests/stage1-boundary.test.mjs`).
-- 예전 ZIP의 바이트는 `tests/mvp1-zip-text.test.mjs`의 `STAGE_TWO_DIGESTS`가 고정한다.
-- 예전 화면 `web/stage2-builder.html`은 공개 배포에서 뺀다(`scripts/export-static.mjs`).
+- `web/`에는 1단계 파일만 둔다: `index.html`, `style.css`, `theme.js`, `fonts/`, `stage1-*.mjs`. 예전 2단계 코드(생성기, ZIP 템플릿, 기록 서버 `server/`)는 지웠다. 2단계는 새로 설계한다.
+- `stage1-*` 모듈은 옆의 `stage1-*` 모듈만 import한다(`tests/stage1-boundary.test.mjs`가 `web/`의 파일 목록과 import를 본다).
+- ZIP 작성기의 바이트는 `tests/stage1-zip.test.mjs`의 고정 해시가 지킨다.
 
 ### 3.2 모듈
 
@@ -299,7 +297,6 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | 범위 | 방법 | 근거 종류 |
 | --- | --- | --- |
 | 구성·문서·ZIP | `tests/stage1-*.test.mjs` | 자동 시험 |
-| 예전 코드 불변 | `STAGE_TWO_DIGESTS`, import 경계 시험(삭제 전까지) | 자동 시험 |
 | macOS 실행기 | PATH 스텁과 가짜 CLI로 실제 `./workflow` 실행 | 자동 시험 |
 | Windows 실행기 | 원문 검사, pwsh 7 제한 언어 모드 실행, `windows` CI job(PowerShell 5.1·cmd·실제 창, 가짜 CLI) | 자동 시험·CI |
 | 화면 | 브라우저 E2E(데스크톱·390px, 다운로드·압축 해제·`./workflow --dry-run`) | 자동 시험 |

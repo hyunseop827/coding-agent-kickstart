@@ -45,24 +45,13 @@ test('static export copies only public assets including modules, and cleans only
   assert.equal((await readdir(root)).includes('.dist-export.lock'),false);
 });
 
-test('the archived stage-2 page stays in web/ for the records server and never reaches dist/',async t=>{
-  // The real web/: the archived page is the old generator, byte for byte, and still loads app.mjs.
-  const archived=await readFile(path.join(publicDirectory,'stage2-builder.html'),'utf8');
-  assert.match(archived,/<script type="module" src="\.\/app\.mjs"><\/script>/);
-  const production=await fixture(t,{production:true}),exported=await exportStatic({projectRoot:production});
-  assert.ok((await readdir(path.join(production,'web'))).includes('stage2-builder.html'),'web/ keeps the archived page');
-  assert.equal(exported.files.includes('stage2-builder.html'),false,'dist/ does not list it');
-  assert.equal((await readdir(exported.outputDir)).includes('stage2-builder.html'),false,'dist/ does not contain it');
-  assert.ok(exported.files.includes('index.html')&&exported.files.includes('stage1-app.mjs')&&exported.files.includes('app.mjs'));
-  // Only that one file at the top of web/: a stale copy in an earlier dist/ is removed, a nested file of the same name is published.
-  const root=await fixture(t);
-  await writeFile(path.join(root,'web','stage2-builder.html'),'<!doctype html><title>archived</title>');
-  await mkdir(path.join(root,'web','docs'));await writeFile(path.join(root,'web','docs','stage2-builder.html'),'nested');
-  await mkdir(path.join(root,'dist'));await writeFile(path.join(root,'dist','stage2-builder.html'),'stale export');
-  const built=await exportStatic({projectRoot:root});
-  assert.deepEqual(built.files,['.nojekyll','_headers','app.mjs','docs/stage2-builder.html','index.html']);
-  assert.deepEqual(await files(built.outputDir),built.files);
-  assert.equal(await readFile(path.join(root,'web','stage2-builder.html'),'utf8'),'<!doctype html><title>archived</title>');
+test('the real web/ exports as is: every file is published, and a stale file of an earlier dist/ is removed',async t=>{
+  const production=await fixture(t,{production:true});
+  await mkdir(path.join(production,'dist'));await writeFile(path.join(production,'dist','stage2-builder.html'),'stale export');
+  const exported=await exportStatic({projectRoot:production});
+  assert.deepEqual(exported.files,[...(await files(path.join(production,'web'))),'.nojekyll','_headers'].sort());
+  assert.deepEqual(await files(exported.outputDir),exported.files);
+  assert.ok(exported.files.includes('index.html')&&exported.files.includes('stage1-app.mjs')&&exported.files.includes('theme.js'));
 });
 
 test('sensitive paths accidentally placed in public fail before replacing an existing export',async t=>{
@@ -75,7 +64,7 @@ test('sensitive paths accidentally placed in public fail before replacing an exi
   }
 });
 
-test('static-host rule files in web/ are refused: the export writes _headers itself and the stage-2 server serves web/ as is',async t=>{
+test('static-host rule files in web/ are refused: the export writes _headers itself and web/ holds only the page',async t=>{
   for(const relative of ['_headers','_redirects','_routes.json','assets/_headers']) {
     const root=await fixture(t);await mkdir(path.join(root,'dist'));await writeFile(path.join(root,'dist','keep.txt'),'previous export');
     await mkdir(path.dirname(path.join(root,'web',relative)),{recursive:true});await writeFile(path.join(root,'web',relative),'/*\n  X-Fixture: 1\n');
@@ -103,7 +92,7 @@ test('an export lock prevents a second writer and is not removed by that writer'
 
 test('production assets resolve from a GitHub Pages-style project subpath without rewriting source',async t=>{
   const root=await fixture(t,{production:true}),built=await exportStatic({projectRoot:root});
-  assert.deepEqual(built.files,[...(await files(path.join(root,'web'))).filter(file=>file!=='stage2-builder.html'),'.nojekyll','_headers'].sort());
+  assert.deepEqual(built.files,[...(await files(path.join(root,'web'))),'.nojekyll','_headers'].sort());
   const server=createServer(async(request,response)=>{
     const url=new URL(request.url,'http://localhost'),prefix='/workflow-studio/';
     if(!url.pathname.startsWith(prefix)){response.writeHead(404);response.end();return;}
@@ -124,25 +113,27 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
   assert.equal((await fetch(new URL('/api/auth/session',base))).status,404,'the fixture hosts files only');
 });
 
-test('the exported package generator needs no server or login and preserves written documents without a project starter',async t=>{
+test('the exported stage-1 generator runs from dist/ without a server and keeps the written text in the ZIP documents',async t=>{
   const root=await fixture(t,{production:true}),built=await exportStatic({projectRoot:root});
-  const {createDefaults,buildPackageFiles,createZip}=await import(pathToFileURL(path.join(built.outputDir,'package.mjs')).href);
-  const config=createDefaults();assert.notEqual(config.reporting?.enabled,true);assert.equal(config.reporting?.siteUrl,undefined);
-  const workflow=config.workflows[0];
-  config.project.context='사용자가 웹에서 작성한 프로젝트 규칙';workflow.commonInstructions='사용자가 작성한 공통 규칙';workflow.agents[0].instructions='A가 직접 작성한 개별 지침';workflow.agents[1].instructions='B가 직접 작성한 개별 지침';
-  const generated=buildPackageFiles(config),saved=JSON.parse(generated.find(file=>file.path==='.workflow/project.json').content);
-  assert.notEqual(saved.reporting?.enabled,true);assert.equal(saved.reporting?.siteUrl,undefined);
-  assert.equal(saved.project.context,config.project.context);assert.deepEqual(saved.workflows[0].agents,workflow.agents);
-  assert.ok(generated.find(file=>file.path==='.workflow/PROJECT_CONTEXT.md').content.includes(config.project.context));
-  assert.ok(generated.find(file=>file.path.endsWith('/COMMON.md')).content.includes(workflow.commonInstructions));
-  assert.ok(generated.find(file=>file.path.endsWith('/A.md')).content.includes(workflow.agents[0].instructions));
-  assert.ok(generated.find(file=>file.path.endsWith('/B.md')).content.includes(workflow.agents[1].instructions));
-  for(const file of generated)assert.ok(file.path==='README-workflow.md'||file.path==='workflow.mjs'||file.path.startsWith('.workflow/'),'unexpected project starter: '+file.path);
-  for(const unwanted of ['package.json','AGENTS.md','CLAUDE.md','src/index.js','index.html'])assert.equal(generated.some(file=>file.path===unwanted),false);
-  assert.equal(generated.some(file=>file.path.startsWith('.workflow/runtime/')||file.path.startsWith('.workflow/reporting/')),false);
-  const zip=createZip(generated);assert.ok(zip instanceof Uint8Array);assert.ok(zip.byteLength>1000);assert.equal(new DataView(zip.buffer,zip.byteOffset,zip.byteLength).getUint32(0,true),0x04034b50);
-  const moduleDirectory=path.join(root,'generated-module-syntax');await mkdir(moduleDirectory);
-  for(const file of generated.filter(file=>file.path.endsWith('.mjs'))){const target=path.join(moduleDirectory,file.path);await mkdir(path.dirname(target),{recursive:true});await writeFile(target,file.content);const checked=spawnSync(process.execPath,['--check',target],{encoding:'utf8',windowsHide:true});assert.equal(checked.status,0,file.path+': '+checked.stderr);}
+  const {buildStage1Files,buildStage1Zip}=await import(pathToFileURL(path.join(built.outputDir,'stage1-package.mjs')).href);
+  const {createStage1Defaults}=await import(pathToFileURL(path.join(built.outputDir,'stage1-config.mjs')).href);
+  const state=createStage1Defaults();
+  Object.assign(state,{os:'macos',project:{name:'앱',context:'사용자가 웹에서 작성한 프로젝트 규칙'},commonInstructions:'사용자가 작성한 공통 규칙'});
+  Object.assign(state.agents.A,{roleName:'설계',roleDocument:'A가 직접 작성한 역할 문서'});
+  Object.assign(state.agents.B,{roleName:'리뷰',roleDocument:'B가 직접 작성한 역할 문서'});
+  const files=buildStage1Files(state),text=name=>files.find(file=>file.path==='앱/'+name)?.content;
+  assert.ok(text('.workflow/PROJECT_CONTEXT.md').includes('사용자가 웹에서 작성한 프로젝트 규칙'));
+  assert.ok(text('AGENTS.md').includes('사용자가 작성한 공통 규칙'));
+  assert.ok(text('.workflow/agents/A.md').includes('A가 직접 작성한 역할 문서'));
+  assert.ok(text('.workflow/agents/B.md').includes('B가 직접 작성한 역할 문서'));
+  for(const file of files)assert.ok(file.path.startsWith('앱/'),file.path);
+  for(const unwanted of ['package.json','src/index.js','index.html','workflow.mjs'])assert.equal(text(unwanted),undefined,unwanted);
+  assert.equal(files.some(file=>file.path.startsWith('앱/.workflow/runtime/')),false);
+  const {bytes}=buildStage1Zip(state);assert.ok(bytes.byteLength>1000);assert.equal(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0,true),0x04034b50);
+  if(process.platform!=='win32'){
+    const launcher=path.join(root,'workflow');await writeFile(launcher,text('workflow'));
+    const checked=spawnSync('/bin/sh',['-n',launcher],{encoding:'utf8'});assert.equal(checked.status,0,checked.stderr);
+  }
 });
 
 // dist/_headers is read by Cloudflare Workers Static Assets as header rules
@@ -169,8 +160,7 @@ test('the generated _headers sends the site security headers to every path withi
 });
 
 test('the generator page stays inside that policy: same-origin files only, no inline script, style or handler',async()=>{
-  // The archived stage-2 page is not deployed, but the records server serves it from web/ (checked the same way).
-  for(const page of ['index.html','stage2-builder.html']){
+  for(const page of ['index.html']){
     const html=await readFile(path.join(publicDirectory,page),'utf8');
     const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
     assert.ok(scripts.length>0);

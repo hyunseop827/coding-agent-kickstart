@@ -184,7 +184,7 @@ test('launch.ps1 embeds the validated spec only, and the same tokens give the sa
   for(const value of broken)assert.throws(()=>windowsLauncherPs1(value),/Invalid Windows launcher spec/);
 });
 
-test('the JS cross-check escapes like the stage-2 context command',()=>{
+test('the JS cross-check escapes as launch.ps1 does (JSON.stringify, then every code unit above 0x7F as \\uXXXX)',()=>{
   const value={schemaVersion:2,agentId:'B',documents:[{path:'.workflow/agents/B.md',lines:['가"\\\b\f\n','\r\t\u0000\u001b\u007f\u0080\u2028😀']}]};
   assert.equal(snapshotJson(value),'{\n  "schemaVersion": 2,\n  "agentId": "B",\n  "documents": [\n    {\n      "path": ".workflow/agents/B.md",\n      "lines": [\n        "\\uac00\\"\\\\\\b\\f\\n",\n        "\\r\\t\\u0000\\u001b\u007f\\u0080\\u2028\\ud83d\\ude00"\n      ]\n    }\n  ]\n}');
   assert.deepEqual(JSON.parse(snapshotJson(value)),value);

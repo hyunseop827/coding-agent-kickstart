@@ -26,7 +26,7 @@ export function writeProject(parent,state){
 }
 
 /** Independent JS version of the launcher's snapshot: JSON.stringify(…, null, 2) with every UTF-16
- * code unit above 0x7F as a lowercase \uXXXX, the rule of the stage-2 context command. */
+ * code unit above 0x7F as a lowercase \uXXXX, the rule launch.ps1 follows (docs/STAGE1_DESIGN.md 7). */
 export const snapshotJson=value=>JSON.stringify(value,null,2).replace(/[^\x00-\x7f]/g,character=>'\\u'+character.charCodeAt(0).toString(16).padStart(4,'0'));
 /** A document's `lines` in the snapshot: each line with its LF, and a line of more than 500 code points
  * cut into parts of at most 500 (a surrogate pair is one code point and stays whole). */

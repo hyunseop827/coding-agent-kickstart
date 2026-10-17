@@ -877,8 +877,6 @@ describe('response headers (dist/_headers)', () => {
         const headers = await responses.get(pathname).allHeaders();
         for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);
       }
-      // The archived stage-2 page is not published (asked outside the page, so the page log stays clean).
-      assert.equal((await page.request.get(server.origin + '/stage2-builder.html')).status(), 404);
       assertCleanRun(observer);
     });
   });
