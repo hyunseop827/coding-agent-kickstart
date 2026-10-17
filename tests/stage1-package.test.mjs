@@ -6,9 +6,9 @@ import {isSafePrompt} from '../web/stage1-prompts.mjs';
 import {createStage1Zip} from '../web/stage1-zip.mjs';
 import {spawnSync} from 'node:child_process';
 
-const TEMPLATES=[1,2,3].map(count=>({id:'team-'+count,name:count+'명 팀',commonInstructions:'템플릿 지침',
+const TEMPLATES=[1,2,3,4].map(count=>({id:'team-'+count,name:count+'명 팀',commonInstructions:'템플릿 지침',
   agents:AGENT_IDS.slice(0,count).map(id=>({id,roleName:'템플릿 '+id,roleDocument:'템플릿 문서 '+id}))}));
-function state({os='macos',count=2,mode='custom',name='내 프로젝트',context='',clis=['claude','codex','claude'],models=[]}={}){
+function state({os='macos',count=2,mode='custom',name='내 프로젝트',context='',clis=['claude','codex','claude','codex'],models=[]}={}){
   const value=createStage1Defaults();
   Object.assign(value,{os,project:{name,context},agentCount:count,commonInstructions:'공통'});
   AGENT_IDS.forEach((id,index)=>Object.assign(value.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할',roleDocument:id+' 문서'}));
@@ -24,8 +24,8 @@ function expectedPaths(os,count,claude=count>0){
 const file=(files,relative)=>files.find(item=>item.path.split('/').slice(1).join('/')===relative);
 const SCRIPTS=['workflow','workflow.cmd','.workflow/start/launch.ps1'];
 
-test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu only for 2-3 agents',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3])for(const mode of ['custom','template']){
+test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu only for 2-4 agents',()=>{
+  for(const os of ['macos','windows'])for(const count of [1,2,3,4])for(const mode of ['custom','template']){
     const label=`${os} ${count} ${mode}`,input=state({os,count,mode});
     const files=buildStage1Files(input,{templates:TEMPLATES});
     assert.deepEqual(files.map(item=>item.path),expectedPaths(os,count).map(item=>'내 프로젝트/'+item),label);
@@ -44,7 +44,7 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
     if(count>1){
       const menu=file(files,'.workflow/start/menu.txt').content;
       const names=mode==='template'?AGENT_IDS.slice(0,count).map(id=>'템플릿 '+id):AGENT_IDS.slice(0,count).map(id=>id+' 역할');
-      assert.equal(menu,AGENT_IDS.slice(0,count).map((id,index)=>`${id} · ${names[index]} (${['Claude Code','Codex','Claude Code'][index]})\n`).join(''),label);
+      assert.equal(menu,AGENT_IDS.slice(0,count).map((id,index)=>`${id} · ${names[index]} (${['Claude Code','Codex','Claude Code','Codex'][index]})\n`).join(''),label);
     }
     const readme=file(files,'README-workflow.md').content;
     assert.match(readme,/\.\/workflow/);assert.doesNotMatch(readme,/node|workflow\.mjs/i);
@@ -65,7 +65,7 @@ test('CLAUDE.md only when a Claude Code agent exists',()=>{
 });
 
 test('launcher files keep their formats: sh with LF, ASCII CRLF cmd without BOM, ps1 with BOM and CRLF',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,3]){
+  for(const os of ['macos','windows'])for(const count of [1,4]){
     const files=buildStage1Files(state({os,count}));
     const sh=file(files,'workflow').content,cmd=file(files,'workflow.cmd').content;
     assert.ok(sh.startsWith('#!/bin/sh\n'));assert.doesNotMatch(sh,/\r/);assert.ok(!sh.startsWith('\uFEFF'));

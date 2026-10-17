@@ -15,14 +15,14 @@ const TEMPLATES=[
   {id:'solo',name:'혼자',agents:[{id:'A',roleName:'전부',roleDocument:'혼자 합니다'}]},
 ];
 
-test('constants and defaults: no OS, custom mode, two agents with A=claude B=codex C=claude',()=>{
+test('constants and defaults: no OS, custom mode, two agents with A=claude B=codex C=claude D=codex',()=>{
   assert.equal(STAGE1_FORMAT,'workflow-studio.stage1');
-  assert.deepEqual(AGENT_IDS,['A','B','C']);assert.deepEqual(OS_CHOICES,['macos','windows']);assert.deepEqual(CLI_CHOICES,['claude','codex']);
+  assert.deepEqual(AGENT_IDS,['A','B','C','D']);assert.deepEqual(OS_CHOICES,['macos','windows']);assert.deepEqual(CLI_CHOICES,['claude','codex']);
   assert.equal(CONTEXT_MARKER,'<!-- workflow-studio:context-empty -->');
   assert.equal(MODEL_PATTERN.source,String.raw`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$`,'the model rule');
   const defaults=createStage1Defaults();
   assert.deepEqual(defaults,{format:STAGE1_FORMAT,version:1,os:null,project:{name:'',context:''},mode:'custom',templateId:null,agentCount:2,commonInstructions:'',
-    agents:{A:{cli:'claude',model:'',roleName:'',roleDocument:''},B:{cli:'codex',model:'',roleName:'',roleDocument:''},C:{cli:'claude',model:'',roleName:'',roleDocument:''}}});
+    agents:{A:{cli:'claude',model:'',roleName:'',roleDocument:''},B:{cli:'codex',model:'',roleName:'',roleDocument:''},C:{cli:'claude',model:'',roleName:'',roleDocument:''},D:{cli:'codex',model:'',roleName:'',roleDocument:''}}});
   defaults.agents.A.roleName='x';
   assert.equal(createStage1Defaults().agents.A.roleName,'','each call returns a fresh object');
   assert.deepEqual(normalizeStage1State(createStage1Defaults()),createStage1Defaults());
@@ -30,10 +30,10 @@ test('constants and defaults: no OS, custom mode, two agents with A=claude B=cod
 
 test('normalization keeps drafts and hidden agent slots, drops unknown keys and falls back on wrong types',()=>{
   const raw={format:STAGE1_FORMAT,version:1,os:'linux',extra:1,project:{name:' 앞 공백',context:7,secret:'x'},mode:'other',templateId:'',agentCount:5,commonInstructions:null,
-    agents:{A:{cli:'gemini',model:' sonnet ',roleName:'설계',roleDocument:'문서',editMode:'project'},C:{cli:'codex',roleName:'숨긴 C',roleDocument:'남김'},D:{cli:'claude'}}};
+    agents:{A:{cli:'gemini',model:' sonnet ',roleName:'설계',roleDocument:'문서',editMode:'project'},C:{cli:'codex',roleName:'숨긴 C',roleDocument:'남김'},D:{cli:'claude'},E:{cli:'claude'}}};
   const state=normalizeStage1State(raw);
   assert.deepEqual(state,{format:STAGE1_FORMAT,version:1,os:null,project:{name:' 앞 공백',context:''},mode:'custom',templateId:null,agentCount:2,commonInstructions:'',
-    agents:{A:{cli:'claude',model:' sonnet ',roleName:'설계',roleDocument:'문서'},B:{cli:'codex',model:'',roleName:'',roleDocument:''},C:{cli:'codex',model:'',roleName:'숨긴 C',roleDocument:'남김'}}});
+    agents:{A:{cli:'claude',model:' sonnet ',roleName:'설계',roleDocument:'문서'},B:{cli:'codex',model:'',roleName:'',roleDocument:''},C:{cli:'codex',model:'',roleName:'숨긴 C',roleDocument:'남김'},D:{cli:'claude',model:'',roleName:'',roleDocument:''}}});
   assert.equal(normalizeStage1State({...complete(1),mode:'template',templateId:'solo'}).templateId,'solo');
   // A hidden slot keeps its text when the count goes back up.
   const one=normalizeStage1State({...complete(3),agentCount:1});

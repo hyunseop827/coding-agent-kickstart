@@ -124,7 +124,7 @@ const folderName=()=>folderNameError(state.project.name)?null:state.project.name
 function controlId(field){
   const fixed={'project.name':'project-name','project.context':'project-context','commonInstructions':'common-instructions'}[field];
   if(fixed)return fixed;
-  const match=/^agents\.([ABC])\.(roleName|roleDocument|cli|model)$/.exec(field);
+  const match=/^agents\.([ABCD])\.(roleName|roleDocument|cli|model)$/.exec(field);
   return match?{roleName:'role-name-',roleDocument:'role-doc-',cli:'cli-',model:'model-'}[match[2]]+match[1]:null;
 }
 function controlFor(field){
@@ -148,7 +148,7 @@ function typedValue(field){
   if(field==='project.name')return state.project.name;
   if(field==='project.context')return state.project.context;
   if(field==='commonInstructions')return state.commonInstructions;
-  const match=/^agents\.([ABC])\.(roleName|roleDocument|model)$/.exec(field);
+  const match=/^agents\.([ABCD])\.(roleName|roleDocument|model)$/.exec(field);
   return match?state.agents[match[1]][match[2]]:'';
 }
 const errorsNow=()=>validateStage1(state,{templates});
@@ -208,7 +208,7 @@ function renderForm(){
   // download cannot disagree.
   for(const os of ['macos','windows','linux'])$('os-'+os).checked=state.os===os;
   $('mode-template').checked=state.mode==='template';$('mode-custom').checked=state.mode==='custom';
-  for(const count of [1,2,3])$('count-'+count).checked=state.agentCount===count;
+  for(const count of [1,2,3,4])$('count-'+count).checked=state.agentCount===count;
   for(const radio of templateRadios)radio.checked=state.mode==='template'&&radio.value===state.templateId;
   for(const id of AGENT_IDS){const cli=$('cli-'+id);if(cli.value!==state.agents[id].cli)cli.value=state.agents[id].cli;}
 
@@ -425,9 +425,9 @@ function onChange(event){
   if(target?.type==='radio'&&!target.checked)return;
   if(target?.name==='target-os'&&OS_CHOICES.includes(target.value))state.os=target.value;
   else if(target?.name==='workflow-mode')state.mode=target.value==='template'?'template':'custom';
-  else if(target?.name==='agent-count'&&['1','2','3'].includes(target.value))state.agentCount=Number(target.value);
+  else if(target?.name==='agent-count'&&['1','2','3','4'].includes(target.value))state.agentCount=Number(target.value);
   else if(target?.name==='template-id'){state.mode='template';state.templateId=target.value;}
-  else if(/^cli-[ABC]$/.test(target?.id??'')&&CLI_CHOICES.includes(target.value))state.agents[target.id.at(-1)].cli=target.value;
+  else if(/^cli-[ABCD]$/.test(target?.id??'')&&CLI_CHOICES.includes(target.value))state.agents[target.id.at(-1)].cli=target.value;
   else return;
   changed();
 }

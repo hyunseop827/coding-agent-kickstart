@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER} from '../web/stage1-config.mjs';
 import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,windowDocuments,setupDocuments} from '../web/stage1-documents.mjs';
 
-function resolved({os='macos',count=2,clis=['claude','codex','claude'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
+function resolved({os='macos',count=2,clis=['claude','codex','claude','codex'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
   const state=createStage1Defaults();
   Object.assign(state,{os,project:{name,context},agentCount:count,commonInstructions:common});
   AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할 '+'|'.repeat(index),roleDocument:`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`}));
@@ -119,8 +119,8 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
 test('AGENTS.md stays far below the 32 KiB Codex reads, even at every length limit',()=>{
   const big='가'.repeat(5000),name='나'.repeat(64),role='다'.repeat(40);
   const state=createStage1Defaults();
-  Object.assign(state,{os:'windows',project:{name,context:''},agentCount:3,commonInstructions:big});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:['claude','codex','claude'][index],roleName:role,roleDocument:'x'}));
+  Object.assign(state,{os:'windows',project:{name,context:''},agentCount:4,commonInstructions:big});
+  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:['claude','codex','claude','codex'][index],roleName:role,roleDocument:'x'}));
   const bytes=new TextEncoder().encode(agentsDocument(resolveStage1(state))).length;
   assert.ok(bytes<=24*1024,`${bytes} bytes`);
 });
@@ -158,7 +158,7 @@ test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps
 });
 
 test('every generated document avoids Node.js, stage-2 commands and stage-2 features',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3])for(const clis of [['claude','claude','claude'],['codex','codex','codex'],['claude','codex','claude']])
+  for(const os of ['macos','windows'])for(const count of [1,2,3,4])for(const clis of [['claude','claude','claude','claude'],['codex','codex','codex','codex'],['claude','codex','claude','codex']])
     for(const text of all(resolved({os,count,clis})))for(const pattern of FORBIDDEN)assert.doesNotMatch(text,pattern,`${os} ${count} ${clis}`);
 });
 

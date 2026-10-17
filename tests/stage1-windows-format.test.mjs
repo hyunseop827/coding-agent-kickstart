@@ -21,7 +21,7 @@ import {windowsState,fileOf,writeProject,snapshotJson,snapshotLines,expectedSnap
 
 const CRLF_ONLY=text=>!/(?<!\r)\n/.test(text)&&!/\r(?!\n)/.test(text);
 const ps1Of=(state)=>fileOf(buildStage1Files(state),'.workflow/start/launch.ps1').content;
-const STATES=[1,2,3].flatMap(count=>[['claude','codex','codex'],['codex','claude','claude'],['claude','claude','claude']].map(clis=>windowsState({count,clis,models:['claude-opus-4[1m]','gpt-5.1:high','']})));
+const STATES=[1,2,3,4].flatMap(count=>[['claude','codex','codex','claude'],['codex','claude','claude','codex'],['claude','claude','claude','claude']].map(clis=>windowsState({count,clis,models:['claude-opus-4[1m]','gpt-5.1:high','','']})));
 
 test('workflow.cmd is ASCII with CRLF and no BOM, enters its folder and returns the launcher exit code',()=>{
   const cmd=windowsEntryCmd();

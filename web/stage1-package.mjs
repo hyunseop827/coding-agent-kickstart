@@ -13,7 +13,7 @@ export const PLACEHOLDER_FOLDER='프로젝트 이름';
  * (role names reach the terminal through menu.txt). Document paths are relative to .workflow/; both
  * launchers also require the root AGENTS.md. */
 export function buildStage1Spec(config){
-  if(!OS_CHOICES.includes(config?.os)||!Array.isArray(config.agents)||config.agents.length<1||config.agents.length>3)throw new Error('Invalid stage-1 configuration.');
+  if(!OS_CHOICES.includes(config?.os)||!Array.isArray(config.agents)||config.agents.length<1||config.agents.length>4)throw new Error('Invalid stage-1 configuration.');
   const multi=config.agents.length>1;
   const agents=config.agents.map(({id,cli,model},index)=>{
     if(id!==AGENT_IDS[index]||!CLI_CHOICES.includes(cli)||model!==null&&!(typeof model==='string'&&MODEL_PATTERN.test(model)))throw new Error('Invalid stage-1 agent.');

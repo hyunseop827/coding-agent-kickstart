@@ -54,9 +54,9 @@ export function validateTemplates(list){
     if(template.commonInstructions!==undefined&&(typeof template.commonInstructions!=='string'||template.commonInstructions.length>COMMON_MAX))errors.push(`${label}: 공통 지침은 5,000자 이하여야 합니다.`);
     else if(template.commonInstructions!==undefined&&hasBrokenCharacter(template.commonInstructions))errors.push(`${label}: 공통 지침에 ${BROKEN_NOTE}가 있습니다.`);
     const agents=template.agents;
-    if(!Array.isArray(agents)||agents.length<1||agents.length>3){errors.push(`${label}: 담당은 1~3명이어야 합니다.`);return;}
+    if(!Array.isArray(agents)||agents.length<1||agents.length>4){errors.push(`${label}: 담당은 1~4명이어야 합니다.`);return;}
     agents.forEach((agent,position)=>{
-      const id='ABC'[position];
+      const id='ABCD'[position];
       if(agent?.id!==id){errors.push(`${label}: ${position+1}번째 담당의 id는 ${id}여야 합니다.`);return;}
       const name=roleNameError(agent.roleName,`${id} 담당 역할 이름`),document=roleDocumentError(agent.roleDocument,`${id} 담당 역할 문서`);
       for(const message of [name,document])if(message)errors.push(`${label}: ${message}`);
