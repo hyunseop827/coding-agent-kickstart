@@ -28,8 +28,9 @@ const viewports = {
   mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
 };
 // axe-core checks it cannot decide by itself. Color contrast is undecidable where a text box
-// overlaps another (dialogs, the toast, the scrolled file tree); every text and background color of
-// the design measures at least 5.2:1 (docs/MVP_STATUS.md ⑦). Any other undecided check fails.
+// overlaps another (dialogs, the toast, the scrolled file tree); the contrast of every text and
+// background color pair of both themes is measured by tests/theme-tokens.test.mjs (numbers in
+// docs/UI_THEME.md). Any other undecided check fails.
 const AXE_NEEDS_REVIEW = new Set(['color-contrast']);
 // A template list for the template flow (the shipped list is empty until the user supplies one).
 const FIXTURE_TEMPLATES = [
@@ -140,6 +141,27 @@ async function assertAccessible(page, state, reviewed) {
   for (const rule of result.incomplete) reviewed.push(`${state} ${rule.id} ×${rule.nodes.length}`);
 }
 
+/** assertAccessible in the light and the dark theme. The page follows the system theme (a fresh
+ * context has no stored choice), so the emulated color scheme switches it; light is restored. */
+async function assertAccessibleInBothThemes(page, state, reviewed) {
+  for (const scheme of ['light', 'dark']) {
+    await useSystemTheme(page, scheme);
+    await assertAccessible(page, `${state} (${scheme})`, reviewed);
+  }
+  await useSystemTheme(page, 'light');
+}
+async function useSystemTheme(page, scheme) {
+  await page.emulateMedia({colorScheme:scheme});
+  await page.waitForFunction(value => document.documentElement.dataset.theme === value, scheme);
+}
+/** Emulates the OS scheme and waits until the page has seen it: the media query matches and a frame
+ * has passed, so a MediaQueryList change event (delivered with the next frame) has already run. */
+async function emulateScheme(page, scheme) {
+  await page.emulateMedia({colorScheme:scheme});
+  await page.waitForFunction(value => matchMedia('(prefers-color-scheme: light)').matches === (value === 'light'), scheme);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))));
+}
+
 // Measured against the configured width: with mobile emulation Chromium widens the layout
 // viewport (innerWidth) to fit content that overflows, so innerWidth alone hides the problem.
 async function assertNoHorizontalOverflow(page, label) {
@@ -243,7 +265,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(await page.title(), /Workflow Studio/);
         assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
         assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
-        assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark');
+        assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark light');
         assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
         for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-custom', '#count-2', '#cli-A', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), '프로젝트 이름/');
@@ -253,7 +275,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual(await chromeAccessibility(page, '#model-A').then(node => [node.role, node.name]), ['combobox', 'A 담당 모델']);
         assert.deepEqual(await chromeAccessibility(page, '#model-B').then(node => [node.role, node.name]), ['textbox', 'B 담당 모델']);
         const reviewed = [];
-        await assertAccessible(page, 'first view', reviewed);
+        await assertAccessibleInBothThemes(page, 'first view', reviewed);
         await assertNoHorizontalOverflow(page, 'first view');
         await assertNoStageTwoText(page);
 
@@ -286,7 +308,7 @@ for (const [label, options] of Object.entries(viewports)) {
         const text = await dialog.innerText();
         assert.match(text, /\.\/workflow/);
         assert.match(text, /cmd\(명령 프롬프트\)에서는 workflow/);
-        await assertAccessible(page, 'usage dialog', reviewed);
+        await assertAccessibleInBothThemes(page, 'usage dialog', reviewed);
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
         assert.equal(await focusedId(page), 'guide-button', 'focus returns to the button that opened the dialog');
@@ -296,6 +318,66 @@ for (const [label, options] of Object.entries(viewports)) {
         await dialog.locator('[data-close-dialog="guide-dialog"]').click();
         await dialog.waitFor({state:'hidden'});
         t.diagnostic('axe-core left for review: ' + (reviewed.join(', ') || 'none'));
+        assertCleanRun(observer);
+      });
+    });
+
+    test('the theme button cycles system, light and dark, keeps an explicit choice across reloads and tabs, and says the result', async t => {
+      await withPage(t, {...options, colorScheme:'dark'}, async ({page, context, observer}) => {
+        await openGenerator(page);
+        const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(17, 21, 20)', LIGHT = 'rgb(246, 247, 245)';
+        const button = page.locator('#theme-button');
+        const shown = () => page.evaluate(key => ({
+          label:document.getElementById('theme-button').textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem(key),
+          bar:document.querySelector('meta[name="theme-color"]').content, background:getComputedStyle(document.body).backgroundColor, announced:document.getElementById('announcer').textContent,
+        }), THEME_KEY);
+        const waitTheme = value => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, value);
+        assert.ok(await button.isVisible(), 'the theme button is shown');
+        // System: follows the emulated OS scheme and stores nothing.
+        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#111514', background:DARK, announced:''});
+        // 1: light. Said once, stored, and the OS scheme no longer matters.
+        await button.click();
+        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#f6f7f5', background:LIGHT, announced:'테마: 라이트'});
+        await emulateScheme(page, 'light');
+        await emulateScheme(page, 'dark');
+        assert.equal((await shown()).theme, 'light', 'an explicit choice ignores the system scheme');
+        // The choice survives a reload (data-theme is set before the page is painted) and reaches another tab.
+        await page.reload();
+        await waitForRender(page);
+        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#f6f7f5', background:LIGHT, announced:''});
+        const other = await context.newPage();
+        await other.goto(server.origin + '/');
+        assert.equal(await other.evaluate(() => document.documentElement.dataset.theme), 'light');
+        // 2: dark.
+        await button.click();
+        assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#111514', background:DARK, announced:'테마: 다크'});
+        await emulateScheme(page, 'light');
+        assert.equal((await shown()).theme, 'dark', 'an explicit choice ignores the system scheme');
+        await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+        assert.equal(await other.locator('#theme-button').textContent(), '테마: 다크', 'the other tab follows the choice');
+        await other.close();
+        // 3: back to system. Nothing stays stored, and the page follows the OS scheme again.
+        await button.click();
+        assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#f6f7f5', background:LIGHT, announced:'테마: 시스템(라이트)'});
+        await page.emulateMedia({colorScheme:'dark'});
+        await waitTheme('dark');
+        assert.equal((await shown()).label, '테마: 시스템(다크)');
+        assert.equal(await page.locator('#theme-button').getAttribute('title'), '누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.');
+        assertCleanRun(observer);
+      });
+    });
+
+    test('the theme button still switches the page when browser storage is blocked', async t => {
+      await withPage(t, {...options, colorScheme:'light'}, async ({page, observer}) => {
+        await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}));
+        await openGenerator(page);
+        const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+        assert.equal(await theme(), 'light');
+        await page.locator('#theme-button').click();
+        assert.equal(await theme(), 'light', 'system → light');
+        await page.locator('#theme-button').click();
+        assert.equal(await theme(), 'dark');
+        assert.equal(await page.locator('#theme-button').textContent(), '테마: 다크');
         assertCleanRun(observer);
       });
     });
@@ -315,7 +397,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#project-name-error').textContent(), '프로젝트 이름을 입력해주세요.');
         assert.equal(await page.locator('#project-name').getAttribute('aria-invalid'), 'true');
         const reviewed = [];
-        await assertAccessible(page, 'missing-input list', reviewed);
+        await assertAccessibleInBothThemes(page, 'missing-input list', reviewed);
         assert.equal(await page.locator('#preview-dialog').isVisible(), false);
 
         // The alert region says something only when a button asks for the list, never while typing; once its
@@ -424,7 +506,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
         await assertNoHorizontalOverflow(page, 'three agents');
         const reviewed = [];
-        await assertAccessible(page, 'three agents', reviewed);
+        await assertAccessibleInBothThemes(page, 'three agents', reviewed);
         assertCleanRun(observer);
       });
     });
@@ -446,7 +528,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual(await page.locator('#validation-errors li').allTextContents(), ['등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.']);
         assert.equal(await focusedId(page), 'mode-custom');
         const reviewed = [];
-        await assertAccessible(page, 'empty template list', reviewed);
+        await assertAccessibleInBothThemes(page, 'empty template list', reviewed);
         await page.keyboard.press('Space');
         assert.equal(await page.locator('#mode-custom').isChecked(), true);
         assert.equal(await page.locator('#role-name-A').inputValue(), '남겨 둘 역할');
@@ -477,7 +559,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual((await page.locator('#agent-cards h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
         assert.equal(await page.locator('#file-count').textContent(), '15개 파일');
         const reviewed = [];
-        await assertAccessible(page, 'template chosen', reviewed);
+        await assertAccessibleInBothThemes(page, 'template chosen', reviewed);
         await assertNoHorizontalOverflow(page, 'template chosen');
 
         await page.locator('#os-windows').check();
@@ -625,7 +707,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#preview-text').textContent(), ps1.toString('utf8'));
         assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
         const reviewed = [];
-        await assertAccessible(page, 'file preview dialog', reviewed);
+        await assertAccessibleInBothThemes(page, 'file preview dialog', reviewed);
         await page.keyboard.press('Escape');
         await preview.waitFor({state:'hidden'});
         assert.equal(await focusedId(page), 'preview-package');
@@ -668,7 +750,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(node.description, /B 담당 모델 ID가 올바르지 않습니다/);
         assert.equal(await model.getAttribute('aria-invalid'), 'true');
         const reviewed = [];
-        await assertAccessible(page, 'wrong model value', reviewed);
+        await assertAccessibleInBothThemes(page, 'wrong model value', reviewed);
         await assertNoHorizontalOverflow(page, 'wrong model value');
         await model.fill('gpt-5');
         assert.equal(await error.isVisible(), false);
@@ -789,7 +871,7 @@ describe('response headers (dist/_headers)', () => {
       await page.evaluate(() => document.fonts.ready);
       const expected = headersFor(server.rules, '/');
       for (const name of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy']) assert.ok(expected[name], name + ' comes from dist/_headers');
-      for (const pathname of ['/', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
+      for (const pathname of ['/', '/theme.js', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
         assert.ok(responses.has(pathname), pathname + ' was loaded');
         const headers = await responses.get(pathname).allHeaders();
         for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);

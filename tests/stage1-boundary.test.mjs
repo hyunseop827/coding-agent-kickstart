@@ -65,10 +65,11 @@ test('no stage-2 web module, script or server file imports a stage-1 module',()=
     for(const specifier of specifiers(read(file)))assert.doesNotMatch(specifier,/(?:^|\/)stage1-[^/]*$/,`${path.relative(root,file)} imports ${specifier}`);
 });
 
-test('the stage-1 page loads only stage1-app.mjs, whose whole import graph is stage-1 modules',()=>{
+test('the stage-1 page loads only theme.js and stage1-app.mjs, whose whole import graph is stage-1 modules',()=>{
   const html=read(path.join(web,'index.html'));
   const scripts=[...html.matchAll(/<script\b([^>]*)>/g)].map(match=>/\bsrc="([^"]*)"/.exec(match[1])?.[1]??null);
-  assert.deepEqual(scripts,['./stage1-app.mjs'],'one module script and nothing inline');
+  assert.deepEqual(scripts,['./theme.js','./stage1-app.mjs'],'the classic theme script, then the one module script; nothing inline');
+  assert.doesNotMatch(read(path.join(web,'theme.js')),/\b(?:import|export)\b/,'theme.js is a classic script that loads nothing');
   assert.doesNotMatch(html,/importmap|modulepreload/,'no other module named by the page');
   const graph=new Set(),queue=['stage1-app.mjs'];
   while(queue.length){const current=queue.shift();if(graph.has(current))continue;graph.add(current);queue.push(...localImports(current));}

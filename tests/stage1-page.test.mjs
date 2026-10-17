@@ -80,9 +80,9 @@ test('the page controls follow the order of validateStage1, so the missing-input
   for(const id of AGENT_IDS)assert.ok(at('cli-'+id)<at('model-'+id)&&at('model-'+id)<(AGENT_IDS[AGENT_IDS.indexOf(id)+1]?at('cli-'+AGENT_IDS[AGENT_IDS.indexOf(id)+1]):Infinity));
 });
 
-test('the page loads only its stylesheet and stage1-app.mjs, inside the site policy, and says nothing about the stage-2 start',()=>{
+test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside the site policy, and says nothing about the stage-2 start',()=>{
   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-  assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['type="module" src="./stage1-app.mjs"','']]);
+  assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['src="./theme.js"',''],['type="module" src="./stage1-app.mjs"','']]);
   assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(([tag])=>tag),['<link rel="icon" href="data:,">','<link rel="stylesheet" href="./style.css">']);
   assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
   assert.doesNotMatch(html,/[/"]app\.mjs"|package\.mjs|records\.mjs|connection\.css|-template\.mjs/);

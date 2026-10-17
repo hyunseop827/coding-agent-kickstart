@@ -109,7 +109,7 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
     if(!url.pathname.startsWith(prefix)){response.writeHead(404);response.end();return;}
     const relative=url.pathname.slice(prefix.length)||'index.html';
     if(!built.files.includes(relative)){response.writeHead(404);response.end();return;}
-    const type=relative.endsWith('.mjs')?'text/javascript':relative.endsWith('.css')?'text/css':'text/html';
+    const type=relative.endsWith('.mjs')||relative.endsWith('.js')?'text/javascript':relative.endsWith('.css')?'text/css':'text/html';
     response.writeHead(200,{'Content-Type':type});response.end(await readFile(path.join(built.outputDir,relative)));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -118,7 +118,7 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
   const html=await(await fetch(base)).text();
   // The empty data: icon is not a request; every file the page loads is relative.
   const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>url!=='data:,');
-  assert.deepEqual(assets,['./style.css','./stage1-app.mjs'],'the stage-1 page loads its stylesheet and its own controller only');
+  assert.deepEqual(assets,['./theme.js','./style.css','./stage1-app.mjs'],'the stage-1 page loads its theme script, stylesheet and own controller only');
   for(const asset of assets){assert.ok(asset.startsWith('./'),'browser assets must use relative URLs');const response=await fetch(new URL(asset,base));assert.equal(response.status,200,asset);}
   assert.equal(await readFile(path.join(built.outputDir,'index.html'),'utf8'),await readFile(path.join(root,'web','index.html'),'utf8'));
   assert.equal((await fetch(new URL('/api/auth/session',base))).status,404,'the fixture hosts files only');

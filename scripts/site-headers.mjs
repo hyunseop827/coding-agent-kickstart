@@ -5,7 +5,7 @@
 // publish a web/_headers file, and server/wrangler.portable.jsonc would apply it to its own
 // assets), so stage 2 keeps its current behaviour.
 //
-// The policy allows only what the generator page uses today: same-origin module scripts,
+// The policy allows only what the generator page uses today: same-origin classic and module scripts,
 // stylesheets and fonts, the empty data: favicon in index.html, ZIP and JSON downloads made
 // from blob: URLs (a download is not a fetch, so no connect-src is needed), and no network
 // requests at all. Turning on WEB_RECORDS_AVAILABLE in web/features.mjs makes the page call
