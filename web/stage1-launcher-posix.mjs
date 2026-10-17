@@ -1,24 +1,26 @@
 import {AGENT_IDS,AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT as TRUST_HINT,CLI_CHOICES,CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
-import {isSafePrompt} from './stage1-prompts.mjs';
+import {isSafePrompt,IDENTITY_FLAGS,CODEX_IDENTITY_KEY} from './stage1-prompts.mjs';
 
 /** Stage-1 POSIX sh scripts (docs/STAGE1_DESIGN.md 6). The launcher embeds spec tokens only (agent
- * IDs, CLI names, model IDs, fixed ASCII prompts and .workflow paths); menu labels are read from
- * .workflow/start/menu.txt at run time and printed as they are. */
+ * IDs, CLI names, model IDs, fixed ASCII prompts and identity text, and file paths); menu labels are
+ * read from .workflow/start/menu.txt at run time and printed as they are. */
 export const POSIX_ENV_VARS=AGENT_SESSION_ENV_VARS;
 const sq=value=>"'"+value.replaceAll("'","'\\''")+"'";
 // String.raw cannot hold a bare `${`, so the sh source writes ${D}{x} for the sh expansion ${x}.
 const D='$';
 const DOC=/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
 const docs=list=>Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOC.test(item));
+// The CLI's own instructions flag and its value (stage1-prompts.mjs identityArgs).
+const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
 
 function checked(spec){
   const agents=spec?.agents;
   const ok=spec?.os==='macos'&&spec.contextMarker===CONTEXT_MARKER&&Array.isArray(agents)&&agents.length>=1&&agents.length<=3&&spec.hasMenu===(agents.length>1)
     &&agents.every((agent,index)=>agent?.id===AGENT_IDS[index]&&CLI_CHOICES.includes(agent.cli)&&(agent.model===null||typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model))
-      &&isSafePrompt(agent.windowPrompt)&&docs(agent.documents?.window)
+      &&identity(agent.cli,agent.identityArgs)&&isSafePrompt(agent.windowPrompt)&&docs(agent.documents?.window)
       &&(agents.length>1?isSafePrompt(agent.setupPrompt)&&docs(agent.documents.setup):agent.setupPrompt===null&&agent.documents.setup===null));
   if(!ok)throw new Error('Invalid stage-1 launcher spec.');
-  const files=[...new Set(agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup??[])]).map(item=>'.workflow/'+item))];
+  const files=['AGENTS.md',...new Set(agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup??[])]).map(item=>'.workflow/'+item))];
   if(spec.hasMenu)files.push('.workflow/start/menu.txt');
   return {agents,multi:spec.hasMenu,files,clis:[...new Set(agents.map(agent=>agent.cli))]};
 }
@@ -27,7 +29,7 @@ function checked(spec){
  * context (setup session in this terminal), then one Terminal window per agent. */
 export function posixLauncher(spec){
   const {agents,multi,files,clis}=checked(spec),ids=agents.map(agent=>agent.id),claude=clis.includes('claude');
-  const loads=agents.map(agent=>`    ${agent.id}) CLI=${agent.cli} MODEL=${sq(agent.model??'')} WINDOW_PROMPT=${sq(agent.windowPrompt)}${multi?' SETUP_PROMPT='+sq(agent.setupPrompt):''} ;;`).join('\n');
+  const loads=agents.map(agent=>`    ${agent.id}) CLI=${agent.cli} MODEL=${sq(agent.model??'')} ID_FLAG=${sq(agent.identityArgs[0])} ID_TEXT=${sq(agent.identityArgs[1])} WINDOW_PROMPT=${sq(agent.windowPrompt)}${multi?' SETUP_PROMPT='+sq(agent.setupPrompt):''} ;;`).join('\n');
   const picks=agents.map((agent,index)=>`      ${index?'':"''|"}${index+1}|${agent.id}|${agent.id.toLowerCase()}) PICK=${agent.id} ;;`).join('\n');
   const setup=multi?String.raw`
 # Two or three agents: the chosen agent writes PROJECT_CONTEXT.md in this terminal first.
@@ -58,6 +60,7 @@ ${picks}
     "${TRUST_HINT}" ''
   set -- "$SETUP_PROMPT"
   if [ -n "$MODEL" ]; then set -- --model "$MODEL" "$@"; fi
+  set -- "$ID_FLAG" "$ID_TEXT" "$@"
   # An empty handler (not an ignore) keeps this script alive on Ctrl+C; the CLI still gets SIGINT.
   trap ':' INT
   (clean_env; exec "$P" "$@")
@@ -167,6 +170,8 @@ ask_yes_no(){
 write_command(){
   load_agent "$1"; cli_path "$CLI"
   quote "$P"; run=$Q
+  # The agent ID as the CLI's own instructions too, so /clear, /new and compaction keep it.
+  quote "$ID_FLAG"; run="$run $Q"; quote "$ID_TEXT"; run="$run $Q"
   if [ -n "$MODEL" ]; then quote "$MODEL"; run="$run --model $Q"; fi
   quote "$WINDOW_PROMPT"; run="$run $Q"
   # Terminal starts the window from its own environment, not this one: the PATH the CLI was found
@@ -185,7 +190,7 @@ write_command(){
     'case $0 in */*) d=${D}{0%/*} ;; *) d=. ;; esac' \
     'unset CDPATH' \
     'cd -- "$d/../../.." || exit 1' \
-    "[ -f .workflow/START-$1.md ] || { printf '%s\\n' '프로젝트 폴더를 찾지 못했습니다. 프로젝트 폴더에서 ./workflow 를 다시 실행하세요.' >&2; exit 1; }" \
+    "[ -f .workflow/agents/$1.md ] || { printf '%s\\n' '프로젝트 폴더를 찾지 못했습니다. 프로젝트 폴더에서 ./workflow 를 다시 실행하세요.' >&2; exit 1; }" \
     "unset $ENV_VARS" \
     'if [ "$TERM" = dumb ]; then unset TERM; fi' \
     'if [ "${D}{GIT_EDITOR-}" = true ]; then unset GIT_EDITOR; fi' \

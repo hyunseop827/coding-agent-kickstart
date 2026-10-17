@@ -21,11 +21,17 @@ const DASH=hostTool('dash'),BASH=hostTool('bash'),ZSH=hostTool('zsh');
 const SHELLS=[null,...[DASH,BASH,ZSH].filter(Boolean)];
 const shellName=shell=>shell?path.basename(shell):'/bin/sh';
 
+const LANGUAGE='Respond to the user in the language of the project documents.';
 const PROMPT={
-  claudeWindow:id=>`Use your Read tool to read .workflow/START-${id}.md and follow its startup instructions. Read the files it lists with the Read tool, not with shell commands. Respond to the user in the language of the project documents.`,
-  codexWindow:id=>`Read .workflow/START-${id}.md and follow its startup instructions. Respond to the user in the language of the project documents.`,
-  claudeSetup:'Use your Read tool to read .workflow/CONTEXT-SETUP.md and follow its instructions. Read the files it lists with the Read tool, not with shell commands. Respond to the user in the language of the project documents.',
-  codexSetup:'Read .workflow/CONTEXT-SETUP.md and follow its instructions. Respond to the user in the language of the project documents.',
+  claudeWindow:id=>`You are agent ${id}. Follow the startup steps in AGENTS.md as agent ${id}. Read the documents with your Read tool, not with shell commands. ${LANGUAGE}`,
+  codexWindow:id=>`You are agent ${id}. Follow the startup steps in AGENTS.md as agent ${id}. ${LANGUAGE}`,
+  claudeSetup:id=>`You are agent ${id}. The project description is empty and you are its setup agent: read .workflow/PROJECT_CONTEXT.md with your Read tool, not with shell commands, and follow its setup steps now. ${LANGUAGE}`,
+  codexSetup:id=>`You are agent ${id}. The project description is empty and you are its setup agent: read .workflow/PROJECT_CONTEXT.md and follow its setup steps now. ${LANGUAGE}`,
+};
+// The agent ID as the CLI's own instructions, before every other argument (setup session and windows).
+const IDENTITY=(cli,id)=>{
+  const text=`You are workflow agent ${id} in this project folder. Follow AGENTS.md as agent ${id}. Your role document is .workflow/agents/${id}.md.`;
+  return cli==='claude'?['--append-system-prompt',text]:['-c','developer_instructions='+text];
 };
 // Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
 const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
@@ -74,7 +80,10 @@ test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh wit
   for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'}]},
     edit(1,{model:"x' ; touch pwned ; '"}),edit(0,{windowPrompt:'Read $(touch pwned)'}),edit(0,{setupPrompt:null}),edit(0,{id:'B'}),edit(0,{cli:'sh'}),
     edit(0,{documents:{...spec.agents[0].documents,window:['../outside.md']}}),edit(0,{documents:{...spec.agents[0].documents,setup:['a b.md']}}),
-    {...solo,hasMenu:true},{...solo,agents:[{...solo.agents[0],setupPrompt:PROMPT.codexSetup}]},null,undefined])
+    // The identity arguments: the CLI's own flag, safe text, and for Codex the developer_instructions key.
+    edit(0,{identityArgs:null}),edit(0,{identityArgs:['-c',spec.agents[0].identityArgs[1]]}),edit(0,{identityArgs:[spec.agents[0].identityArgs[0],"You are A' ; touch pwned ; '"]}),
+    edit(1,{identityArgs:['-c','model=x']}),edit(1,{identityArgs:[...spec.agents[1].identityArgs,'extra']}),
+    {...solo,hasMenu:true},{...solo,agents:[{...solo.agents[0],setupPrompt:PROMPT.codexSetup("A")}]},null,undefined])
     assert.throws(()=>posixLauncher(broken),/Invalid stage-1 launcher spec/);
 });
 
@@ -174,12 +183,12 @@ test('--dry-run prints the plan for 1-3 agents, CLI mixes and model IDs, and wri
 
 test('a missing required file stops before the CLI check, listing every missing file',{skip},t=>{
   const s=project(t,{state:{count:2}});
-  unlinkSync(path.join(s.root,'.workflow/START-B.md'));unlinkSync(path.join(s.root,'.workflow/start/menu.txt'));
+  for(const file of ['AGENTS.md','.workflow/agents/B.md','.workflow/start/menu.txt'])unlinkSync(path.join(s.root,file));
   for(const args of [[],['--dry-run']]){
     const result=runLauncher(s.root,{args,env:s.env});
     assert.equal(result.status,1);
     assert.equal(result.stdout,'');
-    assert.equal(result.stderr,'필요한 파일이 없습니다: .workflow/START-B.md\n필요한 파일이 없습니다: .workflow/start/menu.txt\nZIP을 다시 풀고 그 폴더에서 실행하세요. 창은 열지 않았습니다.\n');
+    assert.equal(result.stderr,'필요한 파일이 없습니다: AGENTS.md\n필요한 파일이 없습니다: .workflow/agents/B.md\n필요한 파일이 없습니다: .workflow/start/menu.txt\nZIP을 다시 풀고 그 폴더에서 실행하세요. 창은 열지 않았습니다.\n');
   }
   assert.deepEqual(calls(s.log),[]);
   assert.ok(!existsSync(path.join(s.root,'.workflow/runtime')));
@@ -208,7 +217,7 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
   writeFileSync(local,readFileSync(path.join(bin,'claude')));chmodSync(local,0o755);
   assert.ok(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout).some(([key,value])=>key==='path.claude'&&value===local));
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
-  assert.equal(commandTail(readFileSync(commandPath(s.real,'A'),'utf8')).cli,`${sq(local)} ${sq(PROMPT.claudeWindow('A'))}`);
+  assert.equal(commandTail(readFileSync(commandPath(s.real,'A'),'utf8')).cli,[local,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
   // The older local install (~/.claude/local/claude) is often only a shell alias, which sh never sees.
   const older=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
   const legacy=path.join(older.home,'.claude/local/claude');
@@ -216,7 +225,7 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
   writeFileSync(legacy,readFileSync(path.join(bin,'claude')));chmodSync(legacy,0o755);
   assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy);
   assert.equal(runLauncher(older.root,{env:older.env}).status,0);
-  assert.equal(commandTail(readFileSync(commandPath(older.real,'A'),'utf8')).cli,`${sq(legacy)} ${sq(PROMPT.claudeWindow('A'))}`);
+  assert.equal(commandTail(readFileSync(commandPath(older.real,'A'),'utf8')).cli,[legacy,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
   // ~/.local/bin comes first; a non-executable file does not count.
   const first=path.join(older.home,'.local/bin/claude');
   mkdirSync(path.dirname(first),{recursive:true});writeFileSync(first,'#!/bin/sh\n');
@@ -294,7 +303,7 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
   assert.deepEqual(openEnv,[['PATH'],['PATH'],['PATH']]);
   assert.ok(result.stdout.trimEnd().endsWith(CLAUDE_TRUST_HINT),'a Claude Code window: the trust hint ends the summary');
   assert.deepEqual(added(before,tree(s.root)),['.workflow/runtime/','.workflow/runtime/start/',...['A','B','C'].map(id=>`.workflow/runtime/start/${id}.command`)],'runtime files only');
-  const expected={A:['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')],B:[PROMPT.codexWindow('B')],C:['--model','openai/gpt-5.1:high',PROMPT.codexWindow('C')]};
+  const expected={A:[...IDENTITY('claude','A'),'--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')],B:[...IDENTITY('codex','B'),PROMPT.codexWindow('B')],C:[...IDENTITY('codex','C'),'--model','openai/gpt-5.1:high',PROMPT.codexWindow('C')]};
   for(const [id,args] of Object.entries(expected)){
     const file=commandPath(s.real,id),text=readFileSync(file,'utf8'),tail=commandTail(text);
     assert.equal(statSync(file).mode&0o777,0o700);
@@ -348,7 +357,7 @@ test('a .command keeps the PATH ./workflow found the CLI with, for a CLI started
   assert.equal(run.status,0,run.stderr);
   assert.doesNotMatch(run.stderr,/fakenode/);
   const after=calls(s.log).slice(before);
-  assert.deepEqual(after.map(({tool,cwd,args})=>[tool,cwd,args]),[['codex',s.real,[PROMPT.codexWindow('A')]],['shell',s.real,['-i']]]);
+  assert.deepEqual(after.map(({tool,cwd,args})=>[tool,cwd,args]),[['codex',s.real,[...IDENTITY('codex','A'),PROMPT.codexWindow('A')]],['shell',s.real,['-i']]]);
 });
 
 test('a failing open is reported with the command to run by hand',{skip},t=>{
@@ -409,7 +418,7 @@ test('with a terminal, an unwritable runtime folder stops before the Git questio
 test('a .command moved out of its project stops before the CLI starts',{skip},t=>{
   const s=project(t,{state:{count:1,context:'설명'}});
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
-  // Three folders up from the copy is s.dir, which has no .workflow/START-A.md.
+  // Three folders up from the copy is s.dir, which has no .workflow/agents/A.md.
   const moved=path.join(s.dir,'a/b/c/A.command');
   mkdirSync(path.dirname(moved),{recursive:true});copyFileSync(commandPath(s.real,'A'),moved);chmodSync(moved,0o700);
   const before=calls(s.log).length;
@@ -438,7 +447,7 @@ test('a hostile project path (spaces, quotes, ’, $, backticks, ;&, Korean) rea
     const run=runCommand(s,commandPath(s.real,id),'/');
     assert.equal(run.status,0,run.stderr);
     const [call,shell]=calls(s.log).slice(-2);
-    assert.deepEqual([call.cwd,call.args],[s.real,id==='A'?['--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')]:[PROMPT.codexWindow('B')]]);
+    assert.deepEqual([call.cwd,call.args],[s.real,id==='A'?[...IDENTITY('claude','A'),'--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')]:[...IDENTITY('codex','B'),PROMPT.codexWindow('B')]]);
     assert.deepEqual([shell.tool,shell.cwd],['shell',s.real],'the shell after the CLI is in the project folder too');
   }
   for(const file of ['pwned','pwned2','pwned3','pwned4'])for(const dir of [s.dir,s.root,path.join(s.dir,parent),'/'])assert.ok(!existsSync(path.join(dir,file)),file);
@@ -544,7 +553,7 @@ test('two or three agents with an empty context: the menu from menu.txt, then th
     const setups=calls(s.log).filter(call=>call.tool!=='open');
     const index='ABC'.indexOf(pick),model=['claude-opus-4[1m]','gpt-5.1:high',''][index],cli=['claude','codex','codex'][index];
     assert.deepEqual(setups.map(({tool,cwd,args,env,tty:terminal})=>({tool,cwd,args,env,terminal})),
-      [{tool:cli,cwd:s.real,args:[...(model?['--model',model]:[]),cli==='claude'?PROMPT.claudeSetup:PROMPT.codexSetup],env:CLEAN,terminal:'yes'}],label);
+      [{tool:cli,cwd:s.real,args:[...IDENTITY(cli,pick),...(model?['--model',model]:[]),cli==='claude'?PROMPT.claudeSetup(pick):PROMPT.codexSetup(pick)],env:CLEAN,terminal:'yes'}],label);
     assert.match(output,new RegExp(`${pick} 담당과 프로젝트 설명을 정리합니다\\. 끝나면 CLI를 종료하세요\\(Claude Code는 /exit, Codex는 /quit\\)\\.`));
     assert.match(output,/- 프로젝트 설명: 정리되었습니다\./);
     assert.ok(output.includes(CLAUDE_TRUST_HINT),'the setup message carries the Claude Code trust hint');
@@ -611,7 +620,7 @@ test('Ctrl+C in a window CLI stops only the CLI; the window then stays a shell i
     const {status,output}=runInTerminal(path.dirname(file),shell?[shell,file]:[file],{env:{...s.env,SHELL:s.shell}});
     assert.equal(status,0,shellName(shell)+'\n'+output);
     assert.deepEqual(calls(s.log).filter(call=>call.tool!=='open').map(({tool,cwd,args,tty:terminal})=>[tool,cwd,args,terminal]),
-      [['codex',s.real,[PROMPT.codexWindow('A')],'yes'],['shell',s.real,['-i'],'yes']],shellName(shell));
+      [['codex',s.real,[...IDENTITY('codex','A'),PROMPT.codexWindow('A')],'yes'],['shell',s.real,['-i'],'yes']],shellName(shell));
     assert.ok(!existsSync(s.survived),shellName(shell)+': the CLI was stopped by SIGINT, not left ignoring it');
   }
 });

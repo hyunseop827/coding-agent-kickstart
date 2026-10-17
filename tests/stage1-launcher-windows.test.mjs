@@ -34,8 +34,8 @@ const fakeCli=name=>[
   'mkdir "%WS_TEST_DIR%\\call-%WS_ID%" 2>nul || goto claim',
   'set "WS_OUT=%WS_TEST_DIR%\\call-%WS_ID%\\log.txt"',
   'set "WS_CWD=other"',
-  'if exist ".workflow\\WORKFLOW.md" set "WS_CWD=root"',
-  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'].flatMap(key=>[`set "WS_V=unset"`,`if defined ${key} set "WS_V=set"`,`>>"%WS_OUT%" echo env.${key}=%WS_V%`]),
+  'if exist ".workflow\\PROJECT_CONTEXT.md" set "WS_CWD=root"',
+  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ID_FLAG','WORKFLOW_STUDIO_ID_TEXT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'].flatMap(key=>[`set "WS_V=unset"`,`if defined ${key} set "WS_V=set"`,`>>"%WS_OUT%" echo env.${key}=%WS_V%`]),
   `>>"%WS_OUT%" echo name=${name}`,
   '>>"%WS_OUT%" echo cwd=%WS_CWD%',
   '>>"%WS_OUT%" echo args=%*',
@@ -205,7 +205,7 @@ test('a full run opens one real window per agent with exact arguments and a clea
   try{await fullRun(project);}finally{closeWindows();}
 });
 async function fullRun(project){
-  writeFileSync(path.join(project.root,'AGENTS.md'),'# 규칙 😀\r\n"따옴표" \\역슬래시\\ \t탭 \u0001\u007f\u0080 \u2028 끝\n');
+  writeFileSync(path.join(project.root,'.workflow','agents','B.md'),'# 규칙 😀\r\n"따옴표" \\역슬래시\\ \t탭 \u0001\u007f\u0080 \u2028 끝\n');
   // No input: Read-Host sees the end of input, so nothing is asked, run or recorded.
   const result=project.cmd('workflow');
   assert.equal(result.status,0,result.stdout+result.stderr);
@@ -215,29 +215,31 @@ async function fullRun(project){
   const calls=await waitForCalls(project,3);
   const byPrompt=Object.fromEntries(calls.map(call=>[call.argv.at(-1),call]));
   const spec=buildStage1Spec(resolveStage1(project.state));
-  const expected=[['claude',['--model','claude-opus-4[1m]'],spec.agents[0].windowPrompt],['codex',[],spec.agents[1].windowPrompt],['claude',['--model','claude-sonnet-4-5'],spec.agents[2].windowPrompt]];
+  // The agent ID goes in first as the CLI's own instructions (--append-system-prompt, -c developer_instructions=…).
+  const [a,b,c]=spec.agents;
+  const expected=[['claude',[...a.identityArgs,'--model','claude-opus-4[1m]'],a.windowPrompt],['codex',[...b.identityArgs],b.windowPrompt],['claude',[...c.identityArgs,'--model','claude-sonnet-4-5'],c.windowPrompt]];
   for(const [name,options,prompt] of expected){
     const call=byPrompt[prompt];
     assert.ok(call,'window for '+prompt);
     assert.deepEqual({name:call.name,argv:call.argv,cwd:call.cwd},{name,argv:[...options,prompt],cwd:'root'});
     // The launcher's -ExecutionPolicy Bypass (PSExecutionPolicyPreference) never reaches a window or CLI.
-    for(const key of ['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference'])assert.equal(call['env.'+key],'unset',name+' '+key);
+    for(const key of ['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ID_FLAG','WORKFLOW_STUDIO_ID_TEXT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference'])assert.equal(call['env.'+key],'unset',name+' '+key);
     assert.equal(call['env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE'],name==='claude'?'set':'unset',name+': Claude Code keeps the Workflow title');
   }
   assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1'),
-    expectedSnapshot(project.root,'B',['START-B.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/B.md']));
+    expectedSnapshot(project.root,'B',['PROJECT_CONTEXT.md','agents/B.md']));
 }
 
 test('context <ID> writes the snapshot the JS cross-check expects for Korean and emoji documents',{skip:SKIP},t=>{
   const project=setup(t,windowsState({count:2,clis:['claude','codex'],context:'한국어 설명 😀\r\n둘째 줄'}));
-  writeFileSync(path.join(project.root,'CLAUDE.md'),'\uFEFF# 클로드 😀\n\u0000\u001f\u2029');
+  writeFileSync(path.join(project.root,'.workflow','agents','B.md'),'\uFEFF# 역할 😀\n\u0000\u001f\u2029');
   const result=project.cmd('workflow context B');
   assert.equal(result.status,0,result.stdout+result.stderr);
   assert.equal(result.stdout.trim(),'.workflow/runtime/context/B.json');
   const written=readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1');
-  assert.equal(written,expectedSnapshot(project.root,'B',['START-B.md','PROJECT_CONTEXT.md','WORKFLOW.md','agents/B.md']));
+  assert.equal(written,expectedSnapshot(project.root,'B',['PROJECT_CONTEXT.md','agents/B.md']));
   assert.match(written,/^[\x00-\x7f]*$/);
-  assert.deepEqual(JSON.parse(written).missingOptionalDocuments,['AGENTS.md','PROJECT_CONTEXT.md','CONVENTIONS.md']);
+  assert.deepEqual(JSON.parse(written).documents.map(item=>item.path),['.workflow/PROJECT_CONTEXT.md','.workflow/agents/B.md']);
 });
 
 test('a missing CLI stops before Git and windows; a .ps1 shim is not a CLI',{skip:SKIP},t=>{
@@ -260,8 +262,8 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   assert.ok(!existsSync(path.join(project.logs,'git.log')));
   let calls=project.calls().map(parseCall);
   assert.deepEqual(calls.map(call=>[call.name,call.argv,call.cwd,call['env.CLAUDECODE'],call['env.TERM'],call['env.PSExecutionPolicyPreference']]),
-    [['codex',[buildStage1Spec(resolveStage1(project.state)).agents[1].setupPrompt],'root','unset','unset','unset']]);
-  assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),expectedSnapshot(project.root,'B',['CONTEXT-SETUP.md','PROJECT_CONTEXT.md','WORKFLOW.md']));
+    [['codex',[...buildStage1Spec(resolveStage1(project.state)).agents[1].identityArgs,buildStage1Spec(resolveStage1(project.state)).agents[1].setupPrompt],'root','unset','unset','unset']]);
+  assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),expectedSnapshot(project.root,'B',['PROJECT_CONTEXT.md','agents/B.md']));
   assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','context','B.json')),'no window snapshot when no window opens');
   // A fresh folder: Enter accepts git init, Enter picks A, and an unanswered [y/N] keeps the windows closed.
   const second=setup(t,windowsState({count:2,clis:['claude','codex']}));
@@ -269,7 +271,7 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   assert.equal(result.status,1,result.stdout+result.stderr);
   assert.equal(readFileSync(path.join(second.logs,'git.log'),'utf8').trim(),'git init -q');
   calls=second.calls().map(parseCall);
-  assert.deepEqual(calls.map(call=>[call.name,call.argv]),[['claude',[buildStage1Spec(resolveStage1(second.state)).agents[0].setupPrompt]]]);
+  assert.deepEqual(calls.map(call=>[call.name,call.argv]),[['claude',[...buildStage1Spec(resolveStage1(second.state)).agents[0].identityArgs,buildStage1Spec(resolveStage1(second.state)).agents[0].setupPrompt]]]);
   // Three answers that name no agent stop the run.
   unlinkSync(path.join(second.logs,'git.log'));
   mkdirSync(path.join(second.root,'.git'));

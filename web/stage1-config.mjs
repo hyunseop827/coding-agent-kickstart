@@ -1,4 +1,4 @@
-import {STAGE1_TEMPLATES,validateTemplates,roleNameError,roleDocumentError,hasControlCharacter,hasBrokenCharacter,BROKEN_NOTE,codePointLength,TEXT_MAX} from './stage1-templates.mjs';
+import {STAGE1_TEMPLATES,validateTemplates,roleNameError,roleDocumentError,hasControlCharacter,hasBrokenCharacter,BROKEN_NOTE,codePointLength,TEXT_MAX,COMMON_MAX} from './stage1-templates.mjs';
 
 /** Stage-1 page state and its resolved download form (docs/STAGE1_DESIGN.md 3.3). */
 export const STAGE1_FORMAT='workflow-studio.stage1';
@@ -106,7 +106,7 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
       add(`agents.${id}.roleName`,roleNameError(state.agents[id].roleName,`${id} 담당 역할 이름`));
       add(`agents.${id}.roleDocument`,roleDocumentError(state.agents[id].roleDocument,`${id} 담당 역할 문서`));
     }
-    if(state.commonInstructions.length>TEXT_MAX)add('commonInstructions','공통 지침은 100,000자 이하로 입력해주세요.');
+    if(state.commonInstructions.length>COMMON_MAX)add('commonInstructions','공통 지침은 5,000자 이하로 입력해주세요.');
     else if(hasBrokenCharacter(state.commonInstructions))add('commonInstructions',`공통 지침에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
   }
   for(const id of ids){

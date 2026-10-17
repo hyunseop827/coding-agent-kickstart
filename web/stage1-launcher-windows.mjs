@@ -1,5 +1,5 @@
 import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
-import {isSafePrompt} from './stage1-prompts.mjs';
+import {isSafePrompt,IDENTITY_FLAGS,CODEX_IDENTITY_KEY} from './stage1-prompts.mjs';
 
 /** Stage-1 Windows scripts (docs/STAGE1_DESIGN.md 7): workflow.cmd starts .workflow/start/launch.ps1
  * with Windows PowerShell 5.1. The scripts hold validated spec tokens and fixed text only; paths
@@ -95,29 +95,32 @@ export const WINDOW_CHILD_SCRIPT=[
   '$c = $env:WORKFLOW_STUDIO_CLI',
   '$m = $env:WORKFLOW_STUDIO_MODEL',
   '$p = $env:WORKFLOW_STUDIO_PROMPT',
+  '$f = $env:WORKFLOW_STUDIO_ID_FLAG',
+  '$i = $env:WORKFLOW_STUDIO_ID_TEXT',
   '$t = $env:WORKFLOW_STUDIO_TITLE',
   '$r = $env:WORKFLOW_STUDIO_ROOT',
-  "foreach ($n in @('CLI', 'MODEL', 'PROMPT', 'TITLE', 'ROOT')) { Remove-Item -LiteralPath ('Env:WORKFLOW_STUDIO_' + $n) -ErrorAction SilentlyContinue }",
+  "foreach ($n in @('CLI', 'MODEL', 'PROMPT', 'ID_FLAG', 'ID_TEXT', 'TITLE', 'ROOT')) { Remove-Item -LiteralPath ('Env:WORKFLOW_STUDIO_' + $n) -ErrorAction SilentlyContinue }",
   'if ($t) { try { $Host.UI.RawUI.WindowTitle = $t } catch {} }',
   "if ($r) { try { Set-Location -LiteralPath $r -ErrorAction Stop } catch { $c = $null } }",
-  "if ($c -and $p) { if ($m) { & $c --model $m $p } else { & $c $p } } else { Write-Host 'Workflow Studio: the start values are missing. Run ./workflow again in the project folder.' }",
+  "if ($c -and $p -and $f -and $i) { if ($m) { & $c $f $i --model $m $p } else { & $c $f $i $p } } else { Write-Host 'Workflow Studio: the start values are missing. Run ./workflow again in the project folder.' }",
 ].join('\n')+'\n';
 export const WINDOW_CHILD_COMMAND=encodePowerShellCommand(WINDOW_CHILD_SCRIPT);
 
 const AGENT_IDS=['A','B','C'];
 const DOCUMENT=/^(?:agents\/)?[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/;
-const ROOT_DOCUMENT=/^[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/;
 const invalid=()=>{throw new Error('Invalid Windows launcher spec.');};
 const documents=(list,expected)=>expected?Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOCUMENT.test(item)):list===null;
 const prompt=(text,expected)=>expected?isSafePrompt(text):text===null;
+// The CLI's own instructions flag and its value (stage1-prompts.mjs identityArgs).
+const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
 /** Defense in depth: only the shape buildStage1Spec makes is accepted. */
 function checkSpec(spec){
   if(spec?.os!=='windows'||spec.contextMarker!==CONTEXT_MARKER||!Array.isArray(spec.agents)||spec.agents.length<1||spec.agents.length>3)invalid();
   const multi=spec.agents.length>1;
-  if(spec.hasMenu!==multi||!Array.isArray(spec.optionalRootDocuments)||!spec.optionalRootDocuments.every(item=>typeof item==='string'&&ROOT_DOCUMENT.test(item)))invalid();
+  if(spec.hasMenu!==multi)invalid();
   spec.agents.forEach((agent,index)=>{
     if(agent?.id!==AGENT_IDS[index]||!['claude','codex'].includes(agent.cli)||agent.model!==null&&!(typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model)))invalid();
-    if(!prompt(agent.windowPrompt,true)||!prompt(agent.fallbackWindowPrompt,true)||!prompt(agent.setupPrompt,multi)||!prompt(agent.fallbackSetupPrompt,multi))invalid();
+    if(!identity(agent.cli,agent.identityArgs)||!prompt(agent.windowPrompt,true)||!prompt(agent.fallbackWindowPrompt,true)||!prompt(agent.setupPrompt,multi)||!prompt(agent.fallbackSetupPrompt,multi))invalid();
     if(!documents(agent.documents?.window,true)||!documents(agent.documents?.setup,multi))invalid();
   });
   return multi;
@@ -134,11 +137,12 @@ const list=values=>'@('+values.map(literal).join(', ')+')';
 function dataBlock(spec,multi){
   const agents=spec.agents.map(agent=>'  @{ '+[
     ['Id',literal(agent.id)],['Cli',literal(agent.cli)],['Model',literal(agent.model)],['Snapshot',literal(agent.cli==='codex')],
+    ['IdFlag',literal(agent.identityArgs[0])],['IdText',literal(agent.identityArgs[1])],
     ['WindowPrompt',literal(agent.windowPrompt)],['FallbackWindowPrompt',literal(agent.fallbackWindowPrompt)],
     ['SetupPrompt',literal(agent.setupPrompt)],['FallbackSetupPrompt',literal(agent.fallbackSetupPrompt)],
     ['WindowDocuments',list(agent.documents.window)],['SetupDocuments',agent.documents.setup?list(agent.documents.setup):'$null'],
   ].map(([key,value])=>key+' = '+value).join('; ')+' }');
-  const required=[...new Set(spec.agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup||[])]).map(item=>'.workflow/'+item))];
+  const required=['AGENTS.md',...new Set(spec.agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup||[])]).map(item=>'.workflow/'+item))];
   if(multi)required.push('.workflow/start/menu.txt');
   return [
     '$Marker = '+literal(spec.contextMarker),
@@ -146,7 +150,6 @@ function dataBlock(spec,multi){
     agents.join(',\n'),
     ')',
     '$Clis = '+list([...new Set(spec.agents.map(agent=>agent.cli))]),
-    '$OptionalRootDocuments = '+list(spec.optionalRootDocuments),
     '$RequiredFiles = '+list(required),
     '$HasMenu = '+literal(multi),
     '$ChildCommand = '+literal(WINDOW_CHILD_COMMAND),
@@ -164,7 +167,7 @@ const BODY=String.raw`
 $LF = [string][char]10
 $CliLabels = @{ claude = 'Claude Code'; codex = 'Codex' }
 $SessionVariables = @(${AGENT_SESSION_ENV_VARS.map(name=>"'"+name+"'").join(', ')})
-$StartVariables = @('WORKFLOW_STUDIO_CLI', 'WORKFLOW_STUDIO_MODEL', 'WORKFLOW_STUDIO_PROMPT', 'WORKFLOW_STUDIO_TITLE', 'WORKFLOW_STUDIO_ROOT')
+$StartVariables = @('WORKFLOW_STUDIO_CLI', 'WORKFLOW_STUDIO_MODEL', 'WORKFLOW_STUDIO_PROMPT', 'WORKFLOW_STUDIO_ID_FLAG', 'WORKFLOW_STUDIO_ID_TEXT', 'WORKFLOW_STUDIO_TITLE', 'WORKFLOW_STUDIO_ROOT')
 $LauncherVariables = @('PSExecutionPolicyPreference')
 $ContextFile = '.workflow/PROJECT_CONTEXT.md'
 $DeclinedMarker = '.workflow/runtime/state/git-init-declined'
@@ -286,19 +289,11 @@ function ConvertTo-JsonLines([string]$Text) {
 # Writes the ASCII-escaped document bundle for a Codex agent. Returns $null, or why it failed.
 function Write-Snapshot([string]$AgentId, $Documents, [string]$Target) {
   if (Test-Path -LiteralPath $Target -PathType Leaf) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue }
-  $paths = @()
-  $optional = @()
-  foreach ($document in $Documents) { $paths += ('.workflow/' + $document); $optional += $false }
-  foreach ($document in $OptionalRootDocuments) { $paths += $document; $optional += $true }
   $items = @()
-  $missing = @()
   $total = 0
-  for ($index = 0; $index -lt $paths.Count; $index++) {
-    $path = $paths[$index]
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-      if ($optional[$index]) { $missing += $path; continue }
-      return ($path + ' 파일이 없습니다.')
-    }
+  foreach ($document in $Documents) {
+    $path = '.workflow/' + $document
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return ($path + ' 파일이 없습니다.') }
     try {
       $total += (Get-Item -LiteralPath $path -Force -ErrorAction Stop).Length
       if ($total -gt $SnapshotLimit) { return '문서 합계가 2 MiB를 넘습니다.' }
@@ -312,13 +307,7 @@ function Write-Snapshot([string]$AgentId, $Documents, [string]$Target) {
   }
   $documentsJson = '[]'
   if ($items.Count -gt 0) { $documentsJson = '[' + $LF + ($items -join (',' + $LF)) + $LF + '  ]' }
-  $missingJson = '[]'
-  if ($missing.Count -gt 0) {
-    $names = @()
-    foreach ($path in $missing) { $names += ('    ' + (ConvertTo-JsonString $path)) }
-    $missingJson = '[' + $LF + ($names -join (',' + $LF)) + $LF + '  ]'
-  }
-  $json = '{' + $LF + '  "schemaVersion": 1,' + $LF + '  "agentId": ' + (ConvertTo-JsonString $AgentId) + ',' + $LF + '  "documents": ' + $documentsJson + ',' + $LF + '  "missingOptionalDocuments": ' + $missingJson + $LF + '}'
+  $json = '{' + $LF + '  "schemaVersion": 2,' + $LF + '  "agentId": ' + (ConvertTo-JsonString $AgentId) + ',' + $LF + '  "documents": ' + $documentsJson + $LF + '}'
   if ($json -cmatch '[^\x00-\x7f]') { return '사본에 ASCII가 아닌 문자가 남았습니다.' }
   try {
     $null = New-Item -ItemType Directory -Force -Path '.workflow/runtime/context' -ErrorAction Stop
@@ -491,7 +480,7 @@ else {
     Clear-SessionEnvironment
     # The CLI runs in this console; its raw input mode keeps Ctrl+C a key press for the CLI.
     $cliPath = $CliPaths[$chosen.Cli]
-    if ($chosen.Model) { & $cliPath --model $chosen.Model $prompt } else { & $cliPath $prompt }
+    if ($chosen.Model) { & $cliPath $chosen.IdFlag $chosen.IdText --model $chosen.Model $prompt } else { & $cliPath $chosen.IdFlag $chosen.IdText $prompt }
     Write-Host ''
     if (Test-ContextEmpty) {
       $answer = Read-YesNo '프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]' 'no'
@@ -525,6 +514,8 @@ foreach ($agent in $Agents) {
   $env:WORKFLOW_STUDIO_CLI = $CliPaths[$agent.Cli]
   if ($agent.Model) { $env:WORKFLOW_STUDIO_MODEL = $agent.Model }
   $env:WORKFLOW_STUDIO_PROMPT = $Prompts[$agent.Id]
+  $env:WORKFLOW_STUDIO_ID_FLAG = $agent.IdFlag
+  $env:WORKFLOW_STUDIO_ID_TEXT = $agent.IdText
   $env:WORKFLOW_STUDIO_TITLE = 'Workflow ' + $agent.Id + ' - ' + $CliLabels[$agent.Cli]
   $env:WORKFLOW_STUDIO_ROOT = $Root
   try { Start-Process -FilePath $PowerShellPath -WorkingDirectory $WorkingDirectory -ArgumentList $ChildArguments -ErrorAction Stop; $Opened += $agent.Id }

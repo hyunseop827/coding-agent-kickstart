@@ -204,7 +204,7 @@ test('a first visit opens the defaults without writing, and each change is saved
   assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,false,true]);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('cli-'+id).value),['claude','codex','claude']);
   assert.equal(page.$('template-pane').hidden,true);
-  assert.equal(page.$('file-count').textContent,'13개 파일');
+  assert.equal(page.$('file-count').textContent,'10개 파일');
   assert.equal(page.$('draft-state').textContent,'작성 중');
   assert.equal(page.$('validation-errors').hidden,true,'the list waits for the first download attempt');
 
@@ -218,7 +218,7 @@ test('a first visit opens the defaults without writing, and each change is saved
   assert.equal(page.$('folder-preview-name').textContent,'내 앱/');
   assert.equal(page.$('agent-role-A').textContent,'설계');
   assert.equal(page.$('agent-role-B').textContent,'역할 미작성');
-  assert.equal(page.$('file-count').textContent,'14개 파일','launch.ps1 joins the Windows tree');
+  assert.equal(page.$('file-count').textContent,'11개 파일','launch.ps1 joins the Windows tree');
   assert.equal(page.$('file-tree').children[0].textContent,'내 앱/','the folder is the tree root, shown once');
   assert.equal(page.$('step-run-cmd').hidden,false,'Windows also names workflow for cmd');
   assertStageTwoUntouched(page);
@@ -322,7 +322,7 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,true,true]);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,true,true]);
   assert.equal(page.saved().agents.C.roleName,'리뷰','the hidden slot keeps its text');
-  assert.equal(page.$('file-count').textContent,'9개 파일','no menu.txt or CONTEXT-SETUP.md for one agent');
+  assert.equal(page.$('file-count').textContent,'8개 파일','no menu.txt for one agent');
   await page.choose('count-3');
   assert.equal(page.$('role-name-C').value,'리뷰');assert.equal(page.$('role-doc-C').value,'리뷰 문서');
   for(const [id,control] of controls)assert.equal(page.$(id),control,id+' was not replaced');
@@ -402,7 +402,7 @@ test('download lists what is missing in screen order and focuses it, then downlo
   await page.click('preview-package');
   assert.equal(page.$('preview-dialog').open,true);
   assert.deepEqual(page.$('preview-files').children.map(button=>button.textContent),files.map(file=>file.path.slice('내 앱/'.length)));
-  assert.equal(page.$('preview-filename').textContent,'내 앱/workflow');
+  assert.equal(page.$('preview-filename').textContent,'내 앱/AGENTS.md','the preview opens on the shared work table');
   // Once the settings differ from the ZIP, the line naming it goes (the steps below follow the settings);
   // back to the same settings, it is true again.
   await page.choose('os-windows');

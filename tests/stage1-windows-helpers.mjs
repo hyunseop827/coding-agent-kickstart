@@ -40,18 +40,18 @@ export function snapshotLines(text){
   return lines;
 }
 const isFile=file=>{try{return statSync(file).isFile();}catch{return false;}};
-/** What launch.ps1 should write for `documents` (relative to .workflow/) plus the optional root documents. */
-export function expectedSnapshot(root,agentId,documents,optionalRootDocuments=['AGENTS.md','CLAUDE.md','PROJECT_CONTEXT.md','CONVENTIONS.md']){
-  const found=[],missingOptionalDocuments=[];
-  for(const [name,optional] of [...documents.map(item=>['.workflow/'+item,false]),...optionalRootDocuments.map(item=>[item,true])]){
+/** What launch.ps1 should write for `documents` (relative to .workflow/). */
+export function expectedSnapshot(root,agentId,documents){
+  const found=[];
+  for(const name of documents.map(item=>'.workflow/'+item)){
     const file=path.join(root,...name.split('/'));
-    if(!isFile(file)){if(optional){missingOptionalDocuments.push(name);continue;}throw new Error('missing '+name);}
+    if(!isFile(file))throw new Error('missing '+name);
     // Like Get-Content -Encoding UTF8: a leading BOM is dropped; invalid UTF-8 is refused.
     const content=new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(file));
     if(content.includes('�'))throw new Error('U+FFFD in '+name);
     found.push({path:name,lines:snapshotLines(content)});
   }
-  return snapshotJson({schemaVersion:1,agentId,documents:found,missingOptionalDocuments});
+  return snapshotJson({schemaVersion:2,agentId,documents:found});
 }
 
 /** PROJECT_CONTEXT.md contents and whether both launchers must call the description empty: the

@@ -36,7 +36,7 @@
    3. **Git:** Git이 있고 저장소가 아니면 `Git 저장소로 만들까요? (git init) [Y/n]`. 거절하면 다음부터 묻지 않는다. Git이 없으면 한 줄 안내만 하고 계속한다.
    4. **프로젝트 설명:** 비어 있고 담당이 2명 이상이면 "누구와 정리할까요?"(설정한 담당만, Enter=A). 고른 담당이 **지금 터미널에서** 묻고 `.workflow/PROJECT_CONTEXT.md`를 쓴다. 그 CLI를 끝낸 뒤에도 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`. 담당이 1명이면 묻지 않고, 그 담당이 창에서 시작하자마자 정리한다.
    5. **창 열기:** 담당 수만큼 새 창(macOS Terminal, Windows 기본 터미널)을 열고, 각 창에서 CLI를 웹에서 고른 모델과 첫 지시(5절)로 시작한다.
-4. 각 담당은 자기 문서를 읽고, 이해한 역할을 짧게 요약한 뒤 요청을 기다린다.
+4. 각 담당은 `AGENTS.md`(CLI가 스스로 읽음)의 시작 절차대로 프로젝트 설명과 자기 역할 문서를 읽고, 역할을 3줄 이내로 요약한 뒤 요청을 기다린다.
 5. 담당 사이 전달은 **수동**이다. 담당이 넘길 내용을 짧게 정리하면 사용자가 받을 담당의 창에 옮긴다.
 
 ### 2.3 지킬 조건
@@ -45,13 +45,12 @@
 - 더블클릭이 아니라 터미널 명령으로 실행한다. 이유: 더블클릭 실행은 OS 보안 경고에 막힌다.
 - 모델은 웹에서만 고른다. 시작할 때 묻지 않는다. 바꾸려면 CLI 안에서 `/model`.
 - 담당은 목록으로 다룬다(코드에 A/B를 고정하지 않음).
-- **ZIP 프로젝트 폴더의 `CLAUDE.md`·`AGENTS.md`:** 지금 ZIP은 만들지 않는다. **결정됨, 구현 전:** 선택된 CLI의 파일만 만든다(Claude Code 담당이 있으면 `CLAUDE.md`, Codex 담당이 있으면 `AGENTS.md`). 내용은 담당 문서로 연결하는 짧은 안내이고, 정확한 문구는 구현 때 정한다.
-  - 그 CLI의 담당이 1명이면 그 담당의 START 문서를, 2명 이상이면 그 CLI 담당만의 목록(ID·역할·START 문서)과 "첫 지시에 받은 ID를 따르고, 없으면 어느 담당인지 먼저 물으라"를 적는다.
-  - 문구는 CLI 기준으로 쓴다(예: "Claude Code 담당은 A입니다"). 이유: 다른 CLI의 담당도 이 파일을 읽을 수 있다.
-  - Windows ZIP의 `AGENTS.md`는 `.md` 대신 Codex 사본(7절)을 가리키고, 사본이 없거나 오래됐으면 `./workflow context <X>`를 먼저 실행하라고 한다.
-  - ZIP이 만든 연결 파일은 START 문서의 루트 문서 목록(4절)과 Codex 사본(7절)에서 뺀다.
-  - `./workflow`는 이 파일을 다시 쓰지 않는다. 만든 뒤에는 사용자 파일이다.
-  - 이유: CLI를 첫 지시 없이 다시 켜도 담당이 자기 문서를 찾게 하려는 것.
+- **담당이 읽는 문서는 셋이다:** `AGENTS.md`(작업 방식: 담당 표·공통 지침·규칙), `.workflow/PROJECT_CONTEXT.md`(프로젝트 설명), `.workflow/agents/<X>.md`(역할). 이유: 문서가 적어야 하고, 같은 내용을 담당마다 되풀이하지 않는다.
+- **`AGENTS.md`는 CLI가 시작할 때마다 스스로 읽는다:** Codex는 직접, Claude Code는 `CLAUDE.md`의 `@AGENTS.md` 한 줄로 읽는다(`CLAUDE.md`는 Claude Code 담당이 있을 때만 만든다). 이유: 새 대화(`/clear`·`/new`), 대화 요약, 직접 다시 켠 CLI에서도 규칙이 남는다. Claude Code는 옛 판이거나 위쪽 폴더에 `CLAUDE.md`가 있으면 `AGENTS.md`만으로는 읽지 않는다.
+- **같은 CLI의 담당도 구별한다:** 첫 지시와 CLI 자체 지침(Claude Code `--append-system-prompt`, Codex `-c developer_instructions=…`)에 담당 ID를 넣는다(5절). 이유: 같은 CLI의 담당은 같은 `AGENTS.md`를 읽는다. 자체 지침은 새 대화·요약 뒤에도 남는다(실제 CLI, 2026-10-18). ID를 모르면(직접 켠 CLI) 담당이 사용자에게 묻는다. 담당이 1명이면 A로 일한다.
+- **다시 읽기:** 시작할 때 두 `.workflow` 문서를 읽고 수정 시각을 확인해 두며, 새 작업마다 수정 시각만 보고 바뀐 문서만 다시 읽는다. 이유: 처음 한 번만 읽으면 몰래 바뀐 문서를 놓쳤고, 매번 다 읽으면 작업마다 문서 길이만큼 대화가 커졌다(실제 CLI, 2026-10-17). `AGENTS.md`를 고치면 창을 새로 연다(CLI가 시작할 때 읽음).
+- **`AGENTS.md` 크기:** 공통 지침은 5,000자까지다. 이유: Codex는 `AGENTS.md`를 모두 합쳐 32KiB까지만 읽고 넘는 부분을 말없이 자른다(소스 기준). 길이 상한을 모두 채워도 24KiB 이하인지 시험이 본다.
+- `./workflow`는 `AGENTS.md`·`CLAUDE.md`를 다시 쓰지 않는다. 만든 뒤에는 사용자 파일이다.
 
 ### 2.4 1단계에서 빼는 것
 
@@ -73,9 +72,9 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | --- | --- |
 | `stage1-config.mjs` | 상태 형식, 기본값, 정규화, 검증, 템플릿 반영(`resolveStage1`), 폴더 이름 규칙, 지울 환경변수 목록 |
 | `stage1-templates.mjs` | `STAGE1_TEMPLATES`(지금 빈 배열), 템플릿 형식 검증, 역할 이름·문서 규칙 |
-| `stage1-prompts.mjs` | 첫 지시(5절)와 `isSafePrompt` |
+| `stage1-prompts.mjs` | 첫 지시·담당 ID 지침(5절)과 `isSafePrompt` |
 | `stage1-zip.mjs` | ZIP 작성기(같은 입력이면 같은 바이트, 항목별 Unix 권한) |
-| `stage1-documents.mjs` | ZIP 안 Markdown 문서 |
+| `stage1-documents.mjs` | ZIP 안 Markdown 문서(`AGENTS.md`, `CLAUDE.md`, README, 프로젝트 설명, 역할 문서) |
 | `stage1-launcher-posix.mjs` | macOS `workflow`, Windows ZIP의 sh 안내 스텁 |
 | `stage1-launcher-windows.mjs` | Windows `workflow.cmd`·`launch.ps1`, macOS ZIP의 cmd 안내 스텁 |
 | `stage1-package.mjs` | 위를 모아 파일 목록과 ZIP을 만듦(`buildStage1Spec`, `buildStage1Zip`) |
@@ -88,7 +87,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 상태: `{format:'workflow-studio.stage1', version:1, os, project:{name, context}, mode:'custom'|'template', templateId, agentCount, commonInstructions, agents:{A:{cli, model, roleName, roleDocument}, …}}`. 숨긴 담당 칸의 내용도 남긴다(담당 수를 다시 늘리면 복원).
 - 기본값: OS 없음, 직접 작성, 담당 2명(A Claude Code, B Codex), 역할은 빈칸.
 - 정규화: 모르는 키는 버리고, 형식이 틀린 값은 기본값으로 바꾸고, 글은 그대로 둔다. 다른 형식·버전은 한국어 오류로 거부한다.
-- `resolveStage1`이 다운로드용 확정 형식을 만든다. 템플릿 모드에서는 담당 수·역할·공통 지침을 **템플릿에서만** 가져온다. CLI·모델은 두 모드 모두 화면 값이다. `.workflow/project.json`에 담는다(참고용, 실행기는 읽지 않음).
+- `resolveStage1`이 다운로드용 확정 형식을 만든다. 템플릿 모드에서는 담당 수·역할·공통 지침을 **템플릿에서만** 가져온다. CLI·모델은 두 모드 모두 화면 값이다. ZIP 문서는 이 형식으로 만든다.
 
 | 항목 | 규칙 |
 | --- | --- |
@@ -97,7 +96,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | 프로젝트 설명 | 0~100,000자. 빈 설명 표식(4절)을 어디에도 넣을 수 없다 |
 | 담당 수 | 직접 작성이면 1~3(4명은 결정됨, 구현 전) |
 | 역할 이름 | 1~40자(코드 포인트, 앞뒤 공백 제외), 한 줄, 제어문자 금지. 이유: `menu.txt`로 터미널에 그대로 출력된다 |
-| 역할 문서·공통 지침 | 역할 문서 1~100,000자(필수), 공통 지침 0~100,000자 |
+| 역할 문서·공통 지침 | 역할 문서 1~100,000자(필수), 공통 지침 0~5,000자(2.3) |
 | CLI | `claude` 또는 `codex` |
 | 모델 | 비우면 CLI 기본값. 있으면 `/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/`. Codex 담당에는 Claude Code 별칭(`sonnet` `opus` `haiku`)을 쓸 수 없다. 이유: Codex가 첫 턴에 거부한다 |
 
@@ -116,7 +115,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 {id:'review-flow',             // /^[a-z][a-z0-9-]{0,63}$/, 겹치면 안 됨
  name:'설계·구현·리뷰',          // 한 줄 1~100자
  description:'…',              // 300자 이하
- commonInstructions:'…',       // 선택, 100,000자 이하
+ commonInstructions:'…',       // 선택, 5,000자 이하
  agents:[{id:'A', roleName:'설계', roleDocument:'…'}, …]}   // id는 A부터 차례로
 ```
 
@@ -129,39 +128,40 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 | 경로 | macOS ZIP | Windows ZIP |
 | --- | --- | --- |
+| `AGENTS.md` | 작업 방식(담당 표·공통 지침·규칙) | 같음(+ Windows 명령, Codex 사본 규칙) |
+| `CLAUDE.md` | `@AGENTS.md` 한 줄(Claude Code 담당이 있을 때) | 같음 |
+| `README-workflow.md` | OS별 안내 | OS별 안내 |
 | `workflow` | 실행기(POSIX sh, LF, 0755) | 안내 스텁(sh, 0755) |
 | `workflow.cmd` | 안내 스텁("이 ZIP은 macOS용") | 진입 파일(ASCII, CRLF) |
+| `.workflow/.gitignore` | `runtime/` | `runtime/` |
+| `.workflow/PROJECT_CONTEXT.md` | 설명, 또는 빈 표식과 정리 방법 | 같음 |
+| `.workflow/agents/<X>.md` | 역할 문서 | 역할 문서 |
 | `.workflow/start/launch.ps1` | 없음 | 실행기(UTF-8 BOM, CRLF) |
 | `.workflow/start/menu.txt` | 담당 2명 이상일 때 | 담당 2명 이상일 때 |
-| `.workflow/CONTEXT-SETUP.md` | 담당 2명 이상일 때 | 담당 2명 이상일 때 |
-| `README-workflow.md` | OS별 안내 | OS별 안내 |
-| `.workflow/.gitignore` | `runtime/` | `runtime/` |
-| `.workflow/project.json` | 확정 구성 | 확정 구성 |
-| `.workflow/PROJECT_CONTEXT.md` | 설명 또는 빈 표식 | 설명 또는 빈 표식 |
-| `.workflow/WORKFLOW.md` | 공통 문서 | 공통 문서 |
-| `.workflow/agents/<X>.md` | 역할 문서 | 역할 문서 |
-| `.workflow/START-<X>.md` | 시작 안내 | 시작 안내 |
 
 - `.mjs`와 Node 실행기는 없다.
 - **모든 항목에 Unix 권한**을 기록한다(made by `0x0314`; `workflow`는 0755, 나머지 0644). 이유: macOS `/usr/bin/unzip`은 made by가 FAT인 항목의 한글 이름을 풀지 못한다.
-- **사용자가 쓴 글은 sh·cmd·ps1 원문에 넣지 않는다.** 원문에는 검증된 토큰(담당 ID, CLI 종류, 모델 ID, 담당 수)과 고정 ASCII 첫 지시만 들어간다.
+- **사용자가 쓴 글은 sh·cmd·ps1 원문에 넣지 않는다.** 원문에는 검증된 토큰(담당 ID, CLI 종류, 모델 ID, 담당 수)과 고정 ASCII 첫 지시·담당 ID 지침만 들어간다.
 - `menu.txt`: 담당 순서대로 `A · <역할 이름> (Claude Code)`(Codex는 `(Codex)`), UTF-8, LF. 실행기는 해석하지 않고 출력만 한다.
 - **빈 설명 표식:** `<!-- workflow-studio:context-empty -->`. 실행기는 이 표식이 `PROJECT_CONTEXT.md` **어디에든** 있으면 비어 있다고 본다. 이유: "한 줄 전체" 규칙은 OS마다 공백·BOM 처리가 달라 판단이 어긋났다. 설명을 정리한 담당은 파일을 다시 쓰며 표식을 지운다.
-- START 문서는 루트의 `AGENTS.md`·`CLAUDE.md`·`PROJECT_CONTEXT.md`·`CONVENTIONS.md`가 있으면 함께 읽으라고 한다(사용자 규칙).
+- **빈 `PROJECT_CONTEXT.md`:** 표식과 "정리 방법"(묻기 → 요약 확인 → 파일을 통째로 다시 쓰기)이 들어 있다. 정리한 담당이 파일을 다시 쓰면 둘 다 사라진다. 이유: 한 번만 쓰는 정리 안내를 따로 두거나 `AGENTS.md`에 넣지 않으려고(`AGENTS.md`는 모든 대화에 계속 들어간다).
 
-## 5. 첫 지시
+## 5. 첫 지시와 담당 ID 지침
 
-- 영어 한 줄, 출력 가능한 ASCII, 600자 이하. 따옴표·`$`·백틱·`%`·`!`·`^`·`&`·`|`·`<`·`>`·`;`·`\`·줄바꿈이 없고 `-`로 시작하지 않는다(`isSafePrompt`). 이유: 셸 인용과 PowerShell 5.1 인자 전달에 안전해야 한다.
+- 둘 다 영어 한 줄, 출력 가능한 ASCII, 600자 이하. 따옴표·`$`·백틱·`%`·`!`·`^`·`&`·`|`·`<`·`>`·`;`·`\`·줄바꿈이 없고 `-`로 시작하지 않는다(`isSafePrompt`). 이유: 셸 인용과 PowerShell 5.1 인자 전달에 안전해야 한다.
 - 모든 첫 지시 끝: `Respond to the user in the language of the project documents.` 이유: 첫 메시지가 영어라 담당이 영어로 답할 수 있다.
-- 모델이 있으면 첫 지시 앞에 CLI 인자 `--model <ID>`를 따로 넣는다(첫 지시 글에는 넣지 않음).
+- **담당 ID 지침:** `You are workflow agent <X> in this project folder. Follow AGENTS.md as agent <X>. Your role document is .workflow/agents/<X>.md.`를 CLI 자체 지침으로 넘긴다. Claude Code는 `--append-system-prompt <글>`, Codex는 `-c developer_instructions=<글>`.
+  - Codex는 `-c` 값을 먼저 TOML로 읽고, 실패하면 글 그대로 쓴다. 이 글은 TOML이 아니라 그대로 쓰인다. 따옴표로 감싸지 않는 이유: PowerShell 5.1이 네이티브 명령에 넘기는 인자의 따옴표를 바르게 넘기지 않는다.
+  - Codex 창에서는 사용자 설정의 `developer_instructions`가 이 글로 바뀐다(`-c`가 그 키를 덮어씀). 사용자 지침은 전역 `~/.codex/AGENTS.md`에 두면 그대로 읽힌다.
+- CLI 인자 순서: 담당 ID 지침 두 개 → (모델이 있으면) `--model <ID>` → 첫 지시. 창과 정리 세션 모두 같다.
 - 정확한 문구는 `web/stage1-prompts.mjs`가 기준이다.
 
-| 경우 | 지시 내용 |
+| 경우 | 첫 지시 |
 | --- | --- |
-| Claude Code(두 OS) | Read 도구로 `.workflow/START-<X>.md`를 읽고 따르라. 목록의 파일도 셸 명령이 아니라 Read 도구로 읽어라 |
-| Codex, macOS | `.workflow/START-<X>.md`를 읽고 따르라 |
-| Codex, Windows | `.workflow/runtime/context/<X>.json`(ASCII 사본, 7절)을 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 문서로 읽어라. 잘리면 줄 범위로 이어 읽어라. 변환·도우미 스크립트·임시 파일·문서 사본·인코딩 설정 변경 금지 |
-| 정리 세션 | 같은 형식으로 `.workflow/CONTEXT-SETUP.md`(Windows Codex는 `setup-<X>.json`)를 가리킴 |
+| Claude Code(두 OS) | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라. 문서는 셸 명령이 아니라 Read 도구로 읽어라 |
+| Codex, macOS | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라 |
+| Codex, Windows | 위와 같고, 문서는 `.workflow/runtime/context/<X>.json`(ASCII 사본, 7절)에서 읽기 전용 명령으로 읽어라. 이스케이프된 글을 그대로 문서로 읽고, 잘리면 줄 범위로 이어 읽어라. 변환·도우미 스크립트·임시 파일·문서 사본·인코딩 설정 변경 금지 |
+| 정리 세션 | 너는 담당 <X>다. 프로젝트 설명이 비어 있고 네가 정리 담당이다: `.workflow/PROJECT_CONTEXT.md`(Windows Codex는 `setup-<X>.json`)의 정리 방법을 지금 따르라 |
 | Windows Codex, 사본을 못 썼을 때 | `.md`를 UTF-8로 직접 읽으라는 대체 지시 |
 
 ## 6. macOS 실행기 (`workflow`, POSIX sh)
@@ -175,7 +175,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 1. 자기 위치로 `cd`(`pwd -P`).
 2. 인자: `--dry-run`, `--help`(OS 확인 전에 처리). 모르는 인자는 사용법과 종료 코드 2.
 3. OS: `Darwin`만 진행. Git Bash류는 "이 ZIP은 macOS용입니다…", `Linux`는 "준비 중".
-4. 필수 파일: 담당 문서와 (담당 2명 이상이면) `menu.txt`. 없으면 전부 알리고 멈춘다.
+4. 필수 파일: `AGENTS.md`, `.workflow/PROJECT_CONTEXT.md`, 담당마다 `.workflow/agents/<X>.md`, (담당 2명 이상이면) `menu.txt`. 없으면 전부 알리고 멈춘다.
 5. CLI: PATH → (Claude Code만) `$HOME/.local/bin/claude` → `$HOME/.claude/local/claude`. 이유: 셸 별칭은 `/bin/sh`가 보지 않는다.
 6. (실제 실행만) `.workflow/runtime/start`를 만들고 쓸 수 있는지 확인. 실패하면 종료 코드 1. 이유: Git 질문과 정리 대화를 다 마친 뒤 멈추지 않게.
 7. Git → 8. 프로젝트 설명 → 9. 창 열기.
@@ -199,7 +199,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 모두 쓴 뒤에 연다. 하나라도 못 쓰면 창을 하나도 열지 않는다.
 - `open -a Terminal <절대경로>`로 연다. osascript는 쓰지 않는다. 이유: Apple Events 권한 창.
 - `open`을 못 하면 그 `.command`를 직접 실행할 명령으로 보여 준다.
-- `.command` 내용 순서: 프로젝트 루트로 `cd` → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → `exec "${SHELL:-/bin/sh}" -i`.
+- `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → `exec "${SHELL:-/bin/sh}" -i`.
 - 이유:
   - **PATH:** Terminal 창은 `./workflow`의 환경을 물려받지 않는다. npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
   - **CLI를 자식으로 실행한 뒤 셸:** Terminal은 `.command` 뒤에 `; exit`을 붙인다. CLI가 끝나도 창이 프로젝트 폴더의 셸로 남게 한다.
@@ -236,7 +236,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - UTF-8 **BOM 포함**, CRLF. 이유: 5.1은 BOM 없는 파일을 ANSI로 읽는다.
 - 제한 언어 모드에서 도는 구문만 쓴다: cmdlet, 기본 연산자, `[string] [char] [int] [bool]` 변환, `Trim` `Contains` `ToCharArray`. .NET 정적 호출·`::new`·`Add-Type`·`New-Object`·`ConvertTo-Json`·`-replace`·큰따옴표 문자열·백틱 문자·`&& || ?: ?? ?.` 금지(시험이 원문을 검사).
 - 출력은 모두 `Write-Host`.
-- 원문의 값은 검증된 토큰과 고정 첫 지시뿐이고, 모두 작은따옴표 리터럴이다.
+- 원문의 값은 검증된 토큰과 고정 첫 지시·담당 ID 지침뿐이고, 모두 작은따옴표 리터럴이다.
 
 **동작**
 - 순서는 macOS와 같되 6단계(`.workflow/runtime/start` 확인)는 없다. 창을 하나 못 열면 그 자리에서 멈춘다(종료 코드 1). 종료 코드는 macOS와 같고, `context`의 인자 오류·모르는 ID도 2다.
@@ -248,7 +248,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 **창 열기**
 - 창마다 `Start-Process`로 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NoExit -EncodedCommand <고정 스크립트>`를 연다(절대경로인 이유는 위 5번과 같음). 창에는 `-ExecutionPolicy`를 주지 않는다. 창 제목은 `Workflow <X> - <CLI 이름>`이다.
-- CLI 경로·모델·첫 지시·제목·루트는 환경변수 `WORKFLOW_STUDIO_CLI MODEL PROMPT TITLE ROOT`로 넘긴다. 창 스크립트는 읽은 뒤 지운다. 이유: PowerShell은 `‘ ’ ‚ ‛`도 작은따옴표로 읽어, 값을 원문에 넣으면 주입이 된다.
+- CLI 경로·모델·첫 지시·담당 ID 지침(플래그와 글)·제목·루트는 환경변수 `WORKFLOW_STUDIO_CLI MODEL PROMPT ID_FLAG ID_TEXT TITLE ROOT`로 넘긴다. 창 스크립트는 읽은 뒤 지운다. 이유: PowerShell은 `‘ ’ ‚ ‛`도 작은따옴표로 읽어, 값을 원문에 넣으면 주입이 된다.
 - `-WorkingDirectory`는 와일드카드 문자를 백틱으로 이스케이프해 넘긴다.
 - `-NoExit`라 CLI가 끝나면 창은 프로젝트 폴더의 PowerShell로 남는다.
 
@@ -260,11 +260,12 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 **Codex 문서 사본**(Codex 담당만)
 - 이유: PowerShell 5.1 출력에서 한국어가 깨지고, Codex는 긴 출력의 가운데를 자른다(약 1만 토큰).
 - 정리 세션 전에 `setup-<X>.json`, 창을 열기 직전에 `<X>.json`을 `.workflow/runtime/context/`에 쓴다.
-- 형식: `{"schemaVersion": 1, "agentId", "documents": [{"path", "lines": [...]}], "missingOptionalDocuments": [...]}`, 2칸 들여쓰기, LF, ASCII(`\uXXXX` 이스케이프).
+- 형식: `{"schemaVersion": 2, "agentId", "documents": [{"path", "lines": [...]}]}`, 2칸 들여쓰기, LF, ASCII(`\uXXXX` 이스케이프).
 - `lines`는 문서를 LF 뒤에서 나눈 줄이고, 500 코드 포인트가 넘는 줄은 500개씩 나눈다. 배열 항목 하나가 출력 한 줄이라 잘린 부분을 줄 범위로 이어 읽을 수 있다. **한 줄짜리 `content`로 되돌리지 않는다.**
-- 문서 순서: 담당 문서(`START`, `PROJECT_CONTEXT`, `WORKFLOW`, `agents/<X>`) 다음에 루트 문서 중 있는 것.
+- 문서: 창용과 정리용 모두 `PROJECT_CONTEXT`, `agents/<X>` 순서. `AGENTS.md`는 넣지 않는다. 이유: Codex가 셸 없이 직접 UTF-8로 읽는다(소스 기준).
+- 에이전트는 창이나 정리 세션이 열린 직후의 첫 읽기 말고는 사본을 읽기 전에 언제나 `./workflow context <X>`로 새로 만든다(`AGENTS.md`가 지시). 이유: 사본은 만든 때의 문서라, 새 대화·요약 뒤에 그대로 읽으면 그 사이의 변경을 놓친다.
 - 합계 2 MiB 상한. U+FFFD가 있으면 거부한다. 실패하면 경고하고 `.md`를 직접 읽는 대체 첫 지시로 시작한다.
-- `./workflow context <X>`: 그 담당의 창용 사본을 다시 만들고 경로 한 줄만 출력한다(문서가 바뀐 뒤 에이전트가 다시 읽을 때).
+- `./workflow context <X>`: 그 담당의 창용 사본을 다시 만들고 경로 한 줄만 출력한다(첫 읽기 말고 사본을 읽기 전마다, 위 줄).
 
 **`--dry-run`:** macOS와 같은 순서. 다른 점: `os=windows`, `setup=ask|none`(답할 사람이 있는지는 물어봐야 앎), 창 대신 Codex 담당마다 `snapshot.<X>=`.
 
@@ -324,7 +325,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 **CLI 동작:** OS마다 다음 값이 각각 한 번 이상 나오게 확인한다(모든 조합은 아님). Claude Code·Codex, 담당 1명·2~3명·최대 수(4명 구현 뒤), 빈 설명과 채운 설명, 공식 설치와 npm 설치. 결과에는 쓴 조합을 적는다.
 10. 폴더 신뢰·로그인 화면이 뜬 뒤에도 첫 지시가 전달된다(창과 정리 세션).
-11. 각 담당이 자기 문서를 읽고 역할을 **한국어로** 짧게 요약한 뒤 기다린다. 다음 일을 스스로 시작하지 않는다.
+11. 각 담당이 `AGENTS.md`의 시작 절차대로 두 문서를 읽고 역할을 **한국어로** 3줄 이내로 요약한 뒤 기다린다. 다음 일을 스스로 시작하지 않는다.
 12. 시작 뒤 `.workflow/runtime/` 밖에 새 파일·바뀐 파일이 없다(설명을 정리한 경우의 `PROJECT_CONTEXT.md` 제외).
 13. 웹에서 고른 모델로 시작한다(별칭과 전체 ID).
 14. 빈 설명, 담당 1명: 담당이 먼저 묻고 `PROJECT_CONTEXT.md`를 다시 쓰며 표식을 지운다.
@@ -332,12 +333,15 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 16. 응답 중 Ctrl+C는 응답만 멈춘다. 정리 세션에서 CLI를 끝내도 실행기는 살아남는다.
 17. 창이 열린 채로 `./workflow`를 다시 실행하면 창이 새로 열리고 오류가 없다.
 18. Windows Codex: 사본(`<X>.json`)을 읽고 한국어를 깨짐 없이 이해한다. 잘리면 줄 범위로 이어 읽고, 도우미 파일·사본을 만들지 않는다. `./workflow context <X>`가 Codex 안에서 돈다.
-19. Windows: npm 설치의 `claude.cmd`·`codex.cmd`가 첫 지시를 그대로 받는다.
+19. Windows: npm 설치의 `claude.cmd`·`codex.cmd`가 첫 지시와 담당 ID 지침을 그대로 받는다.
+20. 같은 CLI의 담당 2명이 각자 자기 ID로 일한다. 새 대화(`/clear`, `/new`) 뒤에도 ID를 기억하고 문서를 다시 읽는다.
+21. 프로젝트 설명이나 역할 문서를 바꾸면 다음 작업에서 수정 시각으로 알아채고 다시 읽는다. 안 바뀌었으면 다시 읽지 않는다. Windows에서는 수정 시각 명령(PowerShell·Git Bash)이 돈다.
+22. 이 폴더에서 CLI를 첫 지시 없이 직접 켜면 담당이 어느 담당인지 먼저 묻는다(담당 1명이면 A로 일한다).
 
 **이 Mac에서 확인할 때**
-- PATH에 공식 `claude`·`codex`가 없다(2026-10-17). 앱 안의 CLI는 `~/Library/Application Support/Claude/claude-code/<판>/…/claude`와 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`에 있다.
-- 앱 안의 Claude Code를 앱 밖에서 실행하면 자동 업데이트가 `~/.local/bin/claude`를 만들 수 있다. 실행기는 PATH에 없을 때 그것을 쓴다. 확인 중 새로 생기면 지우지 말고 보고한다(공식 설치 위치와 같음).
-- ChatGPT 앱의 Codex는 공용 백그라운드 서버(`codex app-server`)에 붙는다. 그 서버가 뜰 때의 환경이 Codex 명령에 남을 수 있다.
+- 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
+- 확인 중 Claude Code가 스스로 업데이트하지 않게 `DISABLE_AUTOUPDATER=1`로 실행한다.
+- npm 설치 Codex도 공용 백그라운드 서버(`~/.codex/packages/app-server-daemon/…/codex app-server`)를 띄운다. 그 서버가 뜰 때의 환경이 Codex 명령에 남을 수 있다. 확인이 끝나면 시험이 띄운 서버를 멈춘다.
 - 확인을 시작하기 전에 Terminal을 종료한다(사용자가 연 창이 있으면 먼저 묻는다). 이유: 이미 떠 있는 Terminal은 처음 뜰 때의 환경을 모든 창에 넘긴다.
 - 입력을 대신 넣는 pty 드라이버는 저장소에 없다. 필요하면 새로 만든다.
 - 확인이 끝나면 시험 폴더의 신뢰 항목만 지운다(`~/.claude.json`의 그 폴더 항목, `~/.codex/config.toml`의 그 폴더 `[projects]` 항목). 파일 자체는 지우지 않는다.
