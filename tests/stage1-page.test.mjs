@@ -19,7 +19,7 @@ function controlId(field){
   if(field==='os')return 'os-macos';
   const fixed={'project.name':'project-name','project.context':'project-context','commonInstructions':'common-instructions','templateId':'mode-template'}[field];
   if(fixed)return fixed;
-  const match=/^agents\.([ABC])\.(roleName|roleDocument|cli|model)$/.exec(field);
+  const match=/^agents\.([ABCD])\.(roleName|roleDocument|cli|model)$/.exec(field);
   assert.ok(match,field);
   return {roleName:'role-name-',roleDocument:'role-doc-',cli:'cli-',model:'model-'}[match[2]]+match[1];
 }
@@ -71,7 +71,7 @@ test('the page has the stage-1 sections in order and every control the controlle
 
 test('the page controls follow the order of validateStage1, so the missing-input list and focus move in screen order',()=>{
   const state=createStage1Defaults();
-  Object.assign(state,{agentCount:3,project:{name:'',context:CONTEXT_MARKER},commonInstructions:'x'.repeat(100001)});
+  Object.assign(state,{agentCount:4,project:{name:'',context:CONTEXT_MARKER},commonInstructions:'x'.repeat(5001)});
   for(const id of AGENT_IDS)state.agents[id].model='bad model';
   const fields=validateStage1(state).map(error=>error.field);
   assert.deepEqual(fields,['os','project.name','project.context',...AGENT_IDS.flatMap(id=>[`agents.${id}.roleName`,`agents.${id}.roleDocument`]),'commonInstructions',...AGENT_IDS.map(id=>`agents.${id}.model`)]);
@@ -198,11 +198,11 @@ const listText=page=>page.$('validation-errors').children[0]?.children.map(item=
 test('a first visit opens the defaults without writing, and each change is saved under the stage-1 key only',async t=>{
   const page=await openPage(t,{stored:STAGE_TWO});
   assert.deepEqual(page.writes,[],'opening the page writes nothing');
-  for(const id of ['os-macos','os-windows','os-linux','mode-template','count-1','count-3'])assert.equal(page.$(id).checked,false,id);
+  for(const id of ['os-macos','os-windows','os-linux','mode-template','count-1','count-3','count-4'])assert.equal(page.$(id).checked,false,id);
   for(const id of ['mode-custom','count-2'])assert.equal(page.$(id).checked,true,id);
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,false,true]);
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,false,true]);
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('cli-'+id).value),['claude','codex','claude']);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,false,true,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,false,true,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('cli-'+id).value),['claude','codex','claude','codex']);
   assert.equal(page.$('template-pane').hidden,true);
   assert.equal(page.$('file-count').textContent,'10개 파일');
   assert.equal(page.$('draft-state').textContent,'작성 중');
@@ -226,11 +226,11 @@ test('a first visit opens the defaults without writing, and each change is saved
 
 test('a saved state comes back with its radios, values and agent slots',async t=>{
   const state=createStage1Defaults();
-  Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:3,commonInstructions:'공통'});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex'][index],model:index===1?'opus':''}));
+  Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:4,commonInstructions:'공통'});
+  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex','claude'][index],model:index===1?'opus':''}));
   const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:JSON.stringify(state)}});
   assert.equal(page.$('os-macos').checked,true);assert.equal(page.$('os-windows').checked,false);
-  assert.equal(page.$('count-3').checked,true);assert.equal(page.$('count-2').checked,false);
+  assert.equal(page.$('count-4').checked,true);assert.equal(page.$('count-2').checked,false);
   assert.equal(page.$('project-name').value,'앱');assert.equal(page.$('project-context').value,'설명');assert.equal(page.$('common-instructions').value,'공통');
   for(const id of AGENT_IDS){
     assert.equal(page.$('role-name-'+id).value,id+' 역할');assert.equal(page.$('role-doc-'+id).value,id+' 문서');
@@ -319,8 +319,8 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   await page.type('role-doc-C','리뷰 문서');
   page.$('role-name-A').focus();
   await page.choose('count-1');
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,true,true]);
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,true,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[false,true,true,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,true,true,true]);
   assert.equal(page.saved().agents.C.roleName,'리뷰','the hidden slot keeps its text');
   assert.equal(page.$('file-count').textContent,'8개 파일','no menu.txt for one agent');
   await page.choose('count-3');
@@ -333,7 +333,7 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   await page.choose('mode-template');
   assert.equal(page.$('custom-pane').hidden,true);assert.equal(page.$('template-pane').hidden,false);
   assert.equal(page.$('template-empty').hidden,false,'the shipped list is empty');assert.equal(page.$('template-list').hidden,true);
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true]);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true]);
   assert.equal(page.$('agents-empty').hidden,false);
   await page.choose('mode-custom');
   assert.equal(page.$('role-name-C').value,'리뷰');

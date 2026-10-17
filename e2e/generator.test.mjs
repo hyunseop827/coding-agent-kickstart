@@ -1,6 +1,6 @@
 // Browser end-to-end tests of the stage-1 page as deployed: the built dist/ on a static server,
 // opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
-// user takes (OS, project, 1-3 agents or a template, CLI and model, download, reload), check the
+// user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload), check the
 // downloaded macOS and Windows ZIPs entry by entry, unpack the macOS one into a path with a space and
 // Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal window).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
@@ -433,12 +433,12 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('custom mode with 1, 2 and 3 agents shows exactly that many role and settings cards; CLI, model and count changes keep text and focus', async t => {
+    test('custom mode with 1 to 4 agents shows exactly that many role and settings cards; CLI, model and count changes keep text and focus', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
-        const roleCards = ['role-card-A', 'role-card-B', 'role-card-C'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C'];
+        const roleCards = ['role-card-A', 'role-card-B', 'role-card-C', 'role-card-D'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D'];
         assert.equal(await page.locator('#count-2').isChecked(), true, 'two agents by default');
-        for (const count of [1, 3, 2]) {
+        for (const count of [1, 4, 3, 2]) {
           await page.locator(`#count-${count}`).check();
           assert.deepEqual(await visibleIds(page, roleCards), roleCards.slice(0, count), `${count}: role cards`);
           assert.deepEqual(await visibleIds(page, agentCards), agentCards.slice(0, count), `${count}: settings cards`);
@@ -447,7 +447,7 @@ for (const [label, options] of Object.entries(viewports)) {
             assert.equal(await page.locator(`#model-${id}`).getAttribute('placeholder'), '비워 두면 CLI 기본 모델');
             assert.equal(await page.locator(`#role-name-${id}`).getAttribute('maxlength'), null, 'no UTF-16 cut: the 40-character rule is checked in code points');
           }
-          assert.equal(await page.locator('#file-count').textContent(), {1:'8개 파일', 2:'10개 파일', 3:'11개 파일'}[count]);
+          assert.equal(await page.locator('#file-count').textContent(), {1:'8개 파일', 2:'10개 파일', 3:'11개 파일', 4:'12개 파일'}[count]);
         }
         // A role name of 40 characters with emoji is kept whole; one more is said under the field at once.
         await page.locator('#role-name-A').fill('설계 담당 ' + '😀'.repeat(34));
@@ -504,9 +504,13 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#toast').textContent(), 'b-role.md 내용을 불러왔습니다.');
         assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).agents.B.roleDocument, '# B 역할\n\n파일에서 불러온 문서\n');
         assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
-        await assertNoHorizontalOverflow(page, 'three agents');
+        await page.locator('#count-3').focus();
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await focusedId(page), 'count-4');
+        assert.deepEqual(await visibleIds(page, roleCards), roleCards, 'four agents: every role card');
+        await assertNoHorizontalOverflow(page, 'four agents');
         const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'three agents', reviewed);
+        await assertAccessibleInBothThemes(page, 'four agents', reviewed);
         assertCleanRun(observer);
       });
     });
@@ -555,8 +559,8 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서', 'B 역할 문서', 'C 역할 문서', '공통 지침'].sort(), 'the read-only blocks are named without the marker');
         // The count comes from the template: the custom count and role fields are not on the screen.
         assert.equal(await page.locator('#custom-pane').isVisible(), false);
-        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
-        assert.deepEqual((await page.locator('#agent-cards h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
+        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
+        assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
         assert.equal(await page.locator('#file-count').textContent(), '11개 파일');
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'template chosen', reviewed);
@@ -635,7 +639,7 @@ for (const [label, options] of Object.entries(viewports)) {
             'cli.A=claude', 'model.A=sonnet', 'cli.B=codex', 'model.B=', 'cli.C=codex', 'model.C=gpt-5.1-codex',
             'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
             'git=not-repo', 'context=filled', 'setup=none',
-            ...AGENT_IDS.map(id => `window.${id}=.workflow/runtime/start/${id}.command`),
+            ...AGENT_IDS.slice(0, input.count).map(id => `window.${id}=.workflow/runtime/start/${id}.command`),
           ]);
           assert.deepEqual(calls(stubs.log), [], 'no git, CLI or open call');
           assert.deepEqual(await readdir(root, {recursive:true}), before, 'the dry run wrote nothing');
@@ -667,7 +671,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#project-name').inputValue(), input.name);
         assert.equal(await page.locator('#project-context').inputValue(), input.context);
         assert.equal(await page.locator('#common-instructions').inputValue(), '공통 지침입니다.');
-        for (const [index, id] of AGENT_IDS.entries()) {
+        for (const [index, id] of AGENT_IDS.slice(0, input.count).entries()) {
           assert.equal(await page.locator(`#role-name-${id}`).inputValue(), `${id} 역할`);
           assert.equal(await page.locator(`#cli-${id}`).inputValue(), input.clis[index]);
           assert.equal(await page.locator(`#model-${id}`).inputValue(), input.models[index]);

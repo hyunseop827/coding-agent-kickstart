@@ -77,7 +77,7 @@ test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh wit
     assert.ok([...absolute].every(item=>['/bin/sh','/usr/bin/git'].includes(item)),[...absolute].join(' '));
   }
   const edit=(index,change)=>({...spec,agents:spec.agents.map((agent,position)=>position===index?{...agent,...change}:agent)});
-  for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'}]},
+  for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'},{...spec.agents[0],id:'E'}]},
     edit(1,{model:"x' ; touch pwned ; '"}),edit(0,{windowPrompt:'Read $(touch pwned)'}),edit(0,{setupPrompt:null}),edit(0,{id:'B'}),edit(0,{cli:'sh'}),
     edit(0,{documents:{...spec.agents[0].documents,window:['../outside.md']}}),edit(0,{documents:{...spec.agents[0].documents,setup:['a b.md']}}),
     // The identity arguments: the CLI's own flag, safe text, and for Codex the developer_instructions key.
@@ -88,7 +88,7 @@ test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh wit
 });
 
 test('the scripts pass sh -n and, where installed, dash -n',{skip},()=>{
-  const scripts=[posixWindowsStub(),...[1,2,3].map(count=>posixLauncher(buildStage1Spec(resolveStage1(stage1State({count,clis:['codex','claude','codex']})))))];
+  const scripts=[posixWindowsStub(),...[1,2,3,4].map(count=>posixLauncher(buildStage1Spec(resolveStage1(stage1State({count,clis:['codex','claude','codex','claude']})))))];
   for(const shell of ['/bin/sh',...(DASH?[DASH]:[])])for(const script of scripts){
     const result=spawnSync(shell,['-n'],{input:script,encoding:'utf8'});
     assert.equal(result.status,0,shell+': '+result.stderr);
@@ -156,18 +156,19 @@ test('OS check: only Darwin goes on; Git Bash, Linux and others stop with exit 1
   assert.deepEqual(tree(s.root),before);
 });
 
-test('--dry-run prints the plan for 1-3 agents, CLI mixes and model IDs, and writes or runs nothing',{skip:gitSkip},t=>{
+test('--dry-run prints the plan for 1-4 agents, CLI mixes and model IDs, and writes or runs nothing',{skip:gitSkip},t=>{
   const cases=[
     {count:1,clis:['codex'],models:['gpt-5.1-codex'],context:''},
     {count:2,clis:['claude','codex'],models:['claude-opus-4[1m]','openai/gpt-5.1:high'],context:''},
     {count:3,clis:['codex','codex','claude'],models:['','o3','claude-sonnet-4-5[1m]'],context:'이미 쓴 설명'},
     {count:3,clis:['claude','claude','claude'],models:[],context:''},
+    {count:4,clis:['claude','codex','claude','codex'],models:['sonnet','','claude-opus-4[1m]','gpt-5.1:high'],context:''},
   ];
   for(const item of cases){
     const s=project(t,{state:item});
     const before=tree(s.root);
     const result=runLauncher(s.root,{args:['--dry-run'],env:s.env});
-    const ids=['A','B','C'].slice(0,item.count),clis=[...new Set(item.clis.slice(0,item.count))];
+    const ids=['A','B','C','D'].slice(0,item.count),clis=[...new Set(item.clis.slice(0,item.count))];
     const empty=item.context==='';
     assert.equal(result.status,0,result.stderr);
     assert.equal(result.stderr,'');
@@ -464,8 +465,8 @@ test('dash, bash and zsh run the same plan as /bin/sh',{skip:skip||(SHELLS.lengt
 
 const tty=(s,{input='',args=[],shell=null,env={}}={})=>runInTerminal(s.root,shell?[shell,'workflow',...args]:['./workflow',...args],{env:{...s.env,...env},input});
 
-test('terminal dry-run: setup=ask only for 2-3 agents with an empty context',{skip:ttySkip},t=>{
-  for(const [count,context,setup] of [[1,'','none'],[2,'','ask'],[3,'','ask'],[2,'설명','none']]){
+test('terminal dry-run: setup=ask only for 2-4 agents with an empty context',{skip:ttySkip},t=>{
+  for(const [count,context,setup] of [[1,'','none'],[2,'','ask'],[3,'','ask'],[4,'','ask'],[2,'설명','none']]){
     const s=project(t,{state:{count,context}});
     const {status,output}=tty(s,{args:['--dry-run']});
     assert.equal(status,0,output);
@@ -539,11 +540,11 @@ test('one agent with an empty context: no question, its window does the setup',{
   assert.ok(readFileSync(path.join(s.root,'.workflow/PROJECT_CONTEXT.md'),'utf8').startsWith(CONTEXT_MARKER+'\n'));
 });
 
-test('two or three agents with an empty context: the menu from menu.txt, then the chosen CLI in this terminal',{skip:ttySkip},t=>{
-  const roles=['$(touch pwned) `touch pwned2` 설계','a;b&c|d ’‘ 구현',"it's 리뷰 %PATH% !x!"];
-  for(const shell of SHELLS)for(const [count,input,pick] of [[2,'2\n','B'],[3,'\n','A'],[3,'c\n','C']]){
+test('two to four agents with an empty context: the menu from menu.txt, then the chosen CLI in this terminal',{skip:ttySkip},t=>{
+  const roles=['$(touch pwned) `touch pwned2` 설계','a;b&c|d ’‘ 구현',"it's 리뷰 %PATH% !x!",'`touch pwned` 테스트 ^%x%'];
+  for(const shell of SHELLS)for(const [count,input,pick] of [[2,'2\n','B'],[3,'\n','A'],[3,'c\n','C'],[4,'4\n','D'],[4,'d\n','D']]){
     const label=`${shellName(shell)} ${count} ${JSON.stringify(input)}`;
-    const s=project(t,{state:{count,clis:['claude','codex','codex'],models:['claude-opus-4[1m]','gpt-5.1:high',''],roles}});
+    const s=project(t,{state:{count,clis:['claude','codex','codex','claude'],models:['claude-opus-4[1m]','gpt-5.1:high','','sonnet'],roles}});
     mkdirSync(path.join(s.root,'.git'));
     const {status,output}=tty(s,{shell,input,env:DIRTY});
     assert.equal(status,0,label+'\n'+output);
@@ -551,13 +552,13 @@ test('two or three agents with an empty context: the menu from menu.txt, then th
     assert.equal(menu.length,count);
     assert.ok(output.includes('누구와 정리할까요? 고른 담당이 이 터미널에서 질문하고 설명을 씁니다.\n'+menu.map((line,index)=>`  ${index+1}) ${line}\n`).join('')+'번호를 고르세요 [Enter=1]: '),label+'\n'+output);
     const setups=calls(s.log).filter(call=>call.tool!=='open');
-    const index='ABC'.indexOf(pick),model=['claude-opus-4[1m]','gpt-5.1:high',''][index],cli=['claude','codex','codex'][index];
+    const index='ABCD'.indexOf(pick),model=['claude-opus-4[1m]','gpt-5.1:high','','sonnet'][index],cli=['claude','codex','codex','claude'][index];
     assert.deepEqual(setups.map(({tool,cwd,args,env,tty:terminal})=>({tool,cwd,args,env,terminal})),
       [{tool:cli,cwd:s.real,args:[...IDENTITY(cli,pick),...(model?['--model',model]:[]),cli==='claude'?PROMPT.claudeSetup(pick):PROMPT.codexSetup(pick)],env:CLEAN,terminal:'yes'}],label);
     assert.match(output,new RegExp(`${pick} 담당과 프로젝트 설명을 정리합니다\\. 끝나면 CLI를 종료하세요\\(Claude Code는 /exit, Codex는 /quit\\)\\.`));
     assert.match(output,/- 프로젝트 설명: 정리되었습니다\./);
     assert.ok(output.includes(CLAUDE_TRUST_HINT),'the setup message carries the Claude Code trust hint');
-    assert.deepEqual(of(s.log,'open').map(call=>call.args[2]),['A','B','C'].slice(0,count).map(id=>commandPath(s.real,id)),'windows after the setup');
+    assert.deepEqual(of(s.log,'open').map(call=>call.args[2]),['A','B','C','D'].slice(0,count).map(id=>commandPath(s.real,id)),'windows after the setup');
     for(const file of ['pwned','pwned2'])assert.ok(!existsSync(path.join(s.root,file))&&!existsSync(path.join(s.dir,file)),'menu labels are only printed');
   }
 });

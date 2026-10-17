@@ -21,7 +21,7 @@ import {windowsState,fileOf,writeProject,snapshotJson,snapshotLines,expectedSnap
 
 const CRLF_ONLY=text=>!/(?<!\r)\n/.test(text)&&!/\r(?!\n)/.test(text);
 const ps1Of=(state)=>fileOf(buildStage1Files(state),'.workflow/start/launch.ps1').content;
-const STATES=[1,2,3].flatMap(count=>[['claude','codex','codex'],['codex','claude','claude'],['claude','claude','claude']].map(clis=>windowsState({count,clis,models:['claude-opus-4[1m]','gpt-5.1:high','']})));
+const STATES=[1,2,3,4].flatMap(count=>[['claude','codex','codex','claude'],['codex','claude','claude','codex'],['claude','claude','claude','claude']].map(clis=>windowsState({count,clis,models:['claude-opus-4[1m]','gpt-5.1:high','','']})));
 
 test('workflow.cmd is ASCII with CRLF and no BOM, enters its folder and returns the launcher exit code',()=>{
   const cmd=windowsEntryCmd();
@@ -148,20 +148,20 @@ test('the window command is a constant UTF-16LE base64 script that reads, clears
 });
 
 test('launch.ps1 embeds the validated spec only, and the same tokens give the same script whatever the user wrote',()=>{
-  const plain=windowsState({count:3,clis:['claude','codex','claude'],models:['','gpt-5.1:high','claude-opus-4[1m]']});
+  const plain=windowsState({count:4,clis:['claude','codex','claude','codex'],models:['','gpt-5.1:high','claude-opus-4[1m]','']});
   const hostile=structuredClone(plain);
   hostile.project={name:"’$(ZQ0);&!x!^ (1) {2} 고유표식",context:"‘$(touch ZQ1)’\n`ZQ2`\n%PATH%\n[3]\n"};
   hostile.commonInstructions="'; Remove-Item -Recurse C:\\ ZQ3 #";
-  for(const id of ['A','B','C'])Object.assign(hostile.agents[id],{roleName:"$(ZQ4) ‛"+id,roleDocument:"\"ZQ5\" `n $env:PATH"});
+  for(const id of ['A','B','C','D'])Object.assign(hostile.agents[id],{roleName:"$(ZQ4) ‛"+id,roleDocument:"\"ZQ5\" `n $env:PATH"});
   const ps1=ps1Of(plain);
   assert.equal(ps1Of(hostile),ps1);
-  assert.doesNotMatch(ps1,/ZQ\d|고유표식|[ABC] 역할|윈도우 앱|공통 지침/);
+  assert.doesNotMatch(ps1,/ZQ\d|고유표식|[ABCD] 역할|윈도우 앱|공통 지침/);
   const spec=buildStage1Spec(resolveStage1(plain));
   assert.ok(ps1.includes("$Marker = '<!-- workflow-studio:context-empty -->'"));
   assert.ok(ps1.includes("$Clis = @('claude', 'codex')"));
   assert.ok(ps1.includes("$HasMenu = $true"));
   assert.ok(!ps1.includes('OptionalRootDocuments'),'the snapshot holds the two .workflow documents only');
-  assert.ok(ps1.includes("$RequiredFiles = @('AGENTS.md', '.workflow/PROJECT_CONTEXT.md', '.workflow/agents/A.md', '.workflow/agents/B.md', '.workflow/agents/C.md', '.workflow/start/menu.txt')"));
+  assert.ok(ps1.includes("$RequiredFiles = @('AGENTS.md', '.workflow/PROJECT_CONTEXT.md', '.workflow/agents/A.md', '.workflow/agents/B.md', '.workflow/agents/C.md', '.workflow/agents/D.md', '.workflow/start/menu.txt')"));
   const b=spec.agents[1];
   assert.ok(ps1.includes(`  @{ Id = 'B'; Cli = 'codex'; Model = 'gpt-5.1:high'; Snapshot = $true; IdFlag = '-c'; IdText = '${b.identityArgs[1]}'; WindowPrompt = '${b.windowPrompt}'; FallbackWindowPrompt = '${b.fallbackWindowPrompt}'; SetupPrompt = '${b.setupPrompt}'; FallbackSetupPrompt = '${b.fallbackSetupPrompt}'; WindowDocuments = @('PROJECT_CONTEXT.md', 'agents/B.md'); SetupDocuments = @('PROJECT_CONTEXT.md', 'agents/B.md') },\r\n`));
   assert.ok(ps1.includes("@{ Id = 'A'; Cli = 'claude'; Model = $null; Snapshot = $false; IdFlag = '--append-system-prompt'; IdText = 'You are workflow agent A in this project folder. Follow AGENTS.md as agent A. Your role document is .workflow/agents/A.md.';"));

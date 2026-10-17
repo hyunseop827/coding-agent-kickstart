@@ -8,7 +8,7 @@ export function isSafePrompt(text){
   return typeof text==='string'&&text.length>0&&text.length<=600&&/^[\x20-\x7e]+$/.test(text)&&!FORBIDDEN.test(text)&&!text.startsWith('-')&&text.trim()===text;
 }
 
-const ID=/^[ABC]$/;
+const ID=/^[ABCD]$/;
 function checked({os,cli,id}){
   if(!['macos','windows'].includes(os)||!['claude','codex'].includes(cli)||!ID.test(id))throw new Error('Invalid first prompt target.');
   return {snapshot:os==='windows'&&cli==='codex',claude:cli==='claude'};

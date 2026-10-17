@@ -15,7 +15,7 @@ const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENT
 
 function checked(spec){
   const agents=spec?.agents;
-  const ok=spec?.os==='macos'&&spec.contextMarker===CONTEXT_MARKER&&Array.isArray(agents)&&agents.length>=1&&agents.length<=3&&spec.hasMenu===(agents.length>1)
+  const ok=spec?.os==='macos'&&spec.contextMarker===CONTEXT_MARKER&&Array.isArray(agents)&&agents.length>=1&&agents.length<=4&&spec.hasMenu===(agents.length>1)
     &&agents.every((agent,index)=>agent?.id===AGENT_IDS[index]&&CLI_CHOICES.includes(agent.cli)&&(agent.model===null||typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model))
       &&identity(agent.cli,agent.identityArgs)&&isSafePrompt(agent.windowPrompt)&&docs(agent.documents?.window)
       &&(agents.length>1?isSafePrompt(agent.setupPrompt)&&docs(agent.documents.setup):agent.setupPrompt===null&&agent.documents.setup===null));
@@ -32,15 +32,15 @@ export function posixLauncher(spec){
   const loads=agents.map(agent=>`    ${agent.id}) CLI=${agent.cli} MODEL=${sq(agent.model??'')} ID_FLAG=${sq(agent.identityArgs[0])} ID_TEXT=${sq(agent.identityArgs[1])} WINDOW_PROMPT=${sq(agent.windowPrompt)}${multi?' SETUP_PROMPT='+sq(agent.setupPrompt):''} ;;`).join('\n');
   const picks=agents.map((agent,index)=>`      ${index?'':"''|"}${index+1}|${agent.id}|${agent.id.toLowerCase()}) PICK=${agent.id} ;;`).join('\n');
   const setup=multi?String.raw`
-# Two or three agents: the chosen agent writes PROJECT_CONTEXT.md in this terminal first.
+# Two to four agents: the chosen agent writes PROJECT_CONTEXT.md in this terminal first.
 setup_context(){
   say '' '프로젝트 설명(.workflow/PROJECT_CONTEXT.md)이 비어 있습니다.' '누구와 정리할까요? 고른 담당이 이 터미널에서 질문하고 설명을 씁니다.'
-  L1= L2= L3=
-  { IFS= read -r L1; IFS= read -r L2; IFS= read -r L3; } < .workflow/start/menu.txt
+  L1= L2= L3= L4=
+  { IFS= read -r L1; IFS= read -r L2; IFS= read -r L3; IFS= read -r L4; } < .workflow/start/menu.txt
   n=0
   for id in $AGENTS; do
     n=$((n+1))
-    case $n in 1) label=$L1 ;; 2) label=$L2 ;; *) label=$L3 ;; esac
+    case $n in 1) label=$L1 ;; 2) label=$L2 ;; 3) label=$L3 ;; *) label=$L4 ;; esac
     label=${D}{label%"$CR"}
     if [ -z "$label" ]; then load_agent "$id"; label="$id ($CLI)"; fi
     say "  $n) $label"

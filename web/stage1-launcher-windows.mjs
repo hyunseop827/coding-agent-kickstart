@@ -106,7 +106,7 @@ export const WINDOW_CHILD_SCRIPT=[
 ].join('\n')+'\n';
 export const WINDOW_CHILD_COMMAND=encodePowerShellCommand(WINDOW_CHILD_SCRIPT);
 
-const AGENT_IDS=['A','B','C'];
+const AGENT_IDS=['A','B','C','D'];
 const DOCUMENT=/^(?:agents\/)?[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/;
 const invalid=()=>{throw new Error('Invalid Windows launcher spec.');};
 const documents=(list,expected)=>expected?Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOCUMENT.test(item)):list===null;
@@ -115,7 +115,7 @@ const prompt=(text,expected)=>expected?isSafePrompt(text):text===null;
 const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
 /** Defense in depth: only the shape buildStage1Spec makes is accepted. */
 function checkSpec(spec){
-  if(spec?.os!=='windows'||spec.contextMarker!==CONTEXT_MARKER||!Array.isArray(spec.agents)||spec.agents.length<1||spec.agents.length>3)invalid();
+  if(spec?.os!=='windows'||spec.contextMarker!==CONTEXT_MARKER||!Array.isArray(spec.agents)||spec.agents.length<1||spec.agents.length>4)invalid();
   const multi=spec.agents.length>1;
   if(spec.hasMenu!==multi)invalid();
   spec.agents.forEach((agent,index)=>{
@@ -410,7 +410,7 @@ elseif (Test-InRepository) { $GitState = 'repo' }
 elseif (Test-Path -LiteralPath $DeclinedMarker) { $GitState = 'declined' }
 $ContextState = 'filled'
 if (Test-ContextEmpty) { $ContextState = 'empty' }
-# Two or three agents choose a setup agent here; whether anyone answers is known only when asking.
+# Two to four agents choose a setup agent here; whether anyone answers is known only when asking.
 $SetupState = 'none'
 if ($ContextState -eq 'empty' -and $HasMenu) { $SetupState = 'ask' }
 if ($DryRun) {

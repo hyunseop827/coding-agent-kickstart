@@ -74,6 +74,7 @@
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-1" value="1">1명</label>
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-2" value="2">2명</label>
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-3" value="3">3명</label>
+                <label><input type="radio" autocomplete="off" name="agent-count" id="count-4" value="4">4명</label>
               </div>
             </fieldset>
             <div id="role-cards">
@@ -91,6 +92,11 @@
                 <h3 id="role-title-C">C 담당</h3>
                 <div class="field"><label for="role-name-C"><span class="sr-only">C 담당 </span>역할 이름</label><input id="role-name-C" autocomplete="off" placeholder="예: 리뷰" aria-describedby="role-name-C-error"><span class="inline-error" id="role-name-C-error" hidden></span></div>
                 <div class="field"><span class="field-title"><label for="role-doc-C"><span class="sr-only">C 담당 </span>역할 문서</label><button type="button" class="inline-button" data-import-target="role-doc-C" aria-label="C 담당 역할 문서 파일 불러오기">파일 불러오기</button></span><textarea id="role-doc-C" rows="5" autocomplete="off" placeholder="이 담당이 맡을 일, 일하는 방법, 완료 조건을 적어 주세요." aria-describedby="role-doc-C-error"></textarea><span class="inline-error" id="role-doc-C-error" hidden></span></div>
+              </section>
+              <section class="role-card" id="role-card-D" aria-labelledby="role-title-D">
+                <h3 id="role-title-D">D 담당</h3>
+                <div class="field"><label for="role-name-D"><span class="sr-only">D 담당 </span>역할 이름</label><input id="role-name-D" autocomplete="off" placeholder="예: 테스트" aria-describedby="role-name-D-error"><span class="inline-error" id="role-name-D-error" hidden></span></div>
+                <div class="field"><span class="field-title"><label for="role-doc-D"><span class="sr-only">D 담당 </span>역할 문서</label><button type="button" class="inline-button" data-import-target="role-doc-D" aria-label="D 담당 역할 문서 파일 불러오기">파일 불러오기</button></span><textarea id="role-doc-D" rows="5" autocomplete="off" placeholder="이 담당이 맡을 일, 일하는 방법, 완료 조건을 적어 주세요." aria-describedby="role-doc-D-error"></textarea><span class="inline-error" id="role-doc-D-error" hidden></span></div>
               </section>
             </div>
             <div class="field">
@@ -129,6 +135,14 @@
               </div>
               <span class="field-help" id="model-help-C"></span>
             </section>
+            <section class="agent-card" id="agent-card-D" aria-labelledby="agent-title-D">
+              <h3 id="agent-title-D">D · <span id="agent-role-D">역할 미작성</span></h3>
+              <div class="agent-form-row">
+                <div class="field"><label for="cli-D"><span class="sr-only">D 담당 </span>CLI</label><select id="cli-D" autocomplete="off"><option value="claude">Claude Code</option><option value="codex">Codex</option></select></div>
+                <div class="field"><span class="field-title"><label for="model-D"><span class="sr-only">D 담당 </span>모델</label><span class="optional">선택</span></span><input id="model-D" maxlength="160" autocomplete="off" spellcheck="false" placeholder="비워 두면 CLI 기본 모델" aria-describedby="model-help-D model-D-error"><span class="inline-error" id="model-D-error" hidden></span></div>
+              </div>
+              <span class="field-help" id="model-help-D"></span>
+            </section>
           </div>
           <datalist id="claude-model-aliases"><option value="sonnet"></option><option value="opus"></option><option value="haiku"></option></datalist>
         </section>
@@ -163,7 +177,7 @@
   </main>
   <div id="toast" class="toast" aria-hidden="true" hidden></div>
   <p id="announcer" class="sr-only" role="status"></p>
-  <dialog id="guide-dialog" aria-labelledby="guide-dialog-title"><div class="dialog-heading"><h2 id="guide-dialog-title">시작하기</h2><button type="button" data-close-dialog="guide-dialog" class="text-button">닫기</button></div><ol class="guide-steps"><li><strong>개발 OS를 고릅니다.</strong><p>macOS 또는 Windows입니다. 받은 ZIP은 고른 OS에서만 실행됩니다.</p></li><li><strong>프로젝트 이름과 설명을 적습니다.</strong><p>이름은 압축을 풀면 생기는 폴더 이름입니다. 설명은 비워 두면 처음 실행할 때 담당과 함께 정리합니다.</p></li><li><strong>작업 방식과 담당을 정합니다.</strong><p>템플릿을 고르거나 직접 작성합니다. 직접 작성하면 담당 수(1~3명)와 담당마다 역할 이름·역할 문서를 적습니다. 담당 설정에서 담당마다 CLI(Claude Code·Codex)와 모델을 고릅니다.</p></li><li><strong>ZIP을 받아 압축을 풀고, 그 폴더의 터미널에서 실행합니다.</strong><pre>./workflow</pre><p>Windows에서는 탐색기에서 그 폴더의 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 <code>powershell</code>을 입력해 터미널을 엽니다. cmd(명령 프롬프트)에서는 <code>workflow</code>입니다. Git 저장소로 만들지와, 프로젝트 설명이 비어 있으면 누구와 정리할지 물은 뒤 담당마다 새 창이 열립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요. 각 담당은 자기 문서를 읽고 요청을 기다립니다. 담당끼리 넘길 내용은 직접 옮겨 주세요.</p></li></ol><p class="field-help">설정한 CLI의 설치와 로그인만 미리 해 두세요. 자세한 내용은 ZIP의 README-workflow.md에 있습니다.</p></dialog>
+  <dialog id="guide-dialog" aria-labelledby="guide-dialog-title"><div class="dialog-heading"><h2 id="guide-dialog-title">시작하기</h2><button type="button" data-close-dialog="guide-dialog" class="text-button">닫기</button></div><ol class="guide-steps"><li><strong>개발 OS를 고릅니다.</strong><p>macOS 또는 Windows입니다. 받은 ZIP은 고른 OS에서만 실행됩니다.</p></li><li><strong>프로젝트 이름과 설명을 적습니다.</strong><p>이름은 압축을 풀면 생기는 폴더 이름입니다. 설명은 비워 두면 처음 실행할 때 담당과 함께 정리합니다.</p></li><li><strong>작업 방식과 담당을 정합니다.</strong><p>템플릿을 고르거나 직접 작성합니다. 직접 작성하면 담당 수(1~4명)와 담당마다 역할 이름·역할 문서를 적습니다. 담당 설정에서 담당마다 CLI(Claude Code·Codex)와 모델을 고릅니다.</p></li><li><strong>ZIP을 받아 압축을 풀고, 그 폴더의 터미널에서 실행합니다.</strong><pre>./workflow</pre><p>Windows에서는 탐색기에서 그 폴더의 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 <code>powershell</code>을 입력해 터미널을 엽니다. cmd(명령 프롬프트)에서는 <code>workflow</code>입니다. Git 저장소로 만들지와, 프로젝트 설명이 비어 있으면 누구와 정리할지 물은 뒤 담당마다 새 창이 열립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요. 각 담당은 자기 문서를 읽고 요청을 기다립니다. 담당끼리 넘길 내용은 직접 옮겨 주세요.</p></li></ol><p class="field-help">설정한 CLI의 설치와 로그인만 미리 해 두세요. 자세한 내용은 ZIP의 README-workflow.md에 있습니다.</p></dialog>
   <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title"><div class="dialog-heading"><div><p class="section-label">ZIP 내용</p><h2 id="preview-dialog-title">다운로드할 파일</h2></div><button type="button" data-close-dialog="preview-dialog" class="icon-button" aria-label="파일 미리보기 닫기">×</button></div><div class="preview-layout"><nav id="preview-files" aria-label="ZIP 파일 목록"></nav><div class="preview-content" tabindex="0" role="region" aria-labelledby="preview-filename"><div id="preview-filename"></div><pre id="preview-text"></pre></div></div></dialog>
   <input id="text-file" type="file" accept=".md,.txt,text/plain,text/markdown" hidden>
   <script type="module" src="./stage1-app.mjs"></script>

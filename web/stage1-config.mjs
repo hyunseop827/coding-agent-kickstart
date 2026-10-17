@@ -4,7 +4,7 @@ import {STAGE1_TEMPLATES,validateTemplates,roleNameError,roleDocumentError,hasCo
 export const STAGE1_FORMAT='workflow-studio.stage1';
 export const STAGE1_VERSION=1;
 export const STAGE1_STORAGE_KEY='workflow-studio.stage1.v1';
-export const AGENT_IDS=Object.freeze(['A','B','C']);
+export const AGENT_IDS=Object.freeze(['A','B','C','D']);
 export const OS_CHOICES=Object.freeze(['macos','windows']);
 export const CLI_CHOICES=Object.freeze(['claude','codex']);
 export const CLI_LABELS=Object.freeze({claude:'Claude Code',codex:'Codex'});
@@ -24,7 +24,7 @@ export const CLAUDE_TRUST_HINT="처음 여는 폴더면 CLI가 이 폴더를 신
 export const AGENT_SESSION_ENV_VARS=Object.freeze(['AI_AGENT','CLAUDECODE','CLAUDE_AGENT_SDK_MCP_NO_PREFIX','CLAUDE_AGENT_SDK_VERSION','CLAUDE_CODE_ACCOUNT_UUID','CLAUDE_CODE_CHILD_SESSION','CLAUDE_CODE_DESKTOP_APP_VERSION','CLAUDE_CODE_EAGER_FLUSH','CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES','CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL','CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING','CLAUDE_CODE_ENTRYPOINT','CLAUDE_CODE_EXECPATH','CLAUDE_CODE_HOST_SESSION_ID','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN','CLAUDE_CODE_OAUTH_SCOPES','CLAUDE_CODE_ORGANIZATION_UUID','CLAUDE_CODE_REPORT_FINDINGS','CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH','CLAUDE_CODE_SESSION_ATTENDED','CLAUDE_CODE_SESSION_ID','CLAUDE_CODE_SIMPLE','CLAUDE_CODE_SSE_PORT','CLAUDE_CODE_STARTUP_FAILURE_RESULTS','CLAUDE_CODE_TERMINAL_MCP_TOOLS','CLAUDE_CODE_USER_EMAIL','CLAUDE_EFFORT','CLAUDE_PID','CLAUDE_PREVIEW_CLASSIFIER_FLOOR','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_SESSION_ID','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CODEX_THREAD_ID']);
 /** The Claude Code aliases the page suggests (#claude-model-aliases); Codex does not know them. */
 export const CLAUDE_MODEL_ALIASES=Object.freeze(['sonnet','opus','haiku']);
-const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude'});
+const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude',D:'codex'});
 
 const emptyAgent=id=>({cli:DEFAULT_CLI[id],model:'',roleName:'',roleDocument:''});
 
@@ -46,7 +46,7 @@ export function normalizeStage1State(raw){
     project:{name:text(raw.project?.name),context:text(raw.project?.context)},
     mode:raw.mode==='template'?'template':'custom',
     templateId:typeof raw.templateId==='string'&&raw.templateId?raw.templateId:null,
-    agentCount:[1,2,3].includes(raw.agentCount)?raw.agentCount:DEFAULT_AGENT_COUNT,
+    agentCount:[1,2,3,4].includes(raw.agentCount)?raw.agentCount:DEFAULT_AGENT_COUNT,
     commonInstructions:text(raw.commonInstructions),
     agents:Object.fromEntries(AGENT_IDS.map(id=>{
       const agent=raw.agents?.[id];
