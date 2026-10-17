@@ -31,6 +31,8 @@
   function reread(){mode=read();apply();}
   mode=read();
   apply();
+  // Relabel as soon as the button is parsed (readyState interactive comes before module scripts run).
+  document.addEventListener('readystatechange',function(){if(document.readyState==='interactive')apply();});
   document.addEventListener('DOMContentLoaded',apply);
   document.addEventListener('click',function(event){
     var target=event.target;

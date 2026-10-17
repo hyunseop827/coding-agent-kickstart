@@ -22,8 +22,9 @@ const TEXT_PAIRS=[
   ['muted','bg'],['muted','surface'],['muted','select-bg'],['subtle','input'],
   ['accent','bg'],['accent','surface'],['accent','select-bg'],['on-accent','accent'],['on-accent','accent-dark'],
   ['danger','bg'],['danger','surface'],['danger','danger-bg'],['warn','bg'],['warn-bg','warn'],['file','surface'],
+  ['bg','accent'],
 ];
-const CONTROL_PAIRS=[['field-line','input'],['field-line','bg'],['field-line','surface'],['scroll','bg'],['scroll','surface']];
+const CONTROL_PAIRS=[['field-line','input'],['field-line','bg'],['field-line','surface'],['scroll','bg'],['scroll','surface'],['scroll','input']];
 
 test('both themes define the same color tokens, as plain colors',()=>{
   assert.deepEqual(Object.keys(themes.light).sort(),Object.keys(themes.dark).sort());

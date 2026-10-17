@@ -154,6 +154,13 @@ async function useSystemTheme(page, scheme) {
   await page.emulateMedia({colorScheme:scheme});
   await page.waitForFunction(value => document.documentElement.dataset.theme === value, scheme);
 }
+/** Emulates the OS scheme and waits until the page has seen it: the media query matches and a frame
+ * has passed, so a MediaQueryList change event (delivered with the next frame) has already run. */
+async function emulateScheme(page, scheme) {
+  await page.emulateMedia({colorScheme:scheme});
+  await page.waitForFunction(value => matchMedia('(prefers-color-scheme: light)').matches === (value === 'light'), scheme);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))));
+}
 
 // Measured against the configured width: with mobile emulation Chromium widens the layout
 // viewport (innerWidth) to fit content that overflows, so innerWidth alone hides the problem.
@@ -331,8 +338,8 @@ for (const [label, options] of Object.entries(viewports)) {
         // 1: light. Said once, stored, and the OS scheme no longer matters.
         await button.click();
         assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#f6f7f5', background:LIGHT, announced:'테마: 라이트'});
-        await page.emulateMedia({colorScheme:'light'});
-        await page.emulateMedia({colorScheme:'dark'});
+        await emulateScheme(page, 'light');
+        await emulateScheme(page, 'dark');
         assert.equal((await shown()).theme, 'light', 'an explicit choice ignores the system scheme');
         // The choice survives a reload (data-theme is set before the page is painted) and reaches another tab.
         await page.reload();
@@ -344,7 +351,7 @@ for (const [label, options] of Object.entries(viewports)) {
         // 2: dark.
         await button.click();
         assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#111514', background:DARK, announced:'테마: 다크'});
-        await page.emulateMedia({colorScheme:'light'});
+        await emulateScheme(page, 'light');
         assert.equal((await shown()).theme, 'dark', 'an explicit choice ignores the system scheme');
         await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
         assert.equal(await other.locator('#theme-button').textContent(), '테마: 다크', 'the other tab follows the choice');
@@ -499,7 +506,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
         await assertNoHorizontalOverflow(page, 'three agents');
         const reviewed = [];
-        await assertAccessible(page, 'three agents', reviewed);
+        await assertAccessibleInBothThemes(page, 'three agents', reviewed);
         assertCleanRun(observer);
       });
     });
@@ -521,7 +528,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual(await page.locator('#validation-errors li').allTextContents(), ['등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.']);
         assert.equal(await focusedId(page), 'mode-custom');
         const reviewed = [];
-        await assertAccessible(page, 'empty template list', reviewed);
+        await assertAccessibleInBothThemes(page, 'empty template list', reviewed);
         await page.keyboard.press('Space');
         assert.equal(await page.locator('#mode-custom').isChecked(), true);
         assert.equal(await page.locator('#role-name-A').inputValue(), '남겨 둘 역할');
@@ -552,7 +559,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual((await page.locator('#agent-cards h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
         assert.equal(await page.locator('#file-count').textContent(), '15개 파일');
         const reviewed = [];
-        await assertAccessible(page, 'template chosen', reviewed);
+        await assertAccessibleInBothThemes(page, 'template chosen', reviewed);
         await assertNoHorizontalOverflow(page, 'template chosen');
 
         await page.locator('#os-windows').check();
@@ -743,7 +750,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(node.description, /B 담당 모델 ID가 올바르지 않습니다/);
         assert.equal(await model.getAttribute('aria-invalid'), 'true');
         const reviewed = [];
-        await assertAccessible(page, 'wrong model value', reviewed);
+        await assertAccessibleInBothThemes(page, 'wrong model value', reviewed);
         await assertNoHorizontalOverflow(page, 'wrong model value');
         await model.fill('gpt-5');
         assert.equal(await error.isVisible(), false);
