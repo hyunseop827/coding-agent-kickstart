@@ -61,7 +61,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 ### 3.1 예전 2단계 코드와의 경계
 
-- 1단계 파일은 `web/index.html`, `web/style.css`, `web/fonts/`, `web/stage1-*.mjs`다(`style.css`는 예전 화면도 쓴다).
+- 1단계 파일은 `web/index.html`, `web/style.css`, `web/theme.js`, `web/fonts/`, `web/stage1-*.mjs`다(`style.css`는 예전 화면도 쓴다).
 - 그 밖의 `web/` 파일과 `server/`는 예전 2단계 코드다. **삭제 예정**이며, 삭제 전까지는 건드리지 않는다.
 - `stage1-*`와 예전 코드는 서로 import하지 않는다(`tests/stage1-boundary.test.mjs`).
 - 예전 ZIP의 바이트는 `tests/mvp1-zip-text.test.mjs`의 `STAGE_TWO_DIGESTS`가 고정한다.
@@ -80,6 +80,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | `stage1-launcher-windows.mjs` | Windows `workflow.cmd`·`launch.ps1`, macOS ZIP의 cmd 안내 스텁 |
 | `stage1-package.mjs` | 위를 모아 파일 목록과 ZIP을 만듦(`buildStage1Spec`, `buildStage1Zip`) |
 | `stage1-app.mjs` | 화면 컨트롤러 |
+| `theme.js` | 라이트·다크 테마 선택(`<head>`의 클래식 스크립트, import 없음). 규칙은 [UI_THEME](UI_THEME.md) |
 
 ### 3.3 구성 형식과 검증
 
@@ -276,6 +277,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 순서: 01 개발 OS → 02 프로젝트 → 03 작업 방식(템플릿/직접 작성, 담당 수, 역할 카드, 공통 지침) → 04 담당 설정(CLI·모델) → 오른쪽 패널(내용 보기 버튼, 파일 트리, 누락 목록, 다운로드) → 시작 안내.
 - 누락 목록·포커스 이동·검증 오류 순서는 화면 순서와 같다.
 - 입력 칸은 HTML에 고정으로 있다(템플릿 라디오만 시작할 때 한 번 만든다). 그 뒤에는 보이거나 숨길 뿐이다. 이유: 담당 수·CLI를 바꿔도 글과 포커스를 잃지 않게.
+- **테마:** 상단 버튼으로 시스템·라이트·다크를 고른다. 색 토큰·전환·대비 값은 [UI_THEME](UI_THEME.md)가 기준이다.
 - **템플릿:** 라디오 목록. 고른 템플릿의 내용은 읽기 전용으로 보여 준다. 빈 목록이면 "등록된 템플릿이 아직 없습니다. 직접 작성을 선택하세요."
 - **모델 칸:** Claude Code일 때만 별칭(`sonnet opus haiku`)을 제안한다. CLI를 바꿔도 모델 글은 지우지 않고, Codex에 별칭이 남으면 칸 아래 오류로 다운로드를 막는다.
 - **칸별 오류:** 그 칸 바로 아래에 보이고 `aria-describedby`로 연결한다. 입력한 글의 오류는 바로 보이고, 빈 값 오류는 'ZIP 다운로드'나 '내용 보기'를 처음 누른 뒤부터 보인다.
@@ -287,7 +289,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - **뒤로·앞으로 이동:** 라디오·선택 상자에 `autocomplete="off"`, `pageshow`에서 모든 값을 상태로 다시 쓴다. 이유: 브라우저가 예전 선택을 되살려 화면과 ZIP이 달라졌다.
 - **파일 불러오기:** CRLF·CR을 LF로 바꿔 저장한다.
 - **시작 안내:** 처음부터 보이고 지금 설정(OS·폴더 이름·담당 수)에 맞춰 바뀐다. `./workflow` 복사 버튼이 있다. 받은 파일 이름 줄은 지금 설정이 받은 ZIP과 같을 때만 보인다.
-- CSP 그대로, 390px에서 가로 넘침 없음, axe 위반 0. 다만 E2E는 axe가 판단하지 못한 `color-contrast`(겹친 글 상자)를 통과시킨다. 색을 바꾸면 대비를 직접 재고 MVP_STATUS 결정 대기의 "디자인 제안(⑦)" 줄을 고친다(지금 최저 5.2:1).
+- CSP 그대로, 390px에서 가로 넘침 없음, axe 위반 0. 다만 E2E는 axe가 판단하지 못한 `color-contrast`(겹친 글 상자)를 통과시킨다. 대신 `tests/theme-tokens.test.mjs`가 색 토큰 조합의 대비를 계산해 확인한다. 색을 바꾸면 [UI_THEME](UI_THEME.md)의 대비 표도 고친다.
 - 페이지(설명 meta 포함)에 `workflow.mjs`, `Node.js`·`node`, `Windows Terminal`, "웹 기록"·"작업 현황"·"자동 인계"·"대시보드"가 없어야 한다(`tests/stage1-page.test.mjs`).
 - 시험: `tests/stage1-page.test.mjs`(HTML 정적 검사, 가짜 DOM), `e2e/generator.test.mjs`(데스크톱·390px, 템플릿은 브라우저에서 바꿔 끼움).
 

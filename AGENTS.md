@@ -87,6 +87,7 @@
 | `docs/STAGE1_DESIGN.md` | 1단계 요구사항, 구현 규칙, 실제 확인 항목 |
 | `docs/SCENARIOS.md` | 1단계 사용 시나리오와 확인 기준 |
 | `docs/MVP_STATUS.md` | 현재 상태, 남은 일, 결정 대기, 최근 기록 |
+| `docs/UI_THEME.md` | 화면 색 토큰·테마 전환·글꼴 규칙과 대비 값 |
 | `docs/DEPLOYMENT.md` | 배포 방법과 보안 헤더 |
 
 - 한 사실은 한 문서에만 적고, 다른 문서에서는 링크만 건다. 예외(겹쳐도 되며, 바꿀 때 짝을 함께 고친다): `README.md`의 소개·주소·명령·문서 목록 ↔ 이 문서 1·5·7절, 이 문서 8절 ↔ 설계 6·7절.
@@ -99,7 +100,7 @@
 ## 6. 저장소 지도
 
 ```text
-web/index.html, web/style.css, web/fonts/, web/stage1-*.mjs   1단계(지금 제품)
+web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단계(지금 제품)
 web/(그 밖의 파일), server/                                     예전 2단계 코드. 삭제 예정
 scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(site-headers.mjs)
 tests/                       단위 시험(Node 내장 모듈만)

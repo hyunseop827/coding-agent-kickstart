@@ -2,8 +2,8 @@
 @font-face{font-family:"JetBrains Mono Nerd";src:url("./fonts/JetBrainsMonoNLNerdFontMono-Bold.ttf") format("truetype");font-style:normal;font-weight:600 800;font-display:swap}
 /* Color tokens. Dark is the default (also for the archived stage-2 page, which never sets data-theme);
    theme.js sets data-theme to the resolved "light" or "dark". Only these blocks hold raw colors. */
-:root{color-scheme:dark;--bg:#111514;--surface:#171c1a;--input:#131816;--ink:#e1e8e3;--muted:#98a79e;--subtle:#7e8e83;--line:#303a34;--scroll:#3b4840;--accent:#a9d4b5;--accent-dark:#c4e8ce;--on-accent:#142019;--danger:#f0ad9f;--danger-bg:#2b201c;--danger-line:#77534a;--warn:#d3b784;--warn-bg:#28271d;--file:#c6d1ca;--select-bg:#25362b;--toast-bg:#233129;--overlay:#060907c9;--shadow:#0008}
-:root[data-theme=light]{color-scheme:light;--bg:#f6f7f5;--surface:#ffffff;--input:#ffffff;--ink:#1b211d;--muted:#58665d;--subtle:#66736a;--line:#d0d7d2;--scroll:#b7c0ba;--accent:#1d6b3c;--accent-dark:#14522d;--on-accent:#ffffff;--danger:#b3392a;--danger-bg:#fbebe7;--danger-line:#e0b0a6;--warn:#7a5a10;--warn-bg:#f7f0dd;--file:#2f3b34;--select-bg:#e2eee6;--toast-bg:#eaf3ed;--overlay:#101512b3;--shadow:#0003}
+:root{color-scheme:dark;--bg:#111514;--surface:#171c1a;--input:#131816;--ink:#e1e8e3;--muted:#98a79e;--subtle:#7e8e83;--line:#303a34;--field-line:#5f6d65;--scroll:#5f6d65;--accent:#a9d4b5;--accent-dark:#c4e8ce;--on-accent:#142019;--danger:#f0ad9f;--danger-bg:#2b201c;--danger-line:#77534a;--warn:#d3b784;--warn-bg:#28271d;--file:#c6d1ca;--select-bg:#25362b;--toast-bg:#233129;--overlay:#060907c9;--shadow:#00000088}
+:root[data-theme=light]{color-scheme:light;--bg:#f6f7f5;--surface:#ffffff;--input:#ffffff;--ink:#1b211d;--muted:#58665d;--subtle:#66736a;--line:#d0d7d2;--field-line:#7f8a83;--scroll:#7f8a83;--accent:#1d6b3c;--accent-dark:#14522d;--on-accent:#ffffff;--danger:#b3392a;--danger-bg:#fbebe7;--danger-line:#e0b0a6;--warn:#7a5a10;--warn-bg:#f7f0dd;--file:#2f3b34;--select-bg:#e2eee6;--toast-bg:#eaf3ed;--overlay:#101512b3;--shadow:#00000033}
 /* One stack for the whole page: the bundled Latin face first, then fixed per-OS fallbacks (Hangul has no bundled face yet). */
 :root{--font:"JetBrains Mono Nerd","JetBrainsMono Nerd Font Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",monospace}
 *{box-sizing:border-box}
@@ -36,6 +36,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .top-actions{gap:24px}
 .view-tabs button,.text-button,.inline-button{border:0;background:transparent;padding:3px 0;color:var(--muted);font-size:12px}
 .view-tabs button[aria-pressed=true]{color:var(--ink)}
+:root:not([data-theme]) #theme-button{display:none}
 .text-button:hover,.inline-button:hover,.view-tabs button:hover{color:var(--accent)}
 .view-tabs .optional{font-size:10px;margin-left:6px;color:var(--muted)}
 main{max-width:1232px;margin:0 auto;padding:42px 0 0}
@@ -51,7 +52,7 @@ main{max-width:1232px;margin:0 auto;padding:42px 0 0}
 .mode-options label{display:flex;gap:9px;align-items:center}
 .field{display:block;font-size:12px;margin-bottom:18px}
 .field:last-child{margin-bottom:0}
-.field input,.field textarea,.field select{display:block;width:100%;background:var(--input);border:1px solid var(--line);border-radius:3px;padding:10px 12px;margin-top:8px;line-height:1.65;font-size:13px;font-weight:400;min-width:0}
+.field input,.field textarea,.field select{display:block;width:100%;background:var(--input);border:1px solid var(--field-line);border-radius:3px;padding:10px 12px;margin-top:8px;line-height:1.65;font-size:13px;font-weight:400;min-width:0}
 .field textarea{resize:vertical;min-height:86px}
 .field input::placeholder,.field textarea::placeholder{color:var(--subtle);opacity:1;font-size:12px}
 .field input:focus,.field textarea:focus,.field select:focus{border-color:var(--accent)}
