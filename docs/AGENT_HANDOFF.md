@@ -45,7 +45,7 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 - **main push → 자동 배포.** Cloudflare Workers Builds(GitHub 연동)가 `npm test && npm run build` → `npx wrangler@4 deploy`. 테스트가 실패하면 배포되지 않고 이전 버전이 유지됩니다. 반영까지 보통 2~7분.
 - 대시보드 설정(Worker `ai-workflow-studio` → Settings → Builds): Build `npm test && npm run build`, Deploy `npx wrangler@4 deploy`, Non-production(Preview) `npx wrangler@4 versions upload`, Root `/`, 변수 `NODE_VERSION=22`. 토큰·DB·비밀값 없음.
-- **GitHub CI**(`.github/workflows/ci.yml`): 모든 push에서 `test` job(npm test + 빌드), `e2e` job(브라우저 E2E), `windows` job(`windows-latest`에서 `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창. 2026-10-17 추가, 아직 실행된 적 없음). 배포(CD) 단계 없음. 원격에는 main만 두므로 `windows` job의 첫 결과는 새 Windows ZIP이 배포되는 main push와 함께 나옵니다(아래 6절 2번).
+- **GitHub CI**(`.github/workflows/ci.yml`): 모든 push에서 `test` job(npm test + 빌드), `e2e` job(브라우저 E2E), `windows` job(`windows-latest`에서 `node --test "tests/stage1-*.test.mjs"`: cmd·Windows PowerShell 5.1·실제 창. 2026-10-17 추가, `3c1520a`부터 통과). 배포(CD) 단계 없음. 원격에는 main만 두므로 `windows` job의 첫 결과는 새 Windows ZIP이 배포되는 main push와 함께 나옵니다(아래 6절 2번).
 - **E2E는 Cloudflare 배포를 막지 않습니다**(빌드 이미지에 브라우저 실행 라이브러리 없음). 그래서 병합 전 로컬 E2E가 규칙입니다. 실제로 막을지는 사용자 결정 대기([DEPLOYMENT.md](DEPLOYMENT.md#배포를-막는-시험의-범위)).
 - 예전 배포(Pages·Worker·D1 `workflow-studio-personal`, OpenAI Sites)는 사용자가 삭제함. 저장소에서 다시 배포할 수 없음.
 
@@ -71,9 +71,9 @@ wrangler.jsonc   정적 자산 전용 Worker `ai-workflow-studio`, assets ./dist
 
 2026-10-17 새 1단계(main 반영·배포 완료) 기준입니다. 반박형 검토 2회, main 병합(`9f046da`), CI 첫 결과로 드러난 문제 수정(`7d4d508`·`3c1520a`)까지 끝났고, GitHub CI `test`·`e2e`·`windows`가 모두 통과했습니다([MVP_STATUS](MVP_STATUS.md) 맨 위 절).
 
-1. **실제 PC·실제 CLI 검증(사용자 승인·수행, 에이전트는 결과로 수정):** macOS 담당 2명(설명 채움·빈 경우)은 2026-10-17에 확인했습니다(MVP_STATUS). 남은 것은 [1단계 설계](STAGE1_DESIGN.md) 10절의 OS 확인 항목과 "실제 CLI 확인"(macOS·Windows, Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명). 이 Mac에는 공식 `claude`·`codex`가 PATH에 없습니다(앱 안의 CLI만 있음). 실제 모델 호출은 사용자 승인 뒤에만 합니다. 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
+1. **실제 PC·실제 CLI 검증(사용자 승인 뒤. 1차는 사용자가, 2차는 사용자 요청으로 에이전트가 수행. 에이전트는 결과로 수정):** macOS는 2026-10-17에 두 번 확인했습니다(MVP_STATUS의 1차·2차). 1차는 담당 2명(설명 채움·빈 경우)이고, 2차는 담당 1·2·3명, Terminal이 꺼진 상태에서 시작, npm 방식 CLI, Ctrl+C·재실행, Windows Codex 사본 읽기(이 Mac의 zsh에서)입니다. 2차에서 남은 macOS 항목과 사용자 결정(Codex 창 제목, 앱에 든 Codex의 공용 백그라운드 서버)은 설계 10절의 "macOS 결과 2차"에 있습니다. 2차에서 쓴 pty 드라이버·스텁은 저장소 밖(세션 임시 폴더)에 있어 다시 쓰려면 새로 만들어야 합니다. 남은 것: macOS는 설계 10절 "macOS 결과 2차"의 "남은 것"이고, Windows는 10절의 OS 확인 항목과 "실제 CLI 확인" 전부(Claude Code·Codex, 담당 1~3명, 빈 설명과 채운 설명)입니다. 이 Mac의 PATH에는 공식 `claude`·`codex`가 없습니다. 다만 2차 확인 중 Claude Code 자동 업데이트가 `~/.local/bin/claude`(2.1.302)를 만들어, 실행기가 PATH에 없을 때 그것을 쓸 수 있습니다(MVP_STATUS 2차의 참고). 다음 확인 때는 실제로 쓰인 판을 `--version`으로 기록합니다. 실제 모델 호출은 사용자 승인 뒤에만 합니다. 결과는 "실제 CLI 실행" 근거로 따로 기록합니다.
 2. **Windows 실제 PC:** CI가 Windows PowerShell 5.1·cmd·실제 `Start-Process` 창을 확인했지만, 기본 터미널(Windows Terminal) 창 모양, Smart App Control·그룹 정책, 탐색기 "압축 풀기"의 한글 폴더 이름은 실제 PC에서만 확인할 수 있습니다(설계 10절).
-3. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 템플릿(사용자가 가져옴). 템플릿은 `web/stage1-templates.mjs`의 `STAGE1_TEMPLATES`에 넣고 `validateTemplates`가 `npm test`에서 검사합니다.
+3. **사용자 결정 대기(예전부터):** E2E로 배포를 실제로 막을지, ⑦ 디자인 제안, 템플릿(사용자가 가져옴). 템플릿은 `web/stage1-templates.mjs`의 `STAGE1_TEMPLATES`에 넣고 `validateTemplates`가 `npm test`에서 검사합니다. 새로 생긴 결정(Codex 창 제목의 `-c` 설정, 앱에 든 Codex의 공용 백그라운드 서버)은 1번과 설계 10절 "macOS 결과 2차"에 있습니다.
 4. **병합 규칙 그대로:** 기능 브랜치에서 작업 → `npm test`(Mac에서는 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도)와 `npm run test:e2e` 통과 → 반박형 검토 → `--no-ff` 병합 → push 뒤 CI(`windows` 포함)와 배포 확인.
 5. **CI 비용 참고:** `windows` job은 모든 push에서 돕니다(비공개 저장소라 Linux보다 분 단위 비용이 큼). 줄이려면 경로 조건이나 수동 실행으로 바꿀 수 있습니다(사용자 결정).
 6. **2단계:** 아래 예전 목록의 4번과 같습니다.
