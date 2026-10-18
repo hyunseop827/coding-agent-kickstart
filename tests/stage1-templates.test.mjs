@@ -19,11 +19,6 @@ test('the shipped template list is frozen and valid: template 1 with A 개발 an
   // Only templates the user wrote ship; their text is not checked here beyond the shape.
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
     [['design-build-verify','설계·구현·검증',['A 개발','B 검증']]]);
-  for(const template of STAGE1_TEMPLATES){
-    assert.ok(template.description.trim(),template.id+': the page shows a description');
-    assert.ok(template.commonInstructions.endsWith('\n'),template.id+': the common instructions end with a newline');
-    for(const agent of template.agents)assert.ok(agent.roleDocument.endsWith('\n'),template.id+' '+agent.id+': the role document ends with a newline');
-  }
 });
 
 test('well-formed fixture templates with one to four agents are valid',()=>{

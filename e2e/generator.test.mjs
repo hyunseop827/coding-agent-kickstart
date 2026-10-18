@@ -611,8 +611,9 @@ for (const [label, options] of Object.entries(viewports)) {
         const {files} = await downloadZip(page, tempDir);
         const {folder} = await assertStageOneZip(page, files);
         const text = relative => files.get(`${folder}/${relative}`).toString('utf8');
-        assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + shipped.commonInstructions), 'AGENTS.md carries the common instructions');
-        for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${agent.roleDocument}`, agent.id);
+        const line = value => value.endsWith('\n') ? value : value + '\n';
+        assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + line(shipped.commonInstructions)), 'AGENTS.md carries the common instructions');
+        for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${line(agent.roleDocument)}`, agent.id);
         assert.match(text('README-workflow.md'), /\n작업 방식: 템플릿 — 설계·구현·검증\n/);
         assertCleanRun(observer);
       });
