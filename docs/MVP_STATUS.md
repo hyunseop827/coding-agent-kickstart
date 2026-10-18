@@ -6,10 +6,10 @@
 
 | 영역 | 상태 | 근거 |
 | --- | --- | --- |
-| 1단계 기능(웹·ZIP·macOS/Windows 실행기) | 구현·배포됨(c0122a0). 담당 1~4명. ZIP 문서는 `AGENTS.md`·프로젝트 설명·역할 문서 셋(설계 2.3) | 배포 확인 |
+| 1단계 기능(웹·ZIP·macOS/Windows 실행기) | 구현·배포됨(17cd22c, 배포 뒤 확인 통과). 담당 1~4명. ZIP 문서는 `AGENTS.md`·프로젝트 설명·역할 문서 셋(설계 2.3) | 배포 확인 |
 | 단위 시험 `npm test` | 138개 중 113 통과, 25 건너뜀(pwsh 없는 Mac), 실패 0 | 자동 시험 |
 | 브라우저 E2E `npm run test:e2e` | 30개 모두 통과(라이트·다크) | 자동 시험 |
-| GitHub CI(`test`·`e2e`·`windows`) | c0122a0: 세 job 모두 통과 | CI |
+| GitHub CI(`test`·`e2e`·`windows`) | 17cd22c: 세 job 모두 통과 | CI |
 | macOS 실제 확인 | 공식 설치 Claude Code·npm 설치 Codex로 새 구조 확인(아래 표) | 실제 CLI |
 | Windows 실제 확인 | 없음. CI(가짜 CLI)만 통과 | CI |
 | 템플릿 | 1개: "설계·구현·검증"(담당 2명, [시나리오 4](SCENARIOS.md#시나리오-4--템플릿-설계구현검증으로-일하기)). macOS 실제 CLI로 흐름 확인(아래 표 23) | 자동 시험·실제 CLI |
