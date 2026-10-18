@@ -141,7 +141,7 @@ test('agents/X.md holds the role name and the role document verbatim',()=>{
 
 test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps; a filled one holds the description only',()=>{
   const keep='   - 그 밖에 이 파일에 이미 있는 절(예: 정리 전에 담당이 더한 `## 실행·검증 명령`)은 빠뜨리지 말고 확인받은 대로 남기세요. 위 항목과 이름이 같은 절이면 그 절에 담습니다.\n';
-  const commands='   - 실행·검증 명령: 빌드·시험·실행 명령(모르면 미정)\n';
+  const commands='   - 실행·검증 명령: 빌드·시험·실행 명령\n';
   const empty=projectContextDocument(resolved({os:'windows',clis:['claude','codex']}));
   assert.equal(empty.split('\n')[0],CONTEXT_MARKER);
   assert.equal(empty.split(CONTEXT_MARKER).length,2,'the steps never quote the marker');
@@ -151,7 +151,7 @@ test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps
   assert.match(empty,/이미 아는 내용\(이 파일에 이미 있는 절 포함\)은 다시 묻지 말고 맞는지만 확인하세요\./);
   assert.match(empty,/요약해 보여 주고 맞는지 확인받으세요/);
   assert.match(empty,/이 파일\(`\.workflow\/PROJECT_CONTEXT\.md`\)을 통째로 다시 쓰세요/);
-  assert.ok(empty.includes('그 아래에 목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령을 절로 나눠 분명하게 씁니다. 절 제목은 항목 이름 그대로입니다(예: `## 실행·검증 명령`). 모르는 항목은 "미정"으로 둡니다.\n'),'the commands get their own section, titled as the template reads it');
+  assert.ok(empty.includes('그 아래에 목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령을 절로 나눠 분명하게 씁니다. 절 제목은 항목 이름 그대로입니다(예: `## 실행·검증 명령`). 모르는 항목은 "미정"으로 둡니다. 단, 실행·검증 명령을 모르면 그 절은 쓰지 않습니다(담당이 일하며 찾아 더합니다).\n'),'the commands get their own section, titled as the template reads it, and none when unknown so the template has A add it');
   assert.match(empty,/첫 줄의 표식, "아직 비어 있습니다"로 시작하는 문단과 이 "정리 방법"은 남기지 마세요\. 표식을 설명 안에 인용하지도 마세요\. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다\./);
   // Step 3 tells the setup agent to keep a section an agent added after the user skipped setup.
   assert.ok(empty.includes(keep),'step 3 keeps sections already in the file');
