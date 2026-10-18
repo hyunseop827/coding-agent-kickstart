@@ -6,10 +6,10 @@
 
 | 영역 | 상태 | 근거 |
 | --- | --- | --- |
-| 1단계 기능(웹·ZIP·macOS/Windows 실행기) | 구현됨. 담당 1~4명. ZIP 문서는 `AGENTS.md`·프로젝트 설명·역할 문서 셋(설계 2.3). 배포본은 이 구조 전 판 | 자동 시험 |
+| 1단계 기능(웹·ZIP·macOS/Windows 실행기) | 구현·배포됨(de116c9). 담당 1~4명. ZIP 문서는 `AGENTS.md`·프로젝트 설명·역할 문서 셋(설계 2.3) | 배포 확인 |
 | 단위 시험 `npm test` | 138개 중 113 통과, 25 건너뜀(pwsh 없는 Mac), 실패 0 | 자동 시험 |
 | 브라우저 E2E `npm run test:e2e` | 28개 모두 통과(라이트·다크) | 자동 시험 |
-| GitHub CI(`test`·`e2e`·`windows`) | 마지막 push(fc5883d)까지 통과. 문서 구조 변경은 push 전이라 `windows` job 결과가 없다 | CI |
+| GitHub CI(`test`·`e2e`·`windows`) | de116c9: `windows` 통과. `test`는 pwsh로 도는 사본 시험의 기준값 때문에 실패해 `e2e`가 건너뛰어졌다. 그 시험은 다음 커밋에서 고쳤다 | CI |
 | macOS 실제 확인 | 공식 설치 Claude Code·npm 설치 Codex로 새 구조 확인(아래 표) | 실제 CLI |
 | Windows 실제 확인 | 없음. CI(가짜 CLI)만 통과 | CI |
 | 템플릿 | 빈 목록 | — |
@@ -67,6 +67,7 @@
 
 한 줄에 한 건, 최신이 위입니다.
 
+- 2026-10-18 [fix] pwsh 사본 시험의 긴 역할 문서를 4문단으로: 사본이 두 문서만 담아 길이 기준(4만 자) 아래로 줄었음(Linux CI에서만 돌던 시험)
 - 2026-10-18 [feature] 담당 최대 4명: D 담당, 화면 담당 수 1~4, 정리 메뉴, 두 실행기, 템플릿 검증, 시험
 - 2026-10-18 [chore] 예전 2단계 코드 삭제: `web/`의 예전 생성기·ZIP 템플릿·옛 화면, `server/`, 옛 시험 27개, `serve:records`, 옛 화면 전용 CSS. `web/`에는 1단계 파일만 남음
 - 2026-10-18 [feature] ZIP 문서 구조 정리: 담당이 읽는 문서를 `AGENTS.md`·프로젝트 설명·역할 문서 셋으로(`START`·`WORKFLOW`·`CONTEXT-SETUP`·`project.json` 삭제), 담당 ID를 CLI 자체 지침으로, 수정 시각으로 다시 읽기, 공통 지침 5,000자
