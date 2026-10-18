@@ -1,7 +1,90 @@
-/** Stage-1 templates (docs/STAGE1_DESIGN.md 3.4). The shipped list stays empty until the user
- * supplies the template contents; `npm test` checks every shipped entry with validateTemplates.
+/** Stage-1 templates (docs/STAGE1_DESIGN.md 3.4). The shipped list holds only templates whose contents
+ * the user supplied; `npm test` checks every shipped entry with validateTemplates.
  * Role text rules live here because custom mode (stage1-config.mjs) applies the same ones. */
-export const STAGE1_TEMPLATES=Object.freeze([]);
+// Template 1, as the user wrote it (2026-10-18). Its text is the user's to change, not ours.
+const DESIGN_BUILD_VERIFY={id:'design-build-verify',name:'설계·구현·검증',
+  description:'작업마다 번호를 붙인 브랜치와 기록 폴더를 만듭니다. A가 설계·구현·자체 리뷰를 하고, 코드가 바뀐 작업은 B가 직접 검증합니다. 설정·문서 변경은 A 혼자 끝냅니다.',
+  commonInstructions:`### 1. 차례
+
+A와 B는 같은 프로젝트 폴더를 차례로 쓴다. 차례는 기록 폴더 \`REVIEW.md\`의 첫 줄 \`상태: <값>\`으로 정한다.
+
+| 상태 | 차례 |
+| --- | --- |
+| \`A 작업\` | A |
+| \`B 검증\` | B |
+| \`사용자 결정\` | 사용자 |
+| \`병합 가능\` | 사용자(병합) |
+
+상대 차례에는 파일을 고치거나 빌드·시험을 실행하지 않는다. 상태를 바꾼 쪽이 그 문서를 커밋한다.
+
+### 2. 작업 만들기
+
+- Git 저장소가 아니면 사용자에게 알리고 기다린다.
+- 모든 변경은 작업 브랜치에서 한다. 기본 브랜치에 직접 커밋하지 않는다. 단, 기본 브랜치에 커밋이 하나도 없으면 A가 첫 작업 전에 지금 파일로 첫 커밋을 한다.
+- 한 번에 한 작업만 한다. 지금 브랜치가 작업 브랜치이고 그 \`REVIEW.md\` 상태가 \`병합 가능\`이 아니면, 새 작업을 만들지 않고 사용자에게 알린다.
+- 새 작업 브랜치는 기본 브랜치에서 만든다. 커밋 안 된 변경이 있으면 목록을 보여 주고 사용자에게 어떻게 할지 묻는다.
+- 번호는 세 자리이고 001부터 시작한다. \`branches/\`의 폴더 이름과 로컬 브랜치 이름에 있는 가장 큰 번호에 1을 더한다. 한 번 쓴 번호는 다시 쓰지 않는다.
+- 유형: \`feature\` 기능 · \`fix\` 버그 수정 · \`refactor\` 동작을 바꾸지 않는 구조 변경 · \`test\` 시험 · \`docs\` 문서 · \`chore\` 설정
+- 브랜치는 \`유형/번호-이름\`, 기록 폴더는 \`branches/번호_유형_이름/\`이다. 이름은 영문 소문자와 \`-\`로 쓴다. 예: \`feature/001-login\`, \`branches/001_feature_login/\`
+- 빌드·시험 명령은 \`.workflow/PROJECT_CONTEXT.md\`의 "실행·검증 명령" 절에 적힌 것을 쓴다. 그 절이 없으면 A가 첫 작업에서 명령을 찾아 그 절을 만든다.
+- \`AGENTS.md\`와 \`.workflow/agents/\`의 역할 문서는 사용자가 요청할 때만 바꾼다.
+
+### 3. 트랙
+
+| 트랙 | 조건 | 기록 폴더 문서 | 끝내는 담당 |
+| --- | --- | --- | --- |
+| 정식 | 소스 코드(DB 마이그레이션 포함)나 시험 코드를 하나라도 바꾼다 | \`DESIGN.md\`, \`IMPLEMENTATION.md\`, \`REVIEW.md\` | B |
+| 단독 | 그 밖의 변경(설정 파일, 문서) | \`REVIEW.md\` | A |
+
+- 어느 트랙인지 애매하면(예: 빌드·배포 스크립트) 정식으로 한다.
+- 단독 작업 중에 코드를 바꾸게 되면 정식 트랙으로 바꾼다. \`DESIGN.md\`와 \`IMPLEMENTATION.md\`를 더하고 B 검증을 받는다.
+- 설정 파일은 빌드·의존성·런타임·DB·배포를 정하는 파일이다. 예: \`build.gradle\`, \`package.json\`, \`application.yml\`, \`Dockerfile\`
+- 설정 파일을 바꾸면 A는 이전 빌드 결과를 지우고 다시 빌드한 뒤, 전체 시험을 돌리고 실제로 실행해 확인한다.
+
+### 4. 문서 형식
+
+한국어로 짧게 쓴다. 코드와 diff는 붙이지 않고 \`경로:줄\`로 가리킨다.
+
+- \`DESIGN.md\`(A): 목표 / 완료 조건 \`R1\`, \`R2\`…(참·거짓을 확인할 수 있는 문장) / 설계와 이유 / 영향 범위 / R별 검증 방법
+- \`IMPLEMENTATION.md\`(A): 변경 표(경로 | 생성·수정·삭제 | 내용 | R) / 설계와 달라진 점
+- \`REVIEW.md\`: 첫 줄은 \`상태: <값>\`이다.
+  - \`## A 1차\`(재작업은 \`## A 2차\`…): 대상 커밋 / 정식은 R별 충족과 근거, 단독은 무엇을 왜 / 실행한 확인(명령 → 결과) / \`- [ ] A 병합 가능\`
+  - \`## B 1차\`(재검증은 \`## B 2차\`…): 대상 커밋 / R별 판정과 근거 / 실행한 확인(명령 → 결과) / 발행한 ISSUE / \`- [ ] B 병합 가능\`
+- \`ISSUES.md\`(B): \`## ISSUE-001 (차단|권고) 요약\` 아래에 상태 / 관련 R / 위치 / 기대·실제 / 근거
+- \`FIXES.md\`(A): \`## ISSUE-001\` 아래에 수정(바꾼 곳과 커밋) 또는 반박(이유와 근거)
+
+ISSUE 상태는 \`미해결\`에서 시작한다. A가 \`수정됨\` 또는 \`반박\`으로 바꾸고, B가 \`확인됨\`·\`다시 열림\`·\`철회\` 중 하나로 바꾼다. \`차단\`은 병합을 막고 \`권고\`는 막지 않는다.
+
+### 5. 병합과 Git
+
+- 병합은 사용자가 한다. 사용자가 맡기면 A가 병합하고 push까지 한다(원격이 없으면 push는 건너뛴다). 병합은 \`git merge --no-ff\`로 하고, 메시지는 \`[merge] 번호 요약\`이다. 충돌이 나면 \`git merge --abort\`로 되돌리고 사용자에게 알린다. 병합 여부는 문서에 적지 않는다.
+- 커밋은 사용자 Git 설정 그대로 한다. 메시지는 한국어로 쓰고 앞에 \`[유형]\`을 붙인다. AI 이름, \`Co-Authored-By\`, 자동 서명을 넣지 않는다.
+- 커밋할 파일은 이름을 지정해 add한다(\`git add -A\`·\`git add .\` 금지). 강제 push, 남의 변경을 지우는 reset·clean·stash를 하지 않는다. 실행하지 않은 확인을 통과로 적지 않는다.
+`,
+  agents:[
+    {id:'A',roleName:'개발',roleDocument:`A는 계획(설계)·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.
+
+1. 요청을 받으면 트랙과 번호를 정하고, 브랜치와 기록 폴더를 만든다(공통 지침 2절). \`REVIEW.md\`의 상태를 \`A 작업\`으로 둔다.
+2. 정식 트랙: \`DESIGN.md\`를 쓰고, \`IMPLEMENTATION.md\`의 변경 표를 채운 뒤 코드와 시험을 쓴다. 빌드·시험을 실행하고 변경 표를 실제와 맞춘다.
+3. 단독 트랙: 바로 바꾼다. 설정 파일을 바꿨으면 공통 지침 3절의 확인을 한다.
+4. 변경을 커밋한다. 그 커밋을 대상 커밋으로 하여 A 칸을 채우고 \`A 병합 가능\`을 체크한다.
+5. 단독 트랙이면 상태를 \`병합 가능\`으로 바꾸고 문서를 커밋한 뒤 사용자에게 보고한다. 정식 트랙이면 상태를 \`B 검증\`으로 바꾸고 문서를 커밋한 뒤, B 창에 붙일 한 줄을 사용자에게 준다. 예: \`B: branches/001_feature_login/ 검증. 대상 커밋 1a2b3c4\`
+6. \`ISSUES.md\`를 받으면 문제마다 고치거나 반박하고 \`FIXES.md\`에 쓴다. ISSUE 상태를 \`수정됨\` 또는 \`반박\`으로 바꾼 뒤 4·5를 다시 한다. 이때 A 칸은 고쳐 쓰지 않고 다음 차수(\`## A 2차\`…)로 더한다.
+7. 사용자가 병합을 맡기면 병합하고 push한다.
+
+A는 \`REVIEW.md\`의 B 칸과 \`ISSUES.md\`를 쓰지 않는다.
+`},
+    {id:'B',roleName:'검증',roleDocument:`B는 정식 트랙 작업을 직접 검증한다. B가 고치는 것은 \`REVIEW.md\`의 상태 줄과 B 칸, \`ISSUES.md\`뿐이다. 브랜치를 만들거나 바꾸지 않는다.
+
+1. 상태가 \`B 검증\`일 때만 시작한다. 지금 브랜치에 대상 커밋이 들어 있는지 확인하고(\`git merge-base --is-ancestor <대상 커밋> HEAD\`), 없으면 멈추고 사용자에게 알린다.
+2. \`DESIGN.md\`의 완료 조건 R을 기준으로 직접 확인하고 시험을 실행한다. A 칸은 출발점으로만 쓴다. 찾은 문제는 그 차수에 모두 \`ISSUES.md\`에 쓴다.
+3. 재검증은 이전 대상 커밋과의 차이, 해당 ISSUE, 관련 R, 전체 시험 한 번으로 한다. ISSUE 상태를 \`확인됨\`·\`다시 열림\`·\`철회\` 중 하나로 바꾼다.
+4. 차단 문제가 남았으면 상태를 \`A 작업\`으로 바꾸고 문서를 커밋한 뒤, A 창에 붙일 한 줄을 사용자에게 준다.
+5. A의 반박을 받아들이지 않으면 상태를 \`사용자 결정\`으로 바꾸고, 양쪽 근거를 한 줄씩 사용자에게 보인다. 사용자가 정하면 그 결정을 ISSUE에 적고 \`철회\` 또는 \`다시 열림\`으로 바꾼 뒤 4 또는 6을 한다.
+6. 차단 문제가 모두 \`확인됨\` 또는 \`철회\`이면, A의 대상 커밋 뒤로 기록 폴더 밖의 파일이 바뀌지 않았는지 확인한다. 바뀌지 않았으면 \`B 병합 가능\`을 체크하고 상태를 \`병합 가능\`으로 바꾼 뒤 문서를 커밋하고 사용자에게 보고한다. 바뀌었으면 상태를 그대로 두고 사용자에게 알린다.
+`},
+  ]};
+export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY]);
 
 export const TEMPLATE_ID_PATTERN=/^[a-z][a-z0-9-]{0,63}$/;
 export const ROLE_NAME_MAX=40;

@@ -332,9 +332,16 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   assert.equal(page.$('model-A').getAttribute('list'),'claude-model-aliases');
   await page.choose('mode-template');
   assert.equal(page.$('custom-pane').hidden,true);assert.equal(page.$('template-pane').hidden,false);
-  assert.equal(page.$('template-empty').hidden,false,'the shipped list is empty');assert.equal(page.$('template-list').hidden,true);
-  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true]);
+  assert.equal(page.$('template-empty').hidden,true,'the shipped list has template 1');assert.equal(page.$('template-list').hidden,false);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true],'no template chosen yet');
   assert.equal(page.$('agents-empty').hidden,false);
+  // The template radios are made by the page, so they are found under their holder rather than by id.
+  const find=node=>node.id==='template-1'?node:(node.children??[]).map(find).find(Boolean);
+  const radio=find(page.$('template-options'));
+  assert.equal(radio.value,'design-build-verify');
+  radio.checked=true;await page.fire('change',radio);
+  assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,false,true,true],'template 1 has two agents');
+  assert.equal(page.$('file-count').textContent,'10개 파일');
   await page.choose('mode-custom');
   assert.equal(page.$('role-name-C').value,'리뷰');
   assert.equal(page.saved().mode,'custom');

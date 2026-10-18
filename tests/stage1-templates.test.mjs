@@ -12,11 +12,13 @@ const valid=[
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
 
-test('the shipped template list is frozen, empty for now and valid',()=>{
+test('the shipped template list is frozen and valid: template 1 with A 개발 and B 검증',()=>{
   assert.ok(Array.isArray(STAGE1_TEMPLATES));
   assert.ok(Object.isFrozen(STAGE1_TEMPLATES));
-  assert.equal(STAGE1_TEMPLATES.length,0,'template contents come from the user later');
   assert.deepEqual(validateTemplates(STAGE1_TEMPLATES),[]);
+  // Only templates the user wrote ship; their text is not checked here beyond the shape.
+  assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
+    [['design-build-verify','설계·구현·검증',['A 개발','B 검증']]]);
 });
 
 test('well-formed fixture templates with one to four agents are valid',()=>{
