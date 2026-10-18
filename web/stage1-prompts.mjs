@@ -25,7 +25,7 @@ const READ_TOOL='with your Read tool, not with shell commands';
 // the setup agent still rewrites .workflow/PROJECT_CONTEXT.md itself. The escaped copy is several
 // times the size of the documents, more than a CLI may show of one command's output, so it keeps one
 // document line per JSON line and the agent reads the rest by line range.
-const SNAPSHOT_GUARDS='It is ASCII-escaped JSON with one document line per JSON line: read the escaped text directly as the documents, and if the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, reader files or converted copies, or change encoding settings. Do not read the Korean .md files with shell commands.';
+const SNAPSHOT_GUARDS='It is ASCII-escaped JSON with one document line per JSON line: read the escaped text directly as the documents, and if the output is cut, read the rest by line range. Do not convert it with other commands, create helper scripts, reader files or converted copies, or change encoding settings. Do not read the .md files it copies with shell commands.';
 const UTF8_HINT='The files are UTF-8 Markdown, so read them as UTF-8 text (in PowerShell use Get-Content -Raw -Encoding UTF8). Do not create helper scripts, reader files or converted copies of the documents, and do not change encoding settings.';
 
 /** Who the agent is, given to the CLI as its own instructions (Claude Code --append-system-prompt,

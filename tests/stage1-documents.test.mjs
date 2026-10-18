@@ -102,13 +102,17 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.ok(windows.includes('  Get-Item -LiteralPath .workflow/PROJECT_CONTEXT.md, .workflow/agents/<내 ID>.md | Select-Object Name, LastWriteTimeUtc\n'));
   assert.ok(windows.includes("Bash(Git Bash)에서는 `stat -c '%Y %n' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md`입니다."));
   assert.doesNotMatch(windows,/stat -f/);
-  assert.match(windows,/Windows의 Codex 담당은 한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1이 UTF-8 문서를 잘못 읽을 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`\(정리 세션은 `setup-<내 ID>\.json`\)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
+  assert.match(windows,/Windows의 Codex 담당은 두 문서를 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1이 UTF-8 문서를 잘못 읽을 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`\(정리 세션은 `setup-<내 ID>\.json`\)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
   // The guards of its first prompt, and the copy is rebuilt only when the documents changed.
   assert.match(windows,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\. 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
   assert.match(windows,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
   // A copy is the documents as they were when it was made: every read but the first one rebuilds it first.
-  assert.match(windows,/창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
-  assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context/);
+  assert.match(windows,/창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 두 문서의 `\.md` 파일을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
+  // The copy holds the two documents only, so other Korean files (a template's work records) are read as
+  // UTF-8 and every file is written with the edit tool, never with a shell command.
+  assert.doesNotMatch(windows,/한국어 `\.md` 파일을 셸 명령으로 직접 읽지/,'no ban on every Korean file');
+  assert.match(windows,/\n- Windows의 Codex 담당은 두 문서 말고 다른 파일\(한국어가 든 `\.md`·코드 등\)을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\. 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요\. 파일을 만들거나 고칠 때는 두 문서를 포함해 언제나 셸 명령\(Set-Content, Out-File, >\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\.\n\n## 시작할 때/);
+  assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context|Get-Content|apply_patch/);
   // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];
   const template=agentsDocument(resolved({templates,templateId:'pair',common:'무시됨'}));
