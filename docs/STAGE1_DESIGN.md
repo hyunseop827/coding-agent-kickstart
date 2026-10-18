@@ -126,7 +126,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 | 경로 | macOS ZIP | Windows ZIP |
 | --- | --- | --- |
-| `AGENTS.md` | 작업 방식(담당 표·공통 지침·규칙) | 같음(+ Windows 명령, Codex 사본 규칙) |
+| `AGENTS.md` | 작업 방식(담당 표·공통 지침·규칙) | 같음(+ Windows 명령, Codex 사본·파일 읽기/쓰기 규칙) |
 | `CLAUDE.md` | `@AGENTS.md` 한 줄(Claude Code 담당이 있을 때) | 같음 |
 | `README-workflow.md` | OS별 안내 | OS별 안내 |
 | `workflow` | 실행기(POSIX sh, LF, 0755) | 안내 스텁(sh, 0755) |
@@ -158,7 +158,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | --- | --- |
 | Claude Code(두 OS) | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라. 문서는 셸 명령이 아니라 Read 도구로 읽어라 |
 | Codex, macOS | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라 |
-| Codex, Windows | 위와 같고, 문서는 `.workflow/runtime/context/<X>.json`(ASCII 사본, 7절)에서 읽기 전용 명령으로 읽어라. 이스케이프된 글을 그대로 문서로 읽고, 잘리면 줄 범위로 이어 읽어라. 변환·도우미 스크립트·임시 파일·문서 사본·인코딩 설정 변경 금지 |
+| Codex, Windows | 위와 같고, 문서는 `.workflow/runtime/context/<X>.json`(ASCII 사본, 7절)에서 읽기 전용 명령으로 읽어라. 이스케이프된 글을 그대로 문서로 읽고, 잘리면 줄 범위로 이어 읽어라. 변환·도우미 스크립트·임시 파일·문서 사본·인코딩 설정 변경 금지. 사본이 담은 `.md`는 셸로 읽지 마라 |
 | 정리 세션 | 너는 담당 <X>다. 프로젝트 설명이 비어 있고 네가 정리 담당이다: `.workflow/PROJECT_CONTEXT.md`(Windows Codex는 `setup-<X>.json`)의 정리 방법을 지금 따르라 |
 | Windows Codex, 사본을 못 썼을 때 | `.md`를 UTF-8로 직접 읽으라는 대체 지시 |
 
@@ -261,6 +261,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 형식: `{"schemaVersion": 2, "agentId", "documents": [{"path", "lines": [...]}]}`, 2칸 들여쓰기, LF, ASCII(`\uXXXX` 이스케이프).
 - `lines`는 문서를 LF 뒤에서 나눈 줄이고, 500 코드 포인트가 넘는 줄은 500개씩 나눈다. 배열 항목 하나가 출력 한 줄이라 잘린 부분을 줄 범위로 이어 읽을 수 있다. **한 줄짜리 `content`로 되돌리지 않는다.**
 - 문서: 창용과 정리용 모두 `PROJECT_CONTEXT`, `agents/<X>` 순서. `AGENTS.md`는 넣지 않는다. 이유: Codex가 셸 없이 직접 UTF-8로 읽는다(소스 기준).
+- **사본 밖의 파일:** `AGENTS.md`가 셸로 읽지 말라고 하는 것은 사본이 담은 두 문서뿐이다. 다른 파일(템플릿 1의 기록 문서 등)은 줄 범위·`Select-String`까지 `-Encoding UTF8`로 읽고, 한국어가 깨져 보이면 짐작하지 말고 사용자에게 알린다(출력이 깨질 위험은 사본 밖에서 그대로라 이것이 대비책이다). 파일 내용은 두 문서를 포함해 언제나 apply_patch로 쓰고 셸로 대신 쓰지 않으며, 한국어 커밋 메시지는 `git commit -m`으로 넘긴다. 이유: 템플릿 1의 B(기본 Codex)가 한국어 기록 문서를 읽고 쓰고 커밋해야 하는데, 5.1은 `-Encoding` 없이 BOM 없는 UTF-8을 ANSI로 읽고, 셸 쓰기는 기본이 ANSI(`Set-Content`·`Add-Content`)·UTF-16(`Out-File`·`>`)이며 `-Encoding UTF8`은 BOM을 붙이고, 네이티브 명령으로 보내는 파이프는 기본 ASCII(`$OutputEncoding`)다.
 - 에이전트는 창이나 정리 세션이 열린 직후의 첫 읽기 말고는 사본을 읽기 전에 언제나 `./workflow context <X>`로 새로 만든다(`AGENTS.md`가 지시). 이유: 사본은 만든 때의 문서라, 새 대화·요약 뒤에 그대로 읽으면 그 사이의 변경을 놓친다.
 - 합계 2 MiB 상한. U+FFFD가 있으면 거부한다. 실패하면 경고하고 `.md`를 직접 읽는 대체 첫 지시로 시작한다.
 - `./workflow context <X>`: 그 담당의 창용 사본을 다시 만들고 경로 한 줄만 출력한다(첫 읽기 말고 사본을 읽기 전마다, 위 줄).
@@ -329,7 +330,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 15. 빈 설명, 담당 2명 이상: 고른 정리 담당이 현재 터미널에서 묻고 파일을 쓴다. CLI를 끝내면 실행기가 "정리되었습니다"로 넘어간다.
 16. 응답 중 Ctrl+C는 응답만 멈춘다. 정리 세션에서 CLI를 끝내도 실행기는 살아남는다.
 17. 창이 열린 채로 `./workflow`를 다시 실행하면 창이 새로 열리고 오류가 없다.
-18. Windows Codex: 사본(`<X>.json`)을 읽고 한국어를 깨짐 없이 이해한다. 잘리면 줄 범위로 이어 읽고, 도우미 파일·사본을 만들지 않는다. `./workflow context <X>`가 Codex 안에서 돈다.
+18. Windows Codex: 사본(`<X>.json`)을 읽고 한국어를 깨짐 없이 이해한다. 잘리면 줄 범위로 이어 읽고, 도우미 파일·사본을 만들지 않는다. `./workflow context <X>`가 Codex 안에서 돈다. 사본 밖의 한국어 파일을 `-Encoding UTF8`로 깨짐 없이 읽고(깨지면 명령 앞에 `[Console]::OutputEncoding=[Text.Encoding]::UTF8;`를 붙이면 되는지도 본다. 확인만 하고, 쓰려면 인코딩 설정 금지를 사용자가 다시 정한다) apply_patch로 쓰며, 한국어 커밋 메시지가 깨지지 않는다.
 19. Windows: npm 설치의 `claude.cmd`·`codex.cmd`가 첫 지시와 담당 ID 지침을 그대로 받는다.
 20. 같은 CLI의 담당 2명이 각자 자기 ID로 일한다. 새 대화(`/clear`, `/new`) 뒤에도 ID를 기억하고 문서를 다시 읽는다.
 21. 프로젝트 설명이나 역할 문서를 바꾸면 다음 작업에서 수정 시각으로 알아채고 다시 읽는다. 안 바뀌었으면 다시 읽지 않는다. Windows에서는 수정 시각 명령(PowerShell·Git Bash)이 돈다.

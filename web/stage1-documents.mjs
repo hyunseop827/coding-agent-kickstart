@@ -20,7 +20,7 @@ const hasSnapshot=config=>config.agents.some(agent=>snapshotAgent(config,agent))
 const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태';
-const SHELL_WRITE='셸 명령(Set-Content, Out-File, >)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
+const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
 // How Windows Codex reads its snapshot: the same guards as its first prompt (stage1-prompts.mjs). The
 // escaped copy is several times the size of the documents, so it may be read by line range.
@@ -49,9 +49,13 @@ export function agentsDocument(config){
     :'- 이 폴더의 담당은 A 한 명입니다. 당신은 A 담당입니다.';
   const reading=[
     `- 이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요.${hasClaude(config)?' Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다.':''}`,
-    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 한국어 \`.md\` 파일을 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1이 UTF-8 문서를 잘못 읽을 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`(정리 세션은 \`setup-<내 ID>.json\`)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는(새 대화, 요약 뒤, 문서가 바뀌었을 때), 사본을 읽기 전에 언제나 PowerShell에서 \`./workflow context <내 ID>\`로 \`<내 ID>.json\`을 새로 만드세요. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다. 사본을 만들 수 없으면 \`.md\` 문서를 ${UTF8_READ}.`]:[]),
+    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 두 문서를 셸 명령으로 직접 읽지 마세요(Windows PowerShell 5.1의 출력에서는 UTF-8로 읽어도 한국어가 깨질 수 있습니다). 두 문서는 \`.workflow/runtime/context/<내 ID>.json\`(정리 세션은 \`setup-<내 ID>.json\`)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다. ${SNAPSHOT_READ} 창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는(새 대화, 요약 뒤, 문서가 바뀌었을 때), 사본을 읽기 전에 언제나 PowerShell에서 \`./workflow context <내 ID>\`로 \`<내 ID>.json\`을 새로 만드세요. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다. 사본을 만들 수 없으면 두 문서의 \`.md\` 파일을 ${UTF8_READ}.`]:[]),
     `- 읽을 때 두 문서의 수정 시각도 확인해 두세요.\n${modifiedCheck(config)}`,
     '- 새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요. 마지막으로 읽은 수정 시각을 모르면(대화가 요약됐을 때 등) 다시 읽으세요.',
+    // The snapshot holds the two documents only: other files (a template's Korean work records) are read as
+    // UTF-8, also by line range and Select-String (5.1 reads BOM-less UTF-8 as ANSI otherwise), and garbled Korean
+    // stops the agent. Text a shell writes or pipes is ANSI, UTF-16 or ASCII by default in 5.1.
+    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 두 문서 말고 다른 파일(한국어가 든 \`.md\`·코드 등)을 ${UTF8_READ}. 길면 줄 범위로 나눠 읽되, 줄 범위나 PowerShell 검색(\`Select-String\`)에도 \`-Encoding UTF8\`을 붙이세요(예: \`Get-Content -Encoding UTF8 <파일> | Select-Object -Skip 30 -First 30\`). 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 ${SHELL_WRITE} apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요. 한국어 커밋 메시지는 \`git commit -m\`으로 넘기고 파이프로 넘기지 마세요.`]:[]),
   ];
   const empty=multi
     ?'- 첫 지시가 정리를 맡긴 경우에만 그 파일의 "정리 방법"대로 정리합니다.\n- 그 밖에는 사용자에게 프로젝트 설명이 비어 있다고 알리세요. 열린 담당 창들을 닫고 터미널에서 `./workflow`를 다시 실행하면 정리할 담당을 고를 수 있다고 안내한 뒤 기다리세요. 사용자가 그대로 진행하자고 하면 진행합니다.'

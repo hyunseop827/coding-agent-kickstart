@@ -102,13 +102,17 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.ok(windows.includes('  Get-Item -LiteralPath .workflow/PROJECT_CONTEXT.md, .workflow/agents/<내 ID>.md | Select-Object Name, LastWriteTimeUtc\n'));
   assert.ok(windows.includes("Bash(Git Bash)에서는 `stat -c '%Y %n' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md`입니다."));
   assert.doesNotMatch(windows,/stat -f/);
-  assert.match(windows,/Windows의 Codex 담당은 한국어 `\.md` 파일을 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1이 UTF-8 문서를 잘못 읽을 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`\(정리 세션은 `setup-<내 ID>\.json`\)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
+  assert.match(windows,/Windows의 Codex 담당은 두 문서를 셸 명령으로 직접 읽지 마세요\(Windows PowerShell 5\.1의 출력에서는 UTF-8로 읽어도 한국어가 깨질 수 있습니다\)\. 두 문서는 `\.workflow\/runtime\/context\/<내 ID>\.json`\(정리 세션은 `setup-<내 ID>\.json`\)에 ASCII로 이스케이프한 JSON 사본으로 들어 있습니다\./);
   // The guards of its first prompt, and the copy is rebuilt only when the documents changed.
   assert.match(windows,/문서마다 `lines`에 원래 문서의 줄이 차례로 한 줄씩 들어 있습니다\(500자가 넘는 줄은 나뉘어 다음 항목으로 이어집니다\)\. 읽기 전용 명령으로 읽고, 이스케이프된 글을 그대로 그 문서들로 읽으세요\. 출력이 길어 중간이 잘리면 남은 부분을 줄 범위로 나눠 읽으세요\(예: `Get-Content <파일> \| Select-Object -Skip 30 -First 30`\)\. 다른 명령\(ConvertFrom-Json 등\)으로 바꾸지 마세요/);
   assert.match(windows,/읽기용 도우미 스크립트·임시 파일·문서를 바꾼 사본을 만들지 말고, 셸·시스템 인코딩 설정도 바꾸지 마세요/);
   // A copy is the documents as they were when it was made: every read but the first one rebuilds it first.
-  assert.match(windows,/창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 `\.md` 문서를 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
-  assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context/);
+  assert.match(windows,/창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 두 문서의 `\.md` 파일을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
+  // The copy holds the two documents only, so other Korean files (a template's work records) are read as
+  // UTF-8 and file contents are written with the edit tool, never with a shell command.
+  assert.doesNotMatch(windows,/한국어 `\.md` 파일을 셸 명령으로 직접 읽지/,'no ban on every Korean file');
+  assert.match(windows,/\n- Windows의 Codex 담당은 두 문서 말고 다른 파일\(한국어가 든 `\.md`·코드 등\)을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\. 길면 줄 범위로 나눠 읽되, 줄 범위나 PowerShell 검색\(`Select-String`\)에도 `-Encoding UTF8`을 붙이세요\(예: `Get-Content -Encoding UTF8 <파일> \| Select-Object -Skip 30 -First 30`\)\. 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요\. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 셸 명령\(Set-Content, Add-Content, Out-File, >, >>\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\. apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요\. 한국어 커밋 메시지는 `git commit -m`으로 넘기고 파이프로 넘기지 마세요\.\n\n## 시작할 때/);
+  assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context|Get-Content|apply_patch/);
   // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];
   const template=agentsDocument(resolved({templates,templateId:'pair',common:'무시됨'}));
@@ -144,7 +148,7 @@ test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps
   assert.match(empty,/요약해 보여 주고 맞는지 확인받으세요/);
   assert.match(empty,/이 파일\(`\.workflow\/PROJECT_CONTEXT\.md`\)을 통째로 다시 쓰세요/);
   assert.match(empty,/첫 줄의 표식과 이 "정리 방법"은 남기지 마세요\. 표식을 설명 안에 인용하지도 마세요\. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다\./);
-  assert.match(empty,/파일은 UTF-8로 저장하세요\. Windows의 Codex라면 셸 명령\(Set-Content, Out-File, >\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\./);
+  assert.match(empty,/파일은 UTF-8로 저장하세요\. Windows의 Codex라면 셸 명령\(Set-Content, Add-Content, Out-File, >, >>\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\./);
   assert.match(empty,/구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요/);
   assert.match(empty,/CLI를 종료하라고 안내하세요\(Claude Code는 `\/exit`, Codex는 `\/quit`\)\. 종료하면 담당 창들이 열립니다/);
   assert.match(empty,/맞는지만 확인하세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
