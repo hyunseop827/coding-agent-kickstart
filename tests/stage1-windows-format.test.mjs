@@ -403,8 +403,10 @@ describe('pwsh',{concurrency:true},()=>{
     assert.equal(text(parsed.documents[1]),HARD_TEXT);assert.deepEqual(parsed.documents[0].lines,['관례\n'],'a leading BOM is dropped');
     assert.deepEqual(parsed.documents[1].lines,['# 규칙 😀\r\n','"따옴표" \\역슬래시\\ \t탭 \b\f\u0000\u001b\u007f\u0080 \u2028\u2029 끝\n']);
     // A long Korean role document: every snapshot line stays short, so a tool that cuts long output can be
-    // followed by reads of line ranges; the parts join back into the document.
-    const role='# 역할\n\n'+('한국어 역할 문서의 긴 문단입니다. 😀 '.repeat(120)+'\n').repeat(3)+'끝 줄';
+    // followed by reads of line ranges; the parts join back into the document. Four long paragraphs: the
+    // snapshot holds only PROJECT_CONTEXT.md and this document, and must still be far over a 10 KiB cap
+    // (about 50,000 characters).
+    const role='# 역할\n\n'+('한국어 역할 문서의 긴 문단입니다. 😀 '.repeat(120)+'\n').repeat(4)+'끝 줄';
     writeFileSync(path.join(project.root,'.workflow','agents','B.md'),role);
     result=await project.launch(['context','B']);
     assert.equal(result.status,0,result.stdout);
@@ -421,7 +423,8 @@ describe('pwsh',{concurrency:true},()=>{
       assert.equal(result.status,1);assert.match(result.stdout,/문서 사본\(\.workflow\/runtime\/context\/B\.json\)을 만들지 못했습니다: \.workflow\/agents\/B\.md 파일이 올바른 UTF-8이 아니거나 깨진 문자\(U\+FFFD\)가 들어 있습니다\./);
       assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','context','B.json')));
     }
-    writeFileSync(path.join(project.root,'.workflow','agents','B.md'),'a'.repeat(2*1024*1024));
+    // One byte over the limit on its own, whatever the other document holds.
+    writeFileSync(path.join(project.root,'.workflow','agents','B.md'),'a'.repeat(2*1024*1024+1));
     result=await project.launch(['context','B']);
     assert.equal(result.status,1);assert.match(result.stdout,/문서 합계가 2 MiB를 넘습니다/);
     result=await project.launch(['context','Z']);
