@@ -19,7 +19,7 @@ const snapshotAgent=(config,agent)=>config.os==='windows'&&agent.cli==='codex';
 const hasSnapshot=config=>config.agents.some(agent=>snapshotAgent(config,agent));
 const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
-const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태';
+const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령';
 const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
 // How Windows Codex reads its snapshot: the same guards as its first prompt (stage1-prompts.mjs). The
@@ -216,7 +216,8 @@ export function agentDocument(config,agent){
 }
 
 /** The project description. While empty it carries the marker and the setup steps the chosen agent
- * follows; that agent rewrites the whole file, so the steps leave with the marker. */
+ * follows; that agent rewrites the whole file, so the steps leave with the marker. Sections an agent
+ * added before setup (a template's commands, when the user skipped setup) stay. */
 export function projectContextDocument(config){
   const {name,context}=config.project,multi=config.agents.length>1;
   if(context)return `# 프로젝트 설명\n\n- 프로젝트: ${name}\n\n${line(context)}`;
@@ -233,19 +234,21 @@ export function projectContextDocument(config){
 
 ## 정리 방법
 
-1. 사용자에게 다음을 하나씩 물으세요. 이미 아는 내용은 다시 묻지 말고 맞는지만 확인하세요. ${LANGUAGE}
+1. 사용자에게 다음을 하나씩 물으세요. 이미 아는 내용(이 파일에 이미 있는 절 포함)은 다시 묻지 말고 맞는지만 확인하세요. ${LANGUAGE}
    - 목적: 무엇을 왜 만드는지
    - 사용자: 누가 쓰는지
    - 핵심 기능
    - 기술 스택·플랫폼
    - 제약: 일정, 성능, 보안, 지켜야 할 규칙 등
    - 현재 상태: 처음 시작하는지, 이미 있는 코드나 문서가 있는지
+   - 실행·검증 명령: 빌드·시험·실행 명령(모르면 미정)
 2. 정리한 내용을 짧게 요약해 보여 주고 맞는지 확인받으세요. 고칠 점이 있으면 반영해 다시 확인받습니다.
 3. 확인받은 내용으로 이 파일(\`.workflow/PROJECT_CONTEXT.md\`)을 통째로 다시 쓰세요.
-   - 제목은 \`# 프로젝트 설명\`이고, 그 아래에 ${TOPICS}를 절로 나눠 분명하게 씁니다. 모르는 항목은 "미정"으로 둡니다.
-   - 첫 줄의 표식과 이 "정리 방법"은 남기지 마세요. 표식을 설명 안에 인용하지도 마세요. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다.
+   - 제목은 \`# 프로젝트 설명\`이고, 그 아래에 ${TOPICS}을 절로 나눠 분명하게 씁니다. 절 제목은 항목 이름 그대로입니다(예: \`## 실행·검증 명령\`). 모르는 항목은 "미정"으로 둡니다.
+   - 첫 줄의 표식, "아직 비어 있습니다"로 시작하는 문단과 이 "정리 방법"은 남기지 마세요. 표식을 설명 안에 인용하지도 마세요. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다.
+   - 그 밖에 이 파일에 이미 있는 절(예: 정리 전에 담당이 더한 \`## 실행·검증 명령\`)은 빠뜨리지 말고 확인받은 대로 남기세요. 위 항목과 이름이 같은 절이면 그 절에 담습니다.
    - 파일은 UTF-8로 저장하세요.${hasSnapshot(config)?' Windows의 Codex라면 '+SHELL_WRITE:''}
-4. 구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요.
+4. 구현하거나, 빌드·시험을 실행하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요.
 5. ${finish}
 `;
 }

@@ -140,20 +140,28 @@ test('agents/X.md holds the role name and the role document verbatim',()=>{
 });
 
 test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps; a filled one holds the description only',()=>{
+  const keep='   - 그 밖에 이 파일에 이미 있는 절(예: 정리 전에 담당이 더한 `## 실행·검증 명령`)은 빠뜨리지 말고 확인받은 대로 남기세요. 위 항목과 이름이 같은 절이면 그 절에 담습니다.\n';
+  const commands='   - 실행·검증 명령: 빌드·시험·실행 명령(모르면 미정)\n';
   const empty=projectContextDocument(resolved({os:'windows',clis:['claude','codex']}));
   assert.equal(empty.split('\n')[0],CONTEXT_MARKER);
   assert.equal(empty.split(CONTEXT_MARKER).length,2,'the steps never quote the marker');
   assert.match(empty,/- 프로젝트: 내 프로젝트/);assert.match(empty,/아래 "정리 방법"은 `\.\/workflow`를 실행할 때 고른 정리 담당만 따릅니다\./);
   for(const topic of ['목적:','사용자:','핵심 기능','기술 스택·플랫폼','제약:','현재 상태:'])assert.ok(empty.includes('   - '+topic),topic);
+  assert.ok(empty.includes(commands),'step 1 asks for the commands');
+  assert.match(empty,/이미 아는 내용\(이 파일에 이미 있는 절 포함\)은 다시 묻지 말고 맞는지만 확인하세요\./);
   assert.match(empty,/요약해 보여 주고 맞는지 확인받으세요/);
   assert.match(empty,/이 파일\(`\.workflow\/PROJECT_CONTEXT\.md`\)을 통째로 다시 쓰세요/);
-  assert.match(empty,/첫 줄의 표식과 이 "정리 방법"은 남기지 마세요\. 표식을 설명 안에 인용하지도 마세요\. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다\./);
+  assert.ok(empty.includes('그 아래에 목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령을 절로 나눠 분명하게 씁니다. 절 제목은 항목 이름 그대로입니다(예: `## 실행·검증 명령`). 모르는 항목은 "미정"으로 둡니다.\n'),'the commands get their own section, titled as the template reads it');
+  assert.match(empty,/첫 줄의 표식, "아직 비어 있습니다"로 시작하는 문단과 이 "정리 방법"은 남기지 마세요\. 표식을 설명 안에 인용하지도 마세요\. 표식이 파일 어디에든 있으면 아직 비어 있는 것으로 봅니다\./);
+  // Step 3 tells the setup agent to keep a section an agent added after the user skipped setup.
+  assert.ok(empty.includes(keep),'step 3 keeps sections already in the file');
   assert.match(empty,/파일은 UTF-8로 저장하세요\. Windows의 Codex라면 셸 명령\(Set-Content, Add-Content, Out-File, >, >>\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\./);
-  assert.match(empty,/구현하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요/);
+  assert.match(empty,/구현하거나, 빌드·시험을 실행하거나, 이 파일 말고 다른 파일을 만들거나 고치지 마세요/);
   assert.match(empty,/CLI를 종료하라고 안내하세요\(Claude Code는 `\/exit`, Codex는 `\/quit`\)\. 종료하면 담당 창들이 열립니다/);
   assert.match(empty,/맞는지만 확인하세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
   assert.doesNotMatch(projectContextDocument(resolved({clis:['claude','codex']})),/apply_patch/,'macOS Codex writes as usual');
   const solo=projectContextDocument(resolved({count:1}));
+  assert.ok(solo.includes(keep),'one agent keeps sections too');assert.ok(solo.includes(commands),'one agent is asked for the commands too');
   assert.match(solo,/아래 "정리 방법"은 A 담당만 따릅니다\./);assert.match(solo,/다 썼으면 `AGENTS\.md`의 시작 절차대로 역할을 요약하고 기다리세요\./);assert.doesNotMatch(solo,/\/exit/);
   const filled=projectContextDocument(resolved({context:'검색 서비스를 만듭니다.\n\n## 기능\n- 검색'}));
   assert.equal(filled,'# 프로젝트 설명\n\n- 프로젝트: 내 프로젝트\n\n검색 서비스를 만듭니다.\n\n## 기능\n- 검색\n');
