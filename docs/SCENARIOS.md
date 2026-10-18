@@ -24,7 +24,7 @@
 
 - 4번: PowerShell에서는 `./workflow`, cmd에서는 `workflow`.
 - 6번: 창은 기본 터미널(Windows Terminal 또는 콘솔)의 PowerShell 창이다. Claude Code 창의 제목은 `Workflow <X> - Claude Code`다.
-- Codex 담당은 한국어 문서를 ASCII 사본(`.workflow/runtime/context/<X>.json`)으로 읽는다.
+- Codex 담당은 프로젝트 설명·역할 문서를 ASCII 사본(`.workflow/runtime/context/<X>.json`)으로 읽는다.
 
 ## 시나리오 3 — 예외 상황
 
