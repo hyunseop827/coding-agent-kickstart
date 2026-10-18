@@ -109,9 +109,9 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   // A copy is the documents as they were when it was made: every read but the first one rebuilds it first.
   assert.match(windows,/창이나 정리 세션이 열리며 받은 첫 지시로 처음 읽을 때 말고는\(새 대화, 요약 뒤, 문서가 바뀌었을 때\), 사본을 읽기 전에 언제나 PowerShell에서 `\.\/workflow context <내 ID>`로 `<내 ID>\.json`을 새로 만드세요\. 이유: 사본은 만든 때의 문서라 그 뒤의 변경이 없습니다\. 사본을 만들 수 없으면 두 문서의 `\.md` 파일을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\./);
   // The copy holds the two documents only, so other Korean files (a template's work records) are read as
-  // UTF-8 and every file is written with the edit tool, never with a shell command.
+  // UTF-8 and file contents are written with the edit tool, never with a shell command.
   assert.doesNotMatch(windows,/한국어 `\.md` 파일을 셸 명령으로 직접 읽지/,'no ban on every Korean file');
-  assert.match(windows,/\n- Windows의 Codex 담당은 두 문서 말고 다른 파일\(한국어가 든 `\.md`·코드 등\)을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\. 길면 줄 범위로 나눠 읽되, 줄 범위·검색에도 `-Encoding UTF8`을 붙이세요\(예: `Get-Content -Encoding UTF8 <파일> \| Select-Object -Skip 30 -First 30`, `Select-String -Encoding UTF8`\)\. 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요\. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 셸 명령\(Set-Content, Add-Content, Out-File, >, >>\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\. apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요\. 한국어 커밋 메시지는 `git commit -m`으로 넘기고 파이프로 넘기지 마세요\.\n\n## 시작할 때/);
+  assert.match(windows,/\n- Windows의 Codex 담당은 두 문서 말고 다른 파일\(한국어가 든 `\.md`·코드 등\)을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\. 길면 줄 범위로 나눠 읽되, 줄 범위나 PowerShell 검색\(`Select-String`\)에도 `-Encoding UTF8`을 붙이세요\(예: `Get-Content -Encoding UTF8 <파일> \| Select-Object -Skip 30 -First 30`\)\. 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요\. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 셸 명령\(Set-Content, Add-Content, Out-File, >, >>\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\. apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요\. 한국어 커밋 메시지는 `git commit -m`으로 넘기고 파이프로 넘기지 마세요\.\n\n## 시작할 때/);
   assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context|Get-Content|apply_patch/);
   // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];

@@ -53,9 +53,9 @@ export function agentsDocument(config){
     `- 읽을 때 두 문서의 수정 시각도 확인해 두세요.\n${modifiedCheck(config)}`,
     '- 새 작업을 받을 때마다 수정 시각만 다시 확인하고, 바뀐 문서만 다시 읽으세요. 마지막으로 읽은 수정 시각을 모르면(대화가 요약됐을 때 등) 다시 읽으세요.',
     // The snapshot holds the two documents only: other files (a template's Korean work records) are read as
-    // UTF-8, also by line range and search (5.1 reads BOM-less UTF-8 as ANSI otherwise), and garbled Korean
+    // UTF-8, also by line range and Select-String (5.1 reads BOM-less UTF-8 as ANSI otherwise), and garbled Korean
     // stops the agent. Text a shell writes or pipes is ANSI, UTF-16 or ASCII by default in 5.1.
-    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 두 문서 말고 다른 파일(한국어가 든 \`.md\`·코드 등)을 ${UTF8_READ}. 길면 줄 범위로 나눠 읽되, 줄 범위·검색에도 \`-Encoding UTF8\`을 붙이세요(예: \`Get-Content -Encoding UTF8 <파일> | Select-Object -Skip 30 -First 30\`, \`Select-String -Encoding UTF8\`). 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 ${SHELL_WRITE} apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요. 한국어 커밋 메시지는 \`git commit -m\`으로 넘기고 파이프로 넘기지 마세요.`]:[]),
+    ...(hasSnapshot(config)?[`- Windows의 Codex 담당은 두 문서 말고 다른 파일(한국어가 든 \`.md\`·코드 등)을 ${UTF8_READ}. 길면 줄 범위로 나눠 읽되, 줄 범위나 PowerShell 검색(\`Select-String\`)에도 \`-Encoding UTF8\`을 붙이세요(예: \`Get-Content -Encoding UTF8 <파일> | Select-Object -Skip 30 -First 30\`). 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 ${SHELL_WRITE} apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요. 한국어 커밋 메시지는 \`git commit -m\`으로 넘기고 파이프로 넘기지 마세요.`]:[]),
   ];
   const empty=multi
     ?'- 첫 지시가 정리를 맡긴 경우에만 그 파일의 "정리 방법"대로 정리합니다.\n- 그 밖에는 사용자에게 프로젝트 설명이 비어 있다고 알리세요. 열린 담당 창들을 닫고 터미널에서 `./workflow`를 다시 실행하면 정리할 담당을 고를 수 있다고 안내한 뒤 기다리세요. 사용자가 그대로 진행하자고 하면 진행합니다.'
