@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright';
 import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
-import {validateTemplates} from '../web/stage1-templates.mjs';
+import {STAGE1_TEMPLATES, validateTemplates} from '../web/stage1-templates.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
 import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
 import {startStaticServer, headersFor, readZip, unixMode, extractTo, observe, runAxe, saveFailureEvidence, resultsRoot, distRoot} from './support.mjs';
@@ -32,7 +32,7 @@ const viewports = {
 // background color pair of both themes is measured by tests/theme-tokens.test.mjs (numbers in
 // docs/UI_THEME.md). Any other undecided check fails.
 const AXE_NEEDS_REVIEW = new Set(['color-contrast']);
-// A template list for the template flow (the shipped list is empty until the user supplies one).
+// A template list for the template flow (three agents, and one without common instructions); the shipped list is tested as it ships.
 const FIXTURE_TEMPLATES = [
   {id:'review-flow', name:'설계·구현·리뷰', description:'세 담당이 차례로 일합니다.', commonInstructions:'템플릿 공통 지침: 작게 나눠 진행합니다.\n',
     agents:[
@@ -42,7 +42,7 @@ const FIXTURE_TEMPLATES = [
     ]},
   {id:'solo', name:'혼자 하기', agents:[{id:'A', roleName:'혼자', roleDocument:'혼자 하는 문서'}]},
 ];
-const EMPTY_LIST_MARKER = 'export const STAGE1_TEMPLATES=Object.freeze([]);';
+const LIST_LINE = 'export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY]);';
 
 let server, browser;
 before(async () => {
@@ -96,8 +96,8 @@ async function waitForRender(page) {
  * the host's headers for that path. Call before page.goto. */
 async function injectTemplates(page, templates) {
   const original = await readFile(path.join(distRoot, 'stage1-templates.mjs'), 'utf8');
-  assert.ok(original.includes(EMPTY_LIST_MARKER), 'the built module still ships the empty list');
-  const body = original.replace(EMPTY_LIST_MARKER, `export const STAGE1_TEMPLATES=Object.freeze(${JSON.stringify(templates)});`);
+  assert.ok(original.includes(LIST_LINE), 'the built module still declares its list on this line');
+  const body = original.replace(LIST_LINE, `export const STAGE1_TEMPLATES=Object.freeze(${JSON.stringify(templates)});`);
   const headers = {...headersFor(server.rules, '/stage1-templates.mjs'), 'content-type':'text/javascript; charset=utf-8', 'cache-control':'no-store'};
   await page.route('**/stage1-templates.mjs', route => route.fulfill({status:200, headers, body}));
 }
@@ -515,8 +515,9 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('template mode with the shipped empty list says so, shows no agents and points back to 직접 작성', async t => {
+    test('template mode with an empty list says so, shows no agents and points back to 직접 작성', async t => {
       await withPage(t, options, async ({page, observer}) => {
+        await injectTemplates(page, []);
         await openGenerator(page);
         await page.locator('#role-name-A').fill('남겨 둘 역할');
         await page.locator('#mode-template').check();
@@ -586,6 +587,33 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), ['agent-card-A']);
         assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 혼자');
         assert.match(await page.locator('#template-detail').innerText(), /공통 지침 없음/);
+        assertCleanRun(observer);
+      });
+    });
+
+    test('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', async t => {
+      await withPage(t, options, async ({page, observer, tempDir}) => {
+        const [shipped] = STAGE1_TEMPLATES;
+        await openGenerator(page);
+        await page.locator('#mode-template').check();
+        assert.equal(await page.locator('#template-empty').isVisible(), false);
+        assert.equal(await page.locator('input[name="template-id"]').count(), STAGE1_TEMPLATES.length);
+        await page.locator(`input[name="template-id"][value="${shipped.id}"]`).check();
+        assert.match(await page.locator('#template-detail').innerText(), /설계·구현·검증 · 담당 2명/);
+        assert.deepEqual(await page.locator('#template-detail pre').allTextContents(), [...shipped.agents.map(agent => agent.roleDocument), shipped.commonInstructions]);
+        assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 개발', 'B · 검증']);
+        await page.locator('#os-macos').check();
+        await page.locator('#project-name').fill(`템플릿 1 ${label}`);
+        assert.equal(await page.locator('#file-count').textContent(), '10개 파일');
+        const reviewed = [];
+        await assertAccessibleInBothThemes(page, 'template 1 chosen', reviewed);
+        await assertNoHorizontalOverflow(page, 'template 1 chosen');
+        const {files} = await downloadZip(page, tempDir);
+        const {folder} = await assertStageOneZip(page, files);
+        const text = relative => files.get(`${folder}/${relative}`).toString('utf8');
+        assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + shipped.commonInstructions), 'AGENTS.md carries the common instructions');
+        for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${agent.roleDocument}`, agent.id);
+        assert.match(text('README-workflow.md'), /\n작업 방식: 템플릿 — 설계·구현·검증\n/);
         assertCleanRun(observer);
       });
     });

@@ -142,7 +142,9 @@ test('U+FFFD and lone surrogates are refused in every text the user writes',()=>
 test('template mode: the template must exist; roles, count and common instructions come only from it',()=>{
   const state={...complete(1),mode:'template',templateId:null,commonInstructions:'페이지 공통 지침'};
   state.agents.B.model='gpt-x';state.agents.C.cli='codex';
-  assert.deepEqual(validateStage1(state),[{field:'templateId',message:'등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.'}],'the shipped list is empty');
+  assert.deepEqual(validateStage1(state,{templates:[]}),[{field:'templateId',message:'등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.'}],'an empty list');
+  assert.deepEqual(validateStage1(state),[{field:'templateId',message:'템플릿을 선택해주세요.'}],'the shipped list');
+  assert.deepEqual(validateStage1({...state,templateId:'design-build-verify'}),[],'the shipped template 1');
   assert.deepEqual(validateStage1(state,{templates:TEMPLATES}),[{field:'templateId',message:'템플릿을 선택해주세요.'}]);
   assert.deepEqual(validateStage1({...state,templateId:'gone'},{templates:TEMPLATES}),[{field:'templateId',message:'선택한 템플릿을 찾을 수 없습니다. 다시 선택해주세요.'}]);
   const broken=[{...TEMPLATES[1],agents:[{id:'B',roleName:'x',roleDocument:'y'}]}];
