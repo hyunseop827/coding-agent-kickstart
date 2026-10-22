@@ -33,7 +33,7 @@ jobs:
 
   # Whether this push or pull request changes anything besides documentation (docs/ and Markdown
   # files). The Windows job below is skipped when it does not: the stage-1 tests read only web/ and
-  # temporary folders, never docs/ or Markdown. Anything unclear (a new branch, no previous commit, a
+  # temporary folders, never the repository's docs/ or Markdown. Anything unclear (a new branch, no previous commit, a
   # failed diff) counts as a change. --no-renames lists both paths of a move (a file moved from web/
   # into docs/ still counts), and the loop avoids pipes so a later pipefail cannot turn a grep SIGPIPE
   # into a false "docs only".

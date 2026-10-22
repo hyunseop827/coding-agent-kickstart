@@ -62,8 +62,8 @@
 
 - 기본: 번들한 JetBrains Mono NL Nerd Font Mono(리가처 없음, `web/fonts`). 글자 대체는 `Menlo, Consolas, "DejaVu Sans Mono"` 뒤에 한글용 `Apple SD Gothic Neo, Malgun Gothic, Noto Sans CJK KR, Noto Sans KR`, 마지막으로 `monospace`입니다.
 - 어디서나 같게 보이도록 `font-synthesis:none`, 리가처 끄기, `text-size-adjust`, 얇은 `scrollbar-color`, `color-scheme`을 지정했습니다.
-- 가장 작은 글자는 11px입니다(바닥글, 저장 상태, 복사 버튼, 문서 상태 등). 이보다 작게 쓰지 않습니다.
-- 토스트는 넓은 화면에서 아래 가운데, 760px 이하에서는 위쪽에 뜹니다. 이유: 좁은 화면에서 아래 토스트가 그 아래 글과 버튼을 가렸습니다.
+- 가장 작은 글자는 11px입니다(바닥글, 저장 상태, 복사 버튼, 파일 트리 등). 이보다 작게 쓰지 않습니다. 이유: 9·10px은 읽기 어려웠습니다. "11~12px로 올리기"를 사용자가 정했고(2026-10-22), 파일 트리처럼 촘촘한 곳의 배치를 지키려고 11px로 했습니다.
+- 토스트는 넓은 화면에서 아래 가운데, 760px 이하에서는 위쪽에 뜹니다. 이유: 좁은 화면에서 아래 토스트가 그 아래 글과 버튼을 가렸습니다. 토스트는 클릭을 받지 않고(`pointer-events:none`), 건너뛰기 링크가 토스트 위에 그려집니다.
 
 ## 아직 정하지 않았거나 하지 않은 것
 
