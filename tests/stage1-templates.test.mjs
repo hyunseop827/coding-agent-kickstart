@@ -12,13 +12,18 @@ const valid=[
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
 
-test('the shipped template list is frozen and valid: template 1 with A 개발 and B 검증',()=>{
+test('the shipped template list is frozen and valid: template 1 (A 개발, B 검증) and template 2 (A 개발)',()=>{
   assert.ok(Array.isArray(STAGE1_TEMPLATES));
   assert.ok(Object.isFrozen(STAGE1_TEMPLATES));
   assert.deepEqual(validateTemplates(STAGE1_TEMPLATES),[]);
   // Only templates the user wrote ship; their text is not checked here beyond the shape.
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
-    [['design-build-verify','설계·구현·검증',['A 개발','B 검증']]]);
+    [['design-build-verify','설계·구현·검증',['A 개발','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 개발']]]);
+  // The two templates share common instructions from section 2 on, letter for letter (docs/STAGE1_DESIGN.md 3.4).
+  const from=text=>text.slice(text.indexOf('### 2.'));
+  const [first,second]=STAGE1_TEMPLATES;
+  assert.ok(first.commonInstructions.includes('### 2.')&&second.commonInstructions.includes('### 2.'));
+  assert.equal(from(first.commonInstructions),from(second.commonInstructions));
 });
 
 test('well-formed fixture templates with one to four agents are valid',()=>{
