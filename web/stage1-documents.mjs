@@ -20,8 +20,10 @@ const hasSnapshot=config=>config.agents.some(agent=>snapshotAgent(config,agent))
 const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const hasCodex=config=>config.agents.some(agent=>agent.cli==='codex');
 // Codex keeps one shared background server; one that started inside another program keeps that program's
-// environment, which the launcher's clean environment then cannot reach (docs/STAGE1_DESIGN.md 10).
-const codexServer=mac=>`- **Codex 담당이 예상과 다르게 동작하거나, Codex 창을 모두 닫은 뒤에도 파일이 계속 바뀔 때:** Codex는 백그라운드 서버를 하나 띄워 두고 같이 씁니다. 그 서버가 다른 프로그램 안에서 먼저 떴다면 \`./workflow\`가 정리한 환경이 Codex에 닿지 않을 수 있습니다. Codex 창을 모두 닫고 ${mac?'터미널':'PowerShell'}에서 \`codex app-server daemon stop\`으로 그 서버를 멈춘 뒤 다시 \`./workflow\`를 실행하세요. 이 명령이 없다는 오류가 나면 Codex를 업데이트하거나 컴퓨터를 다시 시작한 뒤 실행하세요.`;
+// environment, which the launcher's clean environment then cannot reach (docs/STAGE1_DESIGN.md 4). On Windows
+// the command goes to cmd: PowerShell runs npm's codex.ps1 first, which the default Restricted policy blocks
+// (the launcher avoids .ps1 shims for the same reason, docs/STAGE1_DESIGN.md 7).
+const codexServer=mac=>`- **Codex 담당이 예상과 다르게 동작하거나, Codex 창을 모두 닫은 뒤에도 파일이 계속 바뀔 때:** Codex는 백그라운드 서버를 하나 띄워 두고 같이 씁니다. 그 서버가 다른 프로그램 안에서 먼저 떴다면 \`./workflow\`가 정리한 환경이 Codex에 닿지 않을 수 있습니다. 이 폴더 밖에서 쓰던 Codex 작업(다른 터미널·IDE)도 함께 멈추니 먼저 끝내 두세요. Codex 창을 모두 닫고 ${mac?'터미널':'cmd(명령 프롬프트)'}에서 \`codex app-server daemon stop\`으로 그 서버를 멈춘 뒤 다시 \`./workflow\`를 실행하세요. 이 명령이 없다는 오류가 나면 Codex를 업데이트하거나 컴퓨터를 다시 시작한 뒤 실행하세요.`;
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령';
 const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
@@ -138,7 +140,7 @@ export function readmeDocument(config){
     ...(hasCodex(config)?[codexServer(mac)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ]:[
-    '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다.',
+    '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. cmd(명령 프롬프트)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다(PowerShell에서는 설치 방법에 따라 CLI가 스크립트 실행 정책 때문에 실행되지 않을 수 있습니다).',
     '- **PowerShell에서 `./workflow`가 실행되지 않을 때:** `.\\workflow.cmd`를 실행하세요. cmd에서는 `workflow`입니다. 폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd(명령 프롬프트)에서 `workflow`를 실행하세요.',
     '- **폴더가 한 겹 더 생겼을 때:** 탐색기의 "압축 풀기"는 '+code(folder+'\\'+folder)+'처럼 바깥 폴더를 하나 더 만들 수 있습니다. 그때는 `workflow.cmd`가 들어 있는 안쪽 '+code(folder)+' 폴더에서 실행하세요.',
     '- **폴더 경로에 `[` 또는 `]`가 있다고 멈출 때:** Windows PowerShell 5.1은 실행기 경로의 `[ ]`를 와일드카드로 읽어 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있어서, `workflow`가 PowerShell을 부르기 전에 멈춥니다. 바깥 폴더까지 포함한 경로에 `[ ]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요.',
