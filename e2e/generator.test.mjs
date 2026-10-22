@@ -554,10 +554,18 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('input[name="template-id"][value="review-flow"]').check();
         const detail = page.locator('#template-detail');
         assert.match(await detail.innerText(), /설계·구현·리뷰 · 담당 3명/);
-        assert.deepEqual((await detail.locator('h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
+        assert.deepEqual((await detail.locator('h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰', '공통 지침']);
+        // One line per document (a role document's first sentence that is not a heading; the common instructions' first
+        // sentence when they have no section headings); the full text is in the DOM but folded.
+        assert.deepEqual(await detail.locator('.readonly-summary').allTextContents(), ['요구를 정리하고 설계를 남깁니다.', '구현 문서', '리뷰 문서: `코드`와 $(x), 100% 같은 글자도 그대로 둡니다.', '템플릿 공통 지침: 작게 나눠 진행합니다.']);
+        assert.equal(await detail.locator('details[open]').count(), 0, 'every document starts folded');
+        assert.equal(await detail.locator('pre').first().isVisible(), false);
+        assert.equal((await detail.innerText()).includes('세 담당이 차례로 일합니다.'), false, 'the description stays on the option only');
         assert.deepEqual(await detail.locator('pre').allTextContents(), [...FIXTURE_TEMPLATES[0].agents.map(agent => agent.roleDocument), FIXTURE_TEMPLATES[0].commonInstructions]);
         assert.equal(await detail.locator('input, textarea, select, [contenteditable]').count(), 0, 'read-only: no editable control');
-        assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서', 'B 역할 문서', 'C 역할 문서', '공통 지침'].sort(), 'the read-only blocks are named without the marker');
+        assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서 전체 보기', 'B 역할 문서 전체 보기', 'C 역할 문서 전체 보기', '공통 지침 전체 보기'].sort(), 'the read-only blocks are named without the marker');
+        await detail.locator('summary', {hasText:'A 역할 문서 전체 보기'}).click();
+        assert.equal(await detail.locator('pre').first().isVisible(), true, 'opened on demand');
         // The count comes from the template: the custom count and role fields are not on the screen.
         assert.equal(await page.locator('#custom-pane').isVisible(), false);
         assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
@@ -601,13 +609,21 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator(`input[name="template-id"][value="${shipped.id}"]`).check();
         assert.match(await page.locator('#template-detail').innerText(), /설계·구현·검증 · 담당 2명/);
         assert.deepEqual(await page.locator('#template-detail pre').allTextContents(), [...shipped.agents.map(agent => agent.roleDocument), shipped.commonInstructions]);
-        assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 개발', 'B · 검증']);
+        // Folded: the first sentence of each role and the section headings of the common instructions.
+        assert.deepEqual(await page.locator('#template-detail .readonly-summary').allTextContents(), ['A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.', 'B는 정식 트랙 작업을 직접 검증한다.', '1. 차례와 담당 · 2. 작업 만들기 · 3. 트랙 · 4. 문서 형식 · 5. 병합과 Git · 6. 넘길 말']);
+        assert.equal(await page.locator('#template-detail details[open]').count(), 0);
+        assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 설계·구현', 'B · 검증']);
         await page.locator('#os-macos').check();
         await page.locator('#project-name').fill(`템플릿 1 ${label}`);
         assert.equal(await page.locator('#file-count').textContent(), '10개 파일');
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'template 1 chosen', reviewed);
         await assertNoHorizontalOverflow(page, 'template 1 chosen');
+        // Every document opened: the long text still fits and stays accessible.
+        for (const summary of await page.locator('#template-detail summary').all()) await summary.click();
+        assert.equal(await page.locator('#template-detail details[open]').count(), 3);
+        await assertAccessibleInBothThemes(page, 'template 1 documents open', reviewed);
+        await assertNoHorizontalOverflow(page, 'template 1 documents open');
         const {files} = await downloadZip(page, tempDir);
         const {folder} = await assertStageOneZip(page, files);
         const text = relative => files.get(`${folder}/${relative}`).toString('utf8');

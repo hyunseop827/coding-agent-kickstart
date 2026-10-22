@@ -1,5 +1,5 @@
 import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,OS_LABELS,createStage1Defaults,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
-import {STAGE1_TEMPLATES} from './stage1-templates.mjs';
+import {STAGE1_TEMPLATES,documentSummary} from './stage1-templates.mjs';
 import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
 
 /** Stage-1 page controller (docs/STAGE1_DESIGN.md 8). Controls are found by id and events are
@@ -176,10 +176,19 @@ function renderTemplateOptions(){
     templateRadios.push(radio);holder.append(label);
   });
 }
+// A template's documents are long (thousands of characters each), so the detail shows one line per
+// document (documentSummary) and keeps the full text folded.
 function readonlyText(title,text){
-  const box=element('details','readonly-doc');box.open=true;
+  const box=element('details','readonly-doc');
   box.append(element('summary','',title),element('pre','readonly-block',text));
   return box;
+}
+function readonlyCard(tag,heading,summary,fullTitle,text){
+  const card=element(tag,'readonly-role');
+  card.append(element('h3','',heading));
+  if(summary)card.append(element('p','readonly-summary',summary));
+  card.append(readonlyText(fullTitle,text));
+  return card;
 }
 function renderTemplateDetail(){
   const template=selectedTemplate(),detail=$('template-detail'),key=template?template.id:null;
@@ -187,18 +196,20 @@ function renderTemplateDetail(){
   if(renderedTemplate===key)return;
   renderedTemplate=key;
   if(!template){detail.replaceChildren();return;}
-  // Shipped templates are checked by validateTemplates in npm test; this only reads them.
+  // Shipped templates are checked by validateTemplates in npm test; this only reads them. The name and
+  // description are already on the chosen option above, so the detail repeats only the name and count.
   const agents=Array.isArray(template.agents)?template.agents:[],text=value=>typeof value==='string'?value:'';
   const parts=[element('p','template-summary',`${text(template.name)} · 담당 ${agents.length}명`)];
-  if(text(template.description))parts.push(element('p','template-description',template.description));
   const roles=element('ol','template-roles');
   for(const agent of agents){
-    const item=element('li','readonly-role');
-    item.append(element('h3','',`${text(agent?.id)} · ${text(agent?.roleName)}`),readonlyText(`${text(agent?.id)} 역할 문서`,text(agent?.roleDocument)));
-    roles.append(item);
+    const id=text(agent?.id),body=text(agent?.roleDocument);
+    roles.append(readonlyCard('li',`${id} · ${text(agent?.roleName)}`,documentSummary(body),`${id} 역할 문서 전체 보기`,body));
   }
   parts.push(roles);
-  parts.push(text(template.commonInstructions).trim()?readonlyText('공통 지침',template.commonInstructions):element('p','template-description','공통 지침 없음'));
+  const common=text(template.commonInstructions);
+  if(common.trim()){
+    parts.push(readonlyCard('div','공통 지침',documentSummary(common,{headings:true}),'공통 지침 전체 보기',common));
+  }else parts.push(element('p','template-description','공통 지침 없음'));
   detail.replaceChildren(...parts);
 }
 

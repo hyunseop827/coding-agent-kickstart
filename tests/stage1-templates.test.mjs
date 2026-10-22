@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STAGE1_TEMPLATES,validateTemplates} from '../web/stage1-templates.mjs';
+import {STAGE1_TEMPLATES,validateTemplates,documentSummary,SUMMARY_MAX} from '../web/stage1-templates.mjs';
 
 const agent=(id,roleName='역할 '+id,roleDocument='문서 '+id)=>({id,roleName,roleDocument});
 const valid=[
@@ -12,13 +12,13 @@ const valid=[
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
 
-test('the shipped template list is frozen and valid: template 1 (A 개발, B 검증) and template 2 (A 개발)',()=>{
+test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증) and template 2 (A 설계·구현·자체 리뷰)',()=>{
   assert.ok(Array.isArray(STAGE1_TEMPLATES));
   assert.ok(Object.isFrozen(STAGE1_TEMPLATES));
   assert.deepEqual(validateTemplates(STAGE1_TEMPLATES),[]);
   // Only templates the user wrote ship; their text is not checked here beyond the shape.
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
-    [['design-build-verify','설계·구현·검증',['A 개발','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 개발']]]);
+    [['design-build-verify','설계·구현·검증',['A 설계·구현','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 설계·구현·자체 리뷰']]]);
   // The two templates share common instructions from section 2 on, letter for letter (docs/STAGE1_DESIGN.md 3.4).
   const from=text=>text.slice(text.indexOf('### 2.'));
   const [first,second]=STAGE1_TEMPLATES;
@@ -58,4 +58,44 @@ test('each template rule is reported in Korean with the template it belongs to',
   }
   assert.deepEqual(validateTemplates('not a list'),['템플릿 목록은 배열이어야 합니다.']);
   assert.deepEqual(validateTemplates([...valid,...one({id:'Bad'},base)]).length,1,'only the broken entry is reported');
+});
+
+test('a folded document shows one line: the first sentence, or the top-level section headings of the common instructions',()=>{
+  const one=text=>documentSummary(text),headings=text=>documentSummary(text,{headings:true});
+  const cases=[
+    ['',''],['   \n\n',''],['# 제목만',''],
+    ['# 설계 담당\n\n요구를 정리하고 설계를 남깁니다.\n','요구를 정리하고 설계를 남깁니다.'],
+    ['A는 설계를 한다. 둘째 문장이다.','A는 설계를 한다.'],
+    ['마침표 없는 줄\n다음 줄.','마침표 없는 줄'],['물음표인가? 다음','물음표인가?'],
+    ['```\necho hi.\n```\n펜스 뒤 문장.','펜스 뒤 문장.'],['~~~\nx.\n~~~\n물결 펜스 뒤.','물결 펜스 뒤.'],
+    ['- 목록 문장. 다음','목록 문장.'],['* 별 목록. 다음','별 목록.'],['+ 플러스 목록. 다음','플러스 목록.'],['1. 번호 목록. 다음','번호 목록.'],['1) 괄호 번호. 다음','괄호 번호.'],
+    ['> 인용.\n본문.','본문.'],['| a | b |\n본문.','본문.'],['<!-- 주석 -->\n본문.','본문.'],['---\n본문.','본문.'],['***\n본문.','본문.'],
+    ['단계는 1. 준비 2. 실행 순서다. 끝','단계는 1. 준비 2. 실행 순서다.'],['v1.2.3 버전과 3.5배다. 다음','v1.2.3 버전과 3.5배다.'],
+    ['예: e.g. 이렇게. 다음','예: e.g. 이렇게.'],['It works. Next one.','It works.'],
+    ['CRLF 문장.\r\n다음.','CRLF 문장.'],['CR 문장\r다음.','CR 문장'],
+  ];
+  for(const [input,expected] of cases)assert.equal(one(input),expected,JSON.stringify(input));
+  const long='가'.repeat(200),cut=one(long);
+  assert.equal([...cut].length,SUMMARY_MAX);assert.ok(cut.endsWith('…'));
+  assert.equal(one('가'.repeat(SUMMARY_MAX)),'가'.repeat(SUMMARY_MAX),'exactly the limit is not cut');
+  // A joined emoji is one character: it is never cut in the middle.
+  const family='\u{1F468}\u200D\u{1F469}\u200D\u{1F467}',emoji=one(family.repeat(200));
+  assert.ok(emoji.endsWith(family+'…'),'whole grapheme before the ellipsis');
+  assert.equal(Array.from(new Intl.Segmenter('ko',{granularity:'grapheme'}).segment(emoji)).length,SUMMARY_MAX);
+  // Headings: the shallowest level of ## to ######, outside code fences; none gives the first sentence.
+  assert.equal(headings('### 1. 가\n본문\n### 2. 나\n#### 하위'),'1. 가 · 2. 나');
+  assert.equal(headings('## a\n### b\n## c'),'a · c');
+  assert.equal(headings('# 제목\n## 하나\n```\n## 펜스 안\n```\n## 둘'),'하나 · 둘');
+  assert.equal(headings('제목 없는 지침이다. 다음.'),'제목 없는 지침이다.');
+  assert.equal(headings('### 하나\n\n    ## 들여 쓴 코드 예\n\n### 둘'),'하나 · 둘','an indented code example is not a heading');
+  assert.equal(one('    들여 쓴 코드.\n본문.'),'본문.');
+  assert.equal([...headings(Array.from({length:40},(_,i)=>'### 아주 긴 절 제목 '+i).join('\n'))].length,SUMMARY_MAX);
+});
+
+test('the shipped templates fold to their first role sentences and the six common sections',()=>{
+  const sections='1. 차례와 담당 · 2. 작업 만들기 · 3. 트랙 · 4. 문서 형식 · 5. 병합과 Git · 6. 넘길 말';
+  assert.deepEqual(STAGE1_TEMPLATES.map(template=>[...template.agents.map(agent=>documentSummary(agent.roleDocument)),documentSummary(template.commonInstructions,{headings:true})]),[
+    ['A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.','B는 정식 트랙 작업을 직접 검증한다.',sections],
+    ['A는 설계·구현·리뷰를 모두 하고, 기록 문서와 최종 확인도 A가 쓴다.',sections.replace('1. 차례와 담당','1. 상태와 담당')],
+  ]);
 });
