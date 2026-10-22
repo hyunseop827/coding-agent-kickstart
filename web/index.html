@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#111514">
+  <meta name="theme-color" content="#1a1b26">
   <meta name="description" content="개발 OS와 담당(Claude Code·Codex CLI)의 역할을 정해 프로젝트 폴더를 ZIP으로 내려받고, 그 폴더의 터미널에서 ./workflow 하나로 담당마다 창을 엽니다. 로그인·서버 없이 브라우저에서 만듭니다. Workflow Studio는 가제입니다.">
   <title>Workflow Studio (가제) — 프로젝트 시작 설정</title>
   <!-- No icon until the name and logo are decided; an empty one stops the browser's own /favicon.ico request. -->
@@ -14,19 +14,21 @@
 </head>
 <body>
   <a class="skip-link" href="#builder-workspace">설정으로 건너뛰기</a>
+  <div class="term-titlebar" aria-hidden="true"><span class="term-dots"><i></i><i></i><i></i></span><span class="term-title"> user@studio: ~/workflow-studio — zsh</span><span class="term-size">120×40</span></div>
   <header class="topbar">
-    <a class="brand" href="./" aria-label="Workflow Studio (가제) 홈">workflow studio <span class="draft-label">가제</span></a>
-    <div class="top-actions inline-actions"><button type="button" class="text-button" id="theme-button">테마: 시스템</button><button type="button" class="text-button" id="guide-button">사용법</button></div>
+    <a class="brand" href="./" aria-label="Workflow Studio (가제) 홈"><span class="pl pl-os" aria-hidden="true"></span><span class="pl pl-dir"><span aria-hidden="true"> </span>~/workflow-studio</span><span class="pl pl-git" aria-hidden="true"> main</span><span class="pl-end" aria-hidden="true"></span><span class="draft-label">가제</span></a>
+    <div class="top-actions"><button type="button" class="text-button" id="theme-button">테마: 시스템</button><button type="button" class="text-button" id="guide-button">사용법</button></div>
   </header>
   <main>
     <section class="intro" id="builder-intro">
+      <p class="prompt-line" aria-hidden="true"><span class="c-dim">╭─</span> <span class="c-blue"> ~/new-project</span> <span class="c-dim">on</span> <span class="c-magenta"> main</span> <span class="c-yellow">[?]</span> <span class="c-dim">took</span> <span class="c-yellow">0s</span></p>
       <h1>프로젝트의 시작을 정리하세요.</h1>
       <p>개발 OS와 담당의 역할을 정하면, 명령 하나로 담당마다 창이 열리는 프로젝트 폴더를 ZIP으로 만듭니다.</p>
     </section>
     <section id="builder-workspace" class="workspace" aria-label="프로젝트 설정" tabindex="-1">
       <div class="editor-column">
         <section class="form-section" id="os-section" aria-labelledby="os-heading">
-          <h2 id="os-heading"><span class="step-number">01</span>개발 OS</h2>
+          <h2 id="os-heading"><span class="step-number">01</span>개발 OS<span class="heading-note" aria-hidden="true"># ZIP을 풀 컴퓨터</span></h2>
           <fieldset class="choice-group" aria-describedby="os-help os-error"><legend class="sr-only">개발 OS</legend>
             <div class="option-row">
               <label><input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS</label>
@@ -39,7 +41,7 @@
         </section>
 
         <section class="form-section" id="project-section" aria-labelledby="project-heading">
-          <h2 id="project-heading"><span class="step-number">02</span>프로젝트</h2>
+          <h2 id="project-heading"><span class="step-number">02</span>프로젝트<span class="heading-note" aria-hidden="true"># 폴더 이름이 됨</span></h2>
           <div class="field">
             <label for="project-name">프로젝트 이름</label>
             <input id="project-name" autocomplete="off" spellcheck="false" placeholder="예: my-app" aria-describedby="folder-preview project-name-error">
@@ -55,7 +57,7 @@
         </section>
 
         <section class="form-section" id="workflow-section" aria-labelledby="workflow-heading">
-          <h2 id="workflow-heading"><span class="step-number">03</span>작업 방식</h2>
+          <h2 id="workflow-heading"><span class="step-number">03</span>작업 방식<span class="heading-note" aria-hidden="true"># 템플릿 또는 직접</span></h2>
           <fieldset class="choice-group"><legend class="sr-only">작업 방식을 정하는 방법</legend>
             <div class="option-row">
               <label><input type="radio" autocomplete="off" name="workflow-mode" id="mode-template" value="template">템플릿</label>
@@ -108,7 +110,7 @@
         </section>
 
         <section class="form-section" id="agents-section" aria-labelledby="agents-heading">
-          <h2 id="agents-heading"><span class="step-number">04</span>담당 설정</h2>
+          <h2 id="agents-heading"><span class="step-number">04</span>담당 설정<span class="heading-note" aria-hidden="true"># CLI·모델</span></h2>
           <p id="agents-empty" class="empty-note" hidden>템플릿을 고르면 담당이 표시됩니다.</p>
           <div id="agent-cards">
             <section class="agent-card" id="agent-card-A" aria-labelledby="agent-title-A">
@@ -164,7 +166,7 @@
           <ol class="next-steps-list">
             <li id="step-unzip">받은 ZIP의 압축을 풉니다.</li>
             <li id="step-open">압축을 풀면 생긴 폴더에서 터미널을 엽니다.</li>
-            <li id="step-run"><span>명령 하나를 실행합니다.</span><div class="command"><span aria-hidden="true">$</span><code>./workflow</code><button type="button" id="copy-command" aria-label="실행 명령 ./workflow 복사">복사</button></div><span id="step-run-cmd" class="step-note" hidden>cmd(명령 프롬프트)에서는 <code>workflow</code>를 입력합니다.</span></li>
+            <li id="step-run"><span>명령 하나를 실행합니다.</span><div class="command"><span aria-hidden="true">❯</span><code>./workflow</code><button type="button" id="copy-command" aria-label="실행 명령 ./workflow 복사">복사</button></div><span id="step-run-cmd" class="step-note" hidden>cmd(명령 프롬프트)에서는 <code>workflow</code>를 입력합니다.</span></li>
             <li id="step-checks">처음에는 Git 저장소로 만들지(<code>git init</code>) 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.</li>
             <li id="step-windows">담당 수만큼 새 창이 열리고, 각 담당이 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.</li>
           </ol>
@@ -173,7 +175,10 @@
       </aside>
     </section>
 
-    <footer><span>Workflow Studio는 가제입니다.</span><span>설정은 브라우저에, 파일은 프로젝트에.</span></footer>
+    <pre class="tildes" aria-hidden="true">~
+~
+~</pre>
+    <footer><span class="sl sl-mode" aria-hidden="true">NORMAL</span><span class="sl sl-branch" aria-hidden="true"> stage-1</span><span class="sl sl-text">Workflow Studio는 가제입니다.</span><span class="sl-fill"></span><span class="sl sl-text">설정은 브라우저에, 파일은 프로젝트에.</span><span class="sl sl-enc" aria-hidden="true">utf-8  </span></footer>
   </main>
   <div id="toast" class="toast" aria-hidden="true" hidden></div>
   <p id="announcer" class="sr-only" role="status"></p>

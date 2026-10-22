@@ -325,7 +325,7 @@ for (const [label, options] of Object.entries(viewports)) {
     test('the theme button cycles system, light and dark, keeps an explicit choice across reloads and tabs, and says the result', async t => {
       await withPage(t, {...options, colorScheme:'dark'}, async ({page, context, observer}) => {
         await openGenerator(page);
-        const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(17, 21, 20)', LIGHT = 'rgb(246, 247, 245)';
+        const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(26, 27, 38)', LIGHT = 'rgb(230, 231, 237)';
         const button = page.locator('#theme-button');
         const shown = () => page.evaluate(key => ({
           label:document.getElementById('theme-button').textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem(key),
@@ -334,23 +334,23 @@ for (const [label, options] of Object.entries(viewports)) {
         const waitTheme = value => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, value);
         assert.ok(await button.isVisible(), 'the theme button is shown');
         // System: follows the emulated OS scheme and stores nothing.
-        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#111514', background:DARK, announced:''});
+        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#1a1b26', background:DARK, announced:''});
         // 1: light. Said once, stored, and the OS scheme no longer matters.
         await button.click();
-        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#f6f7f5', background:LIGHT, announced:'테마: 라이트'});
+        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#e6e7ed', background:LIGHT, announced:'테마: 라이트'});
         await emulateScheme(page, 'light');
         await emulateScheme(page, 'dark');
         assert.equal((await shown()).theme, 'light', 'an explicit choice ignores the system scheme');
         // The choice survives a reload (data-theme is set before the page is painted) and reaches another tab.
         await page.reload();
         await waitForRender(page);
-        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#f6f7f5', background:LIGHT, announced:''});
+        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#e6e7ed', background:LIGHT, announced:''});
         const other = await context.newPage();
         await other.goto(server.origin + '/');
         assert.equal(await other.evaluate(() => document.documentElement.dataset.theme), 'light');
         // 2: dark.
         await button.click();
-        assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#111514', background:DARK, announced:'테마: 다크'});
+        assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#1a1b26', background:DARK, announced:'테마: 다크'});
         await emulateScheme(page, 'light');
         assert.equal((await shown()).theme, 'dark', 'an explicit choice ignores the system scheme');
         await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
@@ -358,7 +358,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await other.close();
         // 3: back to system. Nothing stays stored, and the page follows the OS scheme again.
         await button.click();
-        assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#f6f7f5', background:LIGHT, announced:'테마: 시스템(라이트)'});
+        assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#e6e7ed', background:LIGHT, announced:'테마: 시스템(라이트)'});
         await page.emulateMedia({colorScheme:'dark'});
         await waitTheme('dark');
         assert.equal((await shown()).label, '테마: 시스템(다크)');

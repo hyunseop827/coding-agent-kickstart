@@ -69,6 +69,29 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(html,/<dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title">/);
 });
 
+test('the terminal decorations are hidden from screen readers, every drawn mark has empty alternative text, and the cursor stops blinking (docs/UI_THEME.md)',()=>{
+  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
+  for(const tag of ['<div class="term-titlebar" aria-hidden="true">','<p class="prompt-line" aria-hidden="true">','<pre class="tildes" aria-hidden="true">',
+    '<span class="sl sl-mode" aria-hidden="true">','<span class="sl sl-branch" aria-hidden="true">','<span class="sl sl-enc" aria-hidden="true">'])assert.ok(html.includes(tag),tag);
+  assert.equal((html.match(/<span class="sl sl-text">/g)??[]).length,2,'the two footer sentences stay readable');
+  assert.equal((html.match(/<span class="heading-note" aria-hidden="true"># /g)??[]).length,4,'one comment per section heading');
+  // A plain content value is the fallback for browsers without alternative text; the next declaration repeats it with "/""".
+  const contents=[...css.matchAll(/[{;]content:([^;}]+)/g)].map(match=>match[1]);
+  contents.forEach((value,index)=>{
+    if(value==='""')return;
+    if(value.endsWith('/""'))assert.equal(contents[index-1]+'/""',value,`content:${value} has no plain fallback before it`);
+    else assert.equal(contents[index+1],value+'/""',`content:${value} has no empty alternative text`);
+  });
+  // A CSS escape eats one following space, so an icon needs two to keep a space before the text.
+  assert.doesNotMatch(css,/content:"\\[0-9a-f]{4,6} "[;/]/i,'an icon escape followed by a single space');
+  // The start guide numbers are real list markers, so screen readers say them.
+  assert.match(css,/@counter-style shell\{system:extends decimal;prefix:"\[";suffix:"\] "\}/);
+  assert.match(css,/\.next-steps-list\{list-style:shell;/);
+  // The one animation runs 1.1s × 4 = 4.4s, under the five seconds of WCAG 2.2.2, and none with reduced motion.
+  assert.deepEqual(css.match(/animation[a-z-]*:[^;}]+/g),['animation:blink 1.1s steps(1) 4','animation:none']);
+  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{[^\n]*\.intro h1::after\{animation:none\}/);
+});
+
 test('the page controls follow the order of validateStage1, so the missing-input list and focus move in screen order',()=>{
   const state=createStage1Defaults();
   Object.assign(state,{agentCount:4,project:{name:'',context:CONTEXT_MARKER},commonInstructions:'x'.repeat(5001)});

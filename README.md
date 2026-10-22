@@ -42,5 +42,5 @@ npx --prefix e2e playwright install --only-shell chromium
 | [docs/STAGE1_DESIGN.md](docs/STAGE1_DESIGN.md) | 1단계 요구사항과 구현 규칙 |
 | [docs/SCENARIOS.md](docs/SCENARIOS.md) | 1단계 사용 시나리오와 확인 기준 |
 | [docs/MVP_STATUS.md](docs/MVP_STATUS.md) | 현재 상태와 남은 일 |
-| [docs/UI_THEME.md](docs/UI_THEME.md) | 화면 색 토큰·테마 전환·글꼴 규칙 |
+| [docs/UI_THEME.md](docs/UI_THEME.md) | 화면 색 토큰·장식·테마 전환·글꼴 규칙 |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 배포 방법과 보안 헤더 |
