@@ -105,7 +105,7 @@ ISSUE 상태는 \`미해결\`에서 시작한다. 고치는 쪽이 \`수정됨\`
 언제 누구에게 무엇을 요청하는지는 역할 문서의 표를 따른다.
 `,
   agents:[
-    {id:'A',roleName:'개발',roleDocument:`A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다. 서브 에이전트는 쓰지 않는다. 실제로 실행해 확인할 때(공통 지침 3절)는 이 PC에서 실행하고, 배포하거나 원격 DB를 바꾸는 명령은 사용자가 요청할 때만 실행한다. 지금 브랜치, 병합 여부, 원격은 대화 기억으로 정하지 않고 판단할 때마다 git으로 확인한다(\`git branch --show-current\`, \`git merge-base --is-ancestor\`, \`git remote\`). 기본 브랜치는 \`git symbolic-ref --short refs/remotes/origin/HEAD\`의 결과이고, 그 명령이 실패하면(원격 없음 등) \`main\`(없으면 \`master\`)이다.
+    {id:'A',roleName:'설계·구현',roleDocument:`A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다. 서브 에이전트는 쓰지 않는다. 실제로 실행해 확인할 때(공통 지침 3절)는 이 PC에서 실행하고, 배포하거나 원격 DB를 바꾸는 명령은 사용자가 요청할 때만 실행한다. 지금 브랜치, 병합 여부, 원격은 대화 기억으로 정하지 않고 판단할 때마다 git으로 확인한다(\`git branch --show-current\`, \`git merge-base --is-ancestor\`, \`git remote\`). 기본 브랜치는 \`git symbolic-ref --short refs/remotes/origin/HEAD\`의 결과이고, 그 명령이 실패하면(원격 없음 등) \`main\`(없으면 \`master\`)이다.
 
 시작할 때 역할을 요약하기 전에, 기본 브랜치에 병합되지 않은 작업 브랜치(\`git branch --no-merged <기본 브랜치>\`)의 \`REVIEW.md\`를 읽는다(\`git show <브랜치>:branches/<번호-유형-이름>/REVIEW.md\`). 상태가 \`병합 가능\`인 브랜치가 있으면 공통 지침 5절의 병합 명령을 함께 보여 준다. 이때는 읽기만 한다.
 
@@ -255,7 +255,7 @@ ISSUE 상태는 \`미해결\`에서 시작한다. 고치는 쪽이 \`수정됨\`
 언제 누구에게 무엇을 요청하는지는 역할 문서의 표를 따른다.
 `,
   agents:[
-    {id:'A',roleName:'개발',roleDocument:`A는 설계·구현·리뷰를 모두 하고, 기록 문서와 최종 확인도 A가 쓴다. 서브 에이전트는 정식 트랙의 리뷰(5)에만 쓰고, 지금 CLI에 서브 에이전트 기능이 없거나 불러도 실패하면 A가 직접 리뷰한다. 실제로 실행해 확인할 때(공통 지침 3절)는 이 PC에서 실행하고, 배포하거나 원격 DB를 바꾸는 명령은 사용자가 요청할 때만 실행한다. 지금 브랜치, 병합 여부, 원격은 대화 기억으로 정하지 않고 판단할 때마다 git으로 확인한다(\`git branch --show-current\`, \`git merge-base --is-ancestor\`, \`git remote\`). 기본 브랜치는 \`git symbolic-ref --short refs/remotes/origin/HEAD\`의 결과이고, 그 명령이 실패하면(원격 없음 등) \`main\`(없으면 \`master\`)이다.
+    {id:'A',roleName:'설계·구현·자체 리뷰',roleDocument:`A는 설계·구현·리뷰를 모두 하고, 기록 문서와 최종 확인도 A가 쓴다. 서브 에이전트는 정식 트랙의 리뷰(5)에만 쓰고, 지금 CLI에 서브 에이전트 기능이 없거나 불러도 실패하면 A가 직접 리뷰한다. 실제로 실행해 확인할 때(공통 지침 3절)는 이 PC에서 실행하고, 배포하거나 원격 DB를 바꾸는 명령은 사용자가 요청할 때만 실행한다. 지금 브랜치, 병합 여부, 원격은 대화 기억으로 정하지 않고 판단할 때마다 git으로 확인한다(\`git branch --show-current\`, \`git merge-base --is-ancestor\`, \`git remote\`). 기본 브랜치는 \`git symbolic-ref --short refs/remotes/origin/HEAD\`의 결과이고, 그 명령이 실패하면(원격 없음 등) \`main\`(없으면 \`master\`)이다.
 
 시작할 때 역할을 요약하기 전에, 기본 브랜치에 병합되지 않은 작업 브랜치(\`git branch --no-merged <기본 브랜치>\`)의 \`REVIEW.md\`를 읽는다(\`git show <브랜치>:branches/<번호-유형-이름>/REVIEW.md\`). 상태가 \`병합 가능\`인 브랜치가 있으면 공통 지침 5절의 병합 명령을 함께 보여 준다. 이때는 읽기만 한다.
 
@@ -362,4 +362,47 @@ export function validateTemplates(list){
     });
   });
   return errors;
+}
+
+/** One line for a long read-only document, shown while it is folded (the page's template detail,
+ * docs/STAGE1_DESIGN.md 8). A role document gives its first sentence: the first text line that is not a
+ * heading, table, quote, comment or rule (code fences and lines indented by four spaces or a tab, which are
+ * code in Markdown, skipped), without a list marker, cut at the first
+ * ".", "!" or "?" that ends a sentence (not one after a digit, as in "1.", nor after a one-letter word, as
+ * in "e.g."). Common instructions give their shallowest "##"–"######" headings joined with " · ", or
+ * their first sentence when they have none. The line is cut to SUMMARY_MAX user-perceived characters. */
+export const SUMMARY_MAX=160;
+const FENCE=/^(```|~~~)/;
+const NOT_PROSE=/^(#|\||<!--|>|(-{3,}|\*{3,}|_{3,})$)/;
+const SENTENCE_END=/(?<!\d)(?<!\b[A-Za-z])[.!?](?=\s|$)/;
+function proseLines(text){
+  const lines=[];let fence=null;
+  for(const raw of String(text).split(/\r\n|\r|\n/)){
+    const line=raw.trim();
+    if(fence){if(line.startsWith(fence))fence=null;continue;}
+    const open=line.match(FENCE);
+    if(open){fence=open[1];continue;}
+    if(/^( {4}|\t)/.test(raw))continue;
+    lines.push(line);
+  }
+  return lines;
+}
+function clip(text){
+  const parts=typeof Intl==='object'&&typeof Intl.Segmenter==='function'
+    ?Array.from(new Intl.Segmenter('ko',{granularity:'grapheme'}).segment(text),item=>item.segment):[...text];
+  return parts.length>SUMMARY_MAX?parts.slice(0,SUMMARY_MAX-1).join('')+'…':text;
+}
+export function firstSentence(text){
+  const line=proseLines(text).find(item=>item&&!NOT_PROSE.test(item))??'';
+  const plain=line.replace(/^([-*+]|\d+[.)])\s+/,''),end=plain.search(SENTENCE_END);
+  return clip(end>=0?plain.slice(0,end+1):plain);
+}
+export function sectionHeadings(text){
+  const headings=proseLines(text).map(line=>line.match(/^(#{2,6}) +(\S.*)$/)).filter(Boolean);
+  const top=Math.min(...headings.map(match=>match[1].length));
+  return headings.filter(match=>match[1].length===top).map(match=>match[2].trim());
+}
+export function documentSummary(text,{headings=false}={}){
+  const list=headings?sectionHeadings(text):[];
+  return list.length?clip(list.join(' · ')):firstSentence(text);
 }

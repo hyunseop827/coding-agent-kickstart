@@ -138,6 +138,7 @@ dialog::backdrop{background:var(--overlay)}
 .template-roles{list-style:none;padding:0;margin:14px 0}
 .readonly-role{border:1px solid var(--line);padding:14px 16px;margin-bottom:12px;min-width:0}
 .readonly-role h3{overflow-wrap:anywhere;margin-bottom:4px}
+.readonly-summary{margin:0 0 2px;font-size:12px;overflow-wrap:anywhere}
 .readonly-doc>summary{color:var(--muted);font-size:11px;min-height:30px}
 .readonly-block{background:var(--input);border:1px solid var(--line);border-left:2px solid var(--accent);padding:12px;margin:6px 0 0;font-size:12px;line-height:1.8}
 .role-card,.agent-card{border:1px solid var(--line);padding:16px 18px;margin-bottom:14px;min-width:0}
