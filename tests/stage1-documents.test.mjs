@@ -43,9 +43,9 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.doesNotMatch(mac,/workflow\.cmd`가 들어 있는|PowerShell|탐색기/);
   assert.match(windows,/\(Windows\)/);assert.match(windows,/cmd\(명령 프롬프트\)에서는 `workflow`/);
   // The Codex shared-server note is there once when any agent runs Codex (one, several or mixed), never without one.
-  const serverNote=/`codex app-server daemon stop`으로 그 서버를 멈춘 뒤 다시 `\.\/workflow`를 실행하세요/g;
-  assert.match(mac,/Codex 창을 모두 닫고 터미널에서 `codex app-server daemon stop`/);
-  assert.match(windows,/Codex 창을 모두 닫고 cmd\(명령 프롬프트\)에서 `codex app-server daemon stop`/);
+  const serverNote=/`codex app-server daemon stop`으로 그 서버를 멈춘 뒤/g;
+  assert.match(mac,/Codex 창을 모두 닫고 터미널에서 `codex app-server daemon stop`으로 그 서버를 멈춘 뒤 다시 `\.\/workflow`를 실행하세요\./);
+  assert.match(windows,/Codex 창을 모두 닫고 cmd\(명령 프롬프트\)에서 `codex app-server daemon stop`으로 그 서버를 멈춘 뒤, 이 폴더에서 다시 실행하세요\(PowerShell은 `\.\/workflow`, cmd는 `workflow`\)\./);
   for(const text of [mac,windows])assert.match(text,/이 폴더 밖에서 쓰던 Codex 작업\(다른 터미널·IDE\)도 함께 멈추니 먼저 끝내 두세요/);
   assert.match(windows,/cmd\(명령 프롬프트\)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다\(PowerShell에서는/);
   for(const os of ['macos','windows']){
