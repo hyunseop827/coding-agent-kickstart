@@ -305,7 +305,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | 화면 | 브라우저 E2E(데스크톱·390px, 다운로드·압축 해제·`./workflow --dry-run`) | 자동 시험 |
 | 실제 동작 | 실제 Claude Code·Codex로 10절 항목 확인 | 실제 CLI |
 
-- CI는 모든 push와 PR에서 돈다(`ci.yml`). `windows` job은 `changes` job이 문서(`docs/`·Markdown)만 바뀌었다고 보면 건너뛴다(앞 커밋이 없거나 비교가 안 되면 돈다). 이유: Windows 실행 시간이 비싸고, 문서는 Windows 시험이 읽지 않으며 Linux `test` job이 모든 시험을 돈다. 원격에는 main만 있어 `windows` job 결과는 사용자가 push(=배포)한 뒤에 나온다. 누가 언제 확인하는지는 AGENTS.md 4절(작업 시작 때 에이전트가 봄).
+- CI는 모든 push와 PR에서 돈다(`ci.yml`). `windows` job은 `changes` job이 문서(`docs/`·Markdown)만 바뀌었다고 보면 건너뛴다(앞 커밋이 없거나 비교가 안 되면 돈다). 이유: Windows 실행 시간이 비싸고, 1단계 시험은 `web/`과 임시 폴더만 읽어 문서·Markdown과 상관없다. 파일을 옮긴 push는 옮기기 전 경로도 바뀐 파일로 센다. 원격에는 main만 있어 `windows` job 결과는 사용자가 push(=배포)한 뒤에 나온다. 누가 언제 확인하는지는 AGENTS.md 4절(작업 시작 때 에이전트가 봄).
 - 실제 CLI 근거는 10절 확인으로만 센다.
 
 ## 10. 실제 PC에서만 확인할 수 있는 것
