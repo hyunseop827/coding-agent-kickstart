@@ -139,6 +139,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 - `.mjs`와 Node 실행기는 없다.
 - **모든 항목에 Unix 권한**을 기록한다(made by `0x0314`; `workflow`는 0755, 나머지 0644). 이유: macOS `/usr/bin/unzip`은 made by가 FAT인 항목의 한글 이름을 풀지 못한다.
+- **Codex 공용 서버:** Codex(npm 설치 포함)는 백그라운드 서버(`~/.codex/packages/app-server-daemon/…/codex app-server`)를 하나 띄워 같이 쓰고, 그 서버가 뜰 때의 환경이 Codex 명령에 남을 수 있다. 실행기는 서버를 건드리지 않고(사용자의 다른 Codex 작업이 끊기므로), Codex 담당이 있으면 README 문제 해결에 `codex app-server daemon stop`으로 멈추고 다시 실행하는 방법을 둔다.
 - **사용자가 쓴 글은 sh·cmd·ps1 원문에 넣지 않는다.** 원문에는 검증된 토큰(담당 ID, CLI 종류, 모델 ID, 담당 수)과 고정 ASCII 첫 지시·담당 ID 지침만 들어간다.
 - `menu.txt`: 담당 순서대로 `A · <역할 이름> (Claude Code)`(Codex는 `(Codex)`), UTF-8, LF. 실행기는 해석하지 않고 출력만 한다.
 - **빈 설명 표식:** `<!-- workflow-studio:context-empty -->`. 실행기는 이 표식이 `PROJECT_CONTEXT.md` **어디에든** 있으면 비어 있다고 본다. 이유: "한 줄 전체" 규칙은 OS마다 공백·BOM 처리가 달라 판단이 어긋났다. 설명을 정리한 담당은 파일을 다시 쓰며 표식을 지운다.
@@ -204,7 +205,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
   - **PATH:** Terminal 창은 `./workflow`의 환경을 물려받지 않는다. npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
   - **CLI를 자식으로 실행한 뒤 셸:** Terminal은 `.command` 뒤에 `; exit`을 붙인다. CLI가 끝나도 창이 프로젝트 폴더의 셸로 남게 한다.
   - **제목 변수:** Claude Code가 창 제목을 바꾸지 않게 해 담당 창을 제목으로 구별한다.
-- Codex는 창 제목을 바꾼다. 막는 설정(`-c 'tui.terminal_title=[]'`)은 형식이 맞지 않는 Codex 판에서 시작을 막을 수 있어 넣지 않았다(결정 대기, MVP_STATUS).
+- Codex는 창 제목을 바꾼다. 막는 설정(`-c 'tui.terminal_title=[]'`)은 형식이 맞지 않는 Codex 판에서 시작을 막을 수 있어 넣지 않는다(사용자 결정).
 
 **환경변수 정리**(창과 정리 세션 모두)
 - `stage1-config.mjs`의 `AGENT_SESSION_ENV_VARS`에 적힌 에이전트 세션 표식 36개 이름만 지운다(접두어로 지우지 않음. 예: `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_AGENT_SDK_VERSION`, `AI_AGENT`, `CODEX_THREAD_ID`). 사용자 설정·로그인 변수(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_HOME` 등)는 지우지 않는다.
@@ -305,7 +306,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 | 화면 | 브라우저 E2E(데스크톱·390px, 다운로드·압축 해제·`./workflow --dry-run`) | 자동 시험 |
 | 실제 동작 | 실제 Claude Code·Codex로 10절 항목 확인 | 실제 CLI |
 
-- CI는 모든 push와 PR에서 돈다(`ci.yml`). 원격에는 main만 있어 `windows` job 결과는 사용자가 push(=배포)한 뒤에 나온다. 누가 언제 확인하는지는 AGENTS.md 4절(작업 시작 때 에이전트가 봄).
+- CI는 모든 push와 PR에서 돈다(`ci.yml`). `windows` job은 `changes` job이 문서(`docs/`·Markdown)만 바뀌었다고 보면 건너뛴다(앞 커밋이 없거나 비교가 안 되면 돈다). 이유: Windows 실행 시간이 비싸고, 1단계 시험은 `web/`과 임시 폴더만 읽어 문서·Markdown과 상관없다. 파일을 옮긴 push는 옮기기 전 경로도 바뀐 파일로 센다. 원격에는 main만 있어 `windows` job 결과는 사용자가 push(=배포)한 뒤에 나온다. 누가 언제 확인하는지는 AGENTS.md 4절(작업 시작 때 에이전트가 봄).
 - 실제 CLI 근거는 10절 확인으로만 센다.
 
 ## 10. 실제 PC에서만 확인할 수 있는 것
@@ -345,7 +346,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 **이 Mac에서 확인할 때**
 - 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
 - 확인 중 Claude Code가 스스로 업데이트하지 않게 `DISABLE_AUTOUPDATER=1`로 실행한다.
-- npm 설치 Codex도 공용 백그라운드 서버(`~/.codex/packages/app-server-daemon/…/codex app-server`)를 띄운다. 그 서버가 뜰 때의 환경이 Codex 명령에 남을 수 있다. 확인이 끝나면 시험이 띄운 서버를 멈춘다.
+- 확인이 끝나면 시험이 띄운 Codex 공용 서버를 멈춘다(4절).
 - 확인을 시작하기 전에 Terminal을 종료한다(사용자가 연 창이 있으면 먼저 묻는다). 이유: 이미 떠 있는 Terminal은 처음 뜰 때의 환경을 모든 창에 넘긴다.
 - 입력을 대신 넣는 pty 드라이버는 저장소에 없다. 필요하면 새로 만든다.
 - 확인이 끝나면 시험 폴더의 신뢰 항목만 지운다(`~/.claude.json`의 그 폴더 항목, `~/.codex/config.toml`의 그 폴더 `[projects]` 항목). 파일 자체는 지우지 않는다.

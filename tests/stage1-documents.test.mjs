@@ -42,6 +42,16 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/셸 별칭\(alias\)으로만 등록된 경우입니다\. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로\(Claude Code는 `~\/\.local\/bin\/claude`, `~\/\.claude\/local\/claude`도 봅니다\)/);
   assert.doesNotMatch(mac,/workflow\.cmd`가 들어 있는|PowerShell|탐색기/);
   assert.match(windows,/\(Windows\)/);assert.match(windows,/cmd\(명령 프롬프트\)에서는 `workflow`/);
+  // The Codex shared-server note is there once when any agent runs Codex (one, several or mixed), never without one.
+  const serverNote=/`codex app-server daemon stop`으로 그 서버를 멈춘 뒤/g;
+  assert.match(mac,/Codex 창을 모두 닫고 터미널에서 `codex app-server daemon stop`으로 그 서버를 멈춘 뒤 다시 `\.\/workflow`를 실행하세요\./);
+  assert.match(windows,/Codex 창을 모두 닫고 cmd\(명령 프롬프트\)에서 `codex app-server daemon stop`으로 그 서버를 멈춘 뒤, 이 폴더에서 다시 실행하세요\(PowerShell은 `\.\/workflow`, cmd는 `workflow`\)\./);
+  for(const text of [mac,windows])assert.match(text,/이 폴더 밖에서 쓰던 Codex 작업\(다른 터미널·IDE\)도 함께 멈추니 먼저 끝내 두세요/);
+  assert.match(windows,/cmd\(명령 프롬프트\)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다\(PowerShell에서는/);
+  for(const os of ['macos','windows']){
+    for(const clis of [['claude','codex'],['codex','codex','codex','codex'],['codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).match(serverNote)?.length,1,`${os} ${clis}`);
+    assert.doesNotMatch(readmeDocument(resolved({os,clis:['claude','claude']})),/codex app-server/);
+  }
   assert.match(windows,/PowerShell에서 `\.\/workflow`가 실행되지 않을 때:\*\* `\.\\workflow\.cmd`를 실행하세요/);
   assert.match(windows,/폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd\(명령 프롬프트\)에서 `workflow`를 실행하세요/);
   assert.match(windows,/탐색기의 "압축 풀기"는 `내 프로젝트\\내 프로젝트`처럼 바깥 폴더를 하나 더 만들 수 있습니다\. 그때는 `workflow\.cmd`가 들어 있는 안쪽 `내 프로젝트` 폴더에서 실행하세요/);

@@ -45,7 +45,7 @@
   - 로컬이 뒤처짐: `git pull --ff-only`로 맞추고 계속한다.
   - 로컬이 앞섬(push 안 한 커밋): 그대로 두고 계속한다. 보고에 "push 대기 커밋 N개"를 적는다.
   - 갈라졌거나 커밋 안 된 남의 변경이 있음: 손대지 않고 묻는다.
-- 같은 때 `gh run list --branch main --limit 1`로 마지막 push의 CI 실행을 본다(실행 하나에 `test`·`e2e`·`windows` job이 다 들어 있다. 실패면 `gh run view <ID>`로 어느 job인지 본다). 실패했으면 그 수정부터 한다. 이유: E2E와 Windows 시험은 배포를 막지 못한다.
+- 같은 때 `gh run list --branch main --limit 1`로 마지막 push의 CI 실행을 본다(실행 하나에 `changes`·`test`·`e2e`·`windows` job이 다 들어 있다. 실패면 `gh run view <ID>`로 어느 job인지 본다. 문서(`docs/`·Markdown)만 바뀐 push는 `windows`가 건너뛰어지므로, 그때는 `windows`가 실제로 돈 가장 최근 실행도 본다). 실패했으면 그 수정부터 한다. 이유: E2E와 Windows 시험은 배포를 막지 못한다.
 - `git fetch`에서 `origin/main`이 새로 바뀌었으면(사용자가 push함) `docs/DEPLOYMENT.md`의 "배포 뒤 확인"도 한다.
 - main push는 곧 배포다(Cloudflare가 `npm test && npm run build`를 통과하면 배포).
 
@@ -104,7 +104,7 @@ web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단
 scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(site-headers.mjs)
 tests/                       단위 시험(Node 내장 모듈만)
 e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-core 버전 고정)
-.github/workflows/ci.yml     CI: test, e2e, windows
+.github/workflows/ci.yml     CI: changes, test, e2e, windows
 wrangler.jsonc               Cloudflare 정적 자산 배포 설정
 ```
 
