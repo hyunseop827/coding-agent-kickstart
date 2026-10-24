@@ -117,7 +117,7 @@ npm run build       # web/ → dist/
 npm run test:e2e    # 빌드 후 브라우저 E2E
 ```
 
-- E2E 처음 한 번: `npm ci --prefix e2e` 다음 `npx --prefix e2e playwright install --only-shell chromium`.
+- E2E 처음 한 번, 그리고 `e2e/package-lock.json`이 바뀐 뒤 다시: `npm ci --prefix e2e` 다음 `npx --prefix e2e playwright install --only-shell chromium`. 이유: 설치가 옛 버전이면 E2E가 옛 버전으로 돌고도 통과한다.
 
 ## 8. 꼭 알아야 할 함정
 

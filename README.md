@@ -27,7 +27,7 @@ npm run build       # web/ → dist/
 npm run test:e2e    # 빌드 후 브라우저 E2E
 ```
 
-브라우저 E2E는 처음 한 번 `e2e/` 패키지와 Chromium을 설치합니다.
+브라우저 E2E는 처음 한 번, 그리고 `e2e/package-lock.json`이 바뀐 뒤 다시 `e2e/` 패키지와 Chromium을 설치합니다.
 
 ```sh
 npm ci --prefix e2e
