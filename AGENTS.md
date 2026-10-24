@@ -86,7 +86,7 @@
 | `README.md` | 사람을 위한 소개와 개발 명령 |
 | `docs/STAGE1_DESIGN.md` | 1단계 요구사항, 구현 규칙, 실제 확인 항목 |
 | `docs/SCENARIOS.md` | 1단계 사용 시나리오와 확인 기준 |
-| `docs/MVP_STATUS.md` | 현재 상태, 남은 일, 결정 대기, 최근 기록 |
+| `docs/MVP_STATUS.md` | 현재 상태, 남은 일, 공개 전에 할 일, 결정 대기, 최근 기록 |
 | `docs/UI_THEME.md` | 화면 색 토큰·장식·테마 전환·글꼴 규칙과 대비 값 |
 | `docs/DEPLOYMENT.md` | 배포 방법과 보안 헤더 |
 
@@ -104,6 +104,7 @@ web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단
 scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(site-headers.mjs)
 tests/                       단위 시험(Node 내장 모듈만)
 e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-core 버전 고정)
+tools/real-cli/              실제 CLI 템플릿 확인 하네스(모델을 부름. 시험에는 resume-chain.mjs만 들어감)
 .github/workflows/ci.yml     CI: changes, test, e2e, windows
 wrangler.jsonc               Cloudflare 정적 자산 배포 설정
 ```
