@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repairResumeChain } from '../tools/real-cli/harness.mjs';
+import { repairResumeChain } from '../tools/real-cli/resume-chain.mjs';
 
 const line = (type, uuid, parentUuid) => JSON.stringify({ type, uuid, parentUuid });
 const chainFromLast = lines => {
@@ -28,4 +28,11 @@ test('resume chain: a last line on another branch is hung under the reply', () =
 test('resume chain: a chain that already passes through the reply is left alone', () => {
   const lines = [line('user', 'u1', null), line('assistant', 'r', 'u1'), line('attachment', 'p', 'r')];
   assert.deepEqual(repairResumeChain(lines), { lines, result: 'ok' });
+});
+
+test('resume chain: cyclic input and a two-way split after the reply are left unpatched', () => {
+  const cyclic = [line('user', 'u1', null), line('assistant', 'r', 't'), line('attachment', 't', 'r')];
+  assert.deepEqual(repairResumeChain(cyclic), { lines: cyclic, result: 'unpatched' });
+  const split = [line('user', 'u1', null), line('assistant', 'r', 'u1'), line('attachment', 'x1', 'u1'), line('attachment', 'x2', 'u1')];
+  assert.deepEqual(repairResumeChain(split), { lines: split, result: 'unpatched' });
 });

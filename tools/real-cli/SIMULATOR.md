@@ -11,6 +11,7 @@
 - 답 받기: `wait --run RUN`을 답이 나올 때까지 되풀이한다(한 번에 최대 9분, Bash 시간 제한은 600000으로). "STILL RUNNING"이면 다시 `wait`.
 - 상태: `status --run RUN`.
 - 한 번에 한 담당에게만 보낸다(앞 차례가 끝나야 다음 send).
+- `send`가 `WARNING: the Claude session chain could not be repaired`를 내면 그 실행을 멈추고 harnessProblems에 적는다(그 차례는 앞 대화를 잃었을 수 있다).
 
 ## 할 수 있는 것과 없는 것
 

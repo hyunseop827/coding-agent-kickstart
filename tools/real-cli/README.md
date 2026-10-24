@@ -2,7 +2,7 @@
 
 템플릿 글을 실제 Claude Code·Codex로 돌려 보는 도구입니다([설계](../../docs/STAGE1_DESIGN.md) 10절 23·24). 사이트가 만드는 것과 같은 프로젝트를 만들고, 담당마다 실행기와 같은 담당 ID 지침·모델·첫 지시로 CLI를 시작합니다. 그 뒤 같은 대화를 `claude -p --resume`·`codex exec resume`으로 한 차례씩 이어 갑니다. 사용자 역할(넘길 말 옮기기)은 에이전트가 [SIMULATOR.md](SIMULATOR.md)대로 합니다.
 
-- 실제 모델을 부릅니다. `npm test`·빌드·배포에는 들어가지 않습니다(Node 내장 모듈만 씀).
+- 실제 모델을 부릅니다. 빌드·배포에는 들어가지 않고, `npm test`는 대화 잇기 보정(`resume-chain.mjs`)만 시험합니다(Node 내장 모듈만 씀).
 - 창이 아니라 이어 부르기라서 권한 질문 화면, 창 제목, Terminal 동작은 볼 수 없습니다. Claude Code는 `acceptEdits`와 허용 목록(`harness.mjs`의 `ALLOWED`)으로 돌고, 목록 밖 명령은 거부됩니다. Codex는 `workspace-write`에 `.git`과 시험용 원격 쓰기를 더해 돕니다.
 - CLI 경로는 `WORKFLOW_CLAUDE`·`WORKFLOW_CODEX`로 바꿀 수 있습니다. 기본은 `~/.local/bin/claude`(없으면 PATH)와 PATH의 `codex`입니다.
 

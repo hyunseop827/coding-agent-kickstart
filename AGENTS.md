@@ -104,7 +104,7 @@ web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단
 scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(site-headers.mjs)
 tests/                       단위 시험(Node 내장 모듈만)
 e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-core 버전 고정)
-tools/real-cli/              실제 CLI 템플릿 확인 하네스(모델을 부름. 시험·빌드에 안 들어감)
+tools/real-cli/              실제 CLI 템플릿 확인 하네스(모델을 부름. 시험에는 resume-chain.mjs만 들어감)
 .github/workflows/ci.yml     CI: changes, test, e2e, windows
 wrangler.jsonc               Cloudflare 정적 자산 배포 설정
 ```

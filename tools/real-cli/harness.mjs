@@ -3,7 +3,7 @@
 // the way the site does, starts each agent's CLI with the launcher's identity flag, model and first prompt
 // (stage1-package.mjs buildStage1Spec), and continues the same conversation turn by turn with
 // `claude -p --resume` / `codex exec resume`, logging every exchange to RUN/log.md. Real CLIs and models run;
-// npm test never runs this. Usage: tools/real-cli/README.md.
+// npm test never runs this (it tests resume-chain.mjs only). Usage: tools/real-cli/README.md.
 //
 //   node harness.mjs init   --run DIR --web WEB_DIR --template ID --agents "A=claude:sonnet,B=codex:" --fixture NAME|DIR
 //   node harness.mjs send   --run DIR --agent A (--first | --text "..." | --file F)   # starts one turn in the background
@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { repairResumeChain } from './resume-chain.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const which = c => spawnSync('/usr/bin/which', [c], { encoding: 'utf8' }).stdout.trim();
@@ -67,39 +68,6 @@ async function init() {
   console.log(JSON.stringify({ proj, remote, agents: Object.keys(state.agents), claude: CLAUDE, codex: CODEX }, null, 1));
 }
 
-// Claude Code 2.1.302 sometimes writes one of the last reply's ancestors (an attachment line) after the reply,
-// and `--resume` continues from the last line in the file, so the reply drops out of the conversation
-// (MVP_STATUS 실제 확인 notes). Move such ancestors back before the reply; only if the last line is on another
-// branch, hang it under the reply. Returns the lines unchanged unless the result is a chain through the reply.
-export function repairResumeChain(lines) {
-  const parse = ls => ls.map(l => { try { return JSON.parse(l); } catch { return null; } });
-  const lastIndex = (objs, test) => objs.reduce((k, o, i) => (o && test(o) ? i : k), -1);
-  const walk = objs => { // uuids from the last uuid line up to the root, or null on a cycle
-    const by = new Map(); objs.forEach((o, i) => { if (o && o.uuid) by.set(o.uuid, i); });
-    const seen = new Set(); let cur = objs[lastIndex(objs, o => o.uuid)];
-    while (cur) { if (seen.has(cur.uuid)) return null; seen.add(cur.uuid); cur = cur.parentUuid ? objs[by.get(cur.parentUuid)] : null; }
-    return seen;
-  };
-  let objs = parse(lines);
-  const lastA = lastIndex(objs, o => o.type === 'assistant');
-  if (lastA < 0) return { lines, result: 'ok' };
-  const reply = objs[lastA].uuid;
-  if (walk(objs)?.has(reply)) return { lines, result: 'ok' };
-  const by = new Map(); objs.forEach((o, i) => { if (o && o.uuid) by.set(o.uuid, i); });
-  const later = new Set(); // the reply's ancestors written after it
-  const seen = new Set();
-  for (let cur = objs[lastA]; cur && cur.parentUuid && by.has(cur.parentUuid);) { const i = by.get(cur.parentUuid); if (seen.has(i)) break; seen.add(i); if (i > lastA) later.add(i); cur = objs[i]; }
-  let out = [...lines.slice(0, lastA), ...[...later].sort((a, b) => a - b).map(i => lines[i]), ...lines.slice(lastA).filter((_, k) => !later.has(lastA + k))];
-  objs = parse(out);
-  if (!walk(objs)?.has(reply)) {
-    const at = objs.findIndex(o => o && o.uuid === reply);
-    const k = objs.findIndex((o, i) => i > at && o && o.uuid);
-    if (k < 0) return { lines, result: 'unpatched' };
-    objs[k].parentUuid = reply; out = out.map((l, i) => (i === k ? JSON.stringify(objs[k]) : l));
-  }
-  return walk(parse(out))?.has(reply) ? { lines: out, result: 'patched' } : { lines, result: 'unpatched' };
-}
-
 function fixClaudeChain(sessionId) {
   const dir = path.join(process.env.HOME, '.claude', 'projects');
   let file = null;
@@ -132,7 +100,10 @@ function send() {
     cargs = ['-p', text, a.identityArgs[0], a.identityArgs[1]];
     if (a.model) cargs.push('--model', a.model);
     cargs.push('--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOWED, '--output-format', 'json');
-    if (a.session) { note = fixClaudeChain(a.session); cargs.push('--resume', a.session); }
+    if (a.session) {
+      note = fixClaudeChain(a.session); cargs.push('--resume', a.session);
+      if (note === 'unpatched') console.error('WARNING: the Claude session chain could not be repaired; this turn may lose the earlier conversation. Record it and discard the run.');
+    }
   } else {
     c = CODEX;
     // Codex's workspace sandbox cannot write .git; a window would ask, a headless turn cannot, so allow it here.
@@ -198,8 +169,7 @@ function status() {
 }
 
 const cmd = args[0];
-if (process.argv[1] && fileURLToPath(import.meta.url) !== path.resolve(process.argv[1])) { /* imported (tests) */ }
-else if (cmd === 'init') await init();
+if (cmd === 'init') await init();
 else if (cmd === 'send') send();
 else if (cmd === 'wait') await wait();
 else if (cmd === 'status') status();

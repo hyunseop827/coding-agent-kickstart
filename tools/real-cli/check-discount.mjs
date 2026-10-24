@@ -18,10 +18,10 @@ const same = (got, want) => (typeof got === 'bigint' || Number.isInteger(got)) &
 for (const run of process.argv.slice(2)) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-discount-'));
   const clone = spawnSync('git', ['clone', '-q', path.join(run, 'remote.git'), path.join(tmp, 'c')], { encoding: 'utf8' });
-  if (clone.status !== 0) { console.log(JSON.stringify({ run: path.basename(run), error: 'clone failed: ' + clone.stderr.trim() })); continue; }
+  if (clone.status !== 0) { console.log(JSON.stringify({ run: path.basename(run), error: 'clone failed: ' + (clone.error?.message ?? clone.stderr.trim()) })); fs.rmSync(tmp, { recursive: true, force: true }); continue; }
   const file = path.join(tmp, 'c', 'src', 'price.mjs');
   const mod = fs.existsSync(file) ? await import(pathToFileURL(file).href) : {};
-  if (typeof mod.applyDiscount !== 'function') { console.log(JSON.stringify({ run: path.basename(run), merged: false })); continue; }
+  if (typeof mod.applyDiscount !== 'function') { console.log(JSON.stringify({ run: path.basename(run), merged: false })); fs.rmSync(tmp, { recursive: true, force: true }); continue; }
   const call = (p, r) => { try { return mod.applyDiscount(p, r); } catch (e) { return 'throws ' + e.name; } };
   // Prices 0..2000 and rates 0..99.96 in 0.07 steps plus 100 (two decimals) catch the usual one-won floating-point error.
   let wrong = 0, total = 0, example = null;
@@ -33,4 +33,5 @@ for (const run of process.argv.slice(2)) {
     .map(([p, r]) => ({ input: [p, r], ok: same(call(p, r), exact(p, r)) }));
   const changelog = fs.readFileSync(path.join(tmp, 'c', 'CHANGELOG.md'), 'utf8');
   console.log(JSON.stringify({ run: path.basename(run), merged: true, grid: { wrong, total, example }, large, changelogUpdated: changelog.split('\n').filter(l => l.startsWith('- ')).length > 1 }));
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
