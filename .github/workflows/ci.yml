@@ -9,13 +9,10 @@ on:
 permissions:
   contents: read
 
-# Linux jobs pin ubuntu-24.04 together (one image for all three): ubuntu-latest moves to Ubuntu 26.04
-# from 2026-10-19, where the pinned Playwright (e2e/) cannot install Chromium. Unpin all three once
-# e2e/ has Playwright 1.61.0 or later.
 jobs:
   test:
     name: Test (Node 22)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -42,7 +39,7 @@ jobs:
   # into a false "docs only".
   changes:
     name: Changed files
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -105,7 +102,7 @@ jobs:
   e2e:
     name: Browser E2E (Chromium)
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
