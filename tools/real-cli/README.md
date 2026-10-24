@@ -9,7 +9,7 @@
 ## 쓰는 법
 
 ```sh
-git archive <커밋> web | tar -x -C /tmp/ver-old        # 비교할 글마다 web/ 사본
+mkdir -p /tmp/ver-old && git archive <커밋> web | tar -x -C /tmp/ver-old   # 비교할 글마다 web/ 사본
 node tools/real-cli/harness.mjs init --run /tmp/runs/s1-old-r1 --web /tmp/ver-old/web \
   --template design-build-verify --agents "A=claude:sonnet,B=codex:" --fixture discount
 node tools/real-cli/harness.mjs send --run /tmp/runs/s1-old-r1 --agent A --first

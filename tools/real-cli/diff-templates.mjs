@@ -2,9 +2,10 @@
 // Sentence-level comparison of the shipped templates in two web/ folders, as Markdown (changed sentences only).
 //   node diff-templates.mjs OLD_WEB_DIR NEW_WEB_DIR > diff.md
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const [oldWeb, newWeb] = process.argv.slice(2).map(p => path.resolve(p));
-const [o, n] = await Promise.all([oldWeb, newWeb].map(w => import(w + '/stage1-templates.mjs')));
+const [o, n] = await Promise.all([oldWeb, newWeb].map(w => import(pathToFileURL(path.join(w, 'stage1-templates.mjs')).href)));
 const docs = templates => Object.fromEntries(templates.flatMap(t => [
   [`${t.name} 공통 지침`, t.commonInstructions],
   ...t.agents.map(a => [`${t.name} ${a.id} 역할 문서`, a.roleDocument]),

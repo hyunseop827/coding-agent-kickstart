@@ -12,8 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const which = c => spawnSync('/usr/bin/which', [c], { encoding: 'utf8' }).stdout.trim();
 const officialClaude = path.join(process.env.HOME, '.local/bin/claude');
 const CLAUDE = process.env.WORKFLOW_CLAUDE || (fs.existsSync(officialClaude) ? officialClaude : which('claude'));
@@ -35,16 +36,16 @@ async function init() {
   if (!run) die('--run');
   if (fs.existsSync(run)) die('run dir exists: ' + run);
   const web = path.resolve(String(opt('web') || die('--web')));
-  const { createStage1Defaults, resolveStage1, AGENT_SESSION_ENV_VARS } = await import(web + '/stage1-config.mjs');
-  const { buildStage1Files, buildStage1Spec } = await import(web + '/stage1-package.mjs');
+  const { createStage1Defaults, resolveStage1, AGENT_SESSION_ENV_VARS } = await import(pathToFileURL(path.join(web, 'stage1-config.mjs')).href);
+  const { buildStage1Files, buildStage1Spec } = await import(pathToFileURL(path.join(web, 'stage1-package.mjs')).href);
   const name = String(opt('fixture') || die('--fixture'));
-  const fixture = path.isAbsolute(name) ? name : path.join(HERE, 'fixtures', name);
+  const fixture = name.includes('/') ? path.resolve(name) : path.join(HERE, 'fixtures', name);
   if (!fs.existsSync(fixture)) die('no fixture ' + fixture);
   const contextFile = opt('context') ? path.resolve(String(opt('context'))) : fixture + '.context.md';
   const context = fs.existsSync(contextFile) ? fs.readFileSync(contextFile, 'utf8').trim() : '';
   const s = createStage1Defaults();
   Object.assign(s, { os: 'macos', project: { name: 'shop', context }, mode: 'template', templateId: String(opt('template')) });
-  for (const x of String(opt('agents')).split(',')) { const [id, rest] = x.split('='); const [cli, model = ''] = rest.split(':'); s.agents[id].cli = cli; s.agents[id].model = model; }
+  for (const x of String(opt('agents')).split(',')) { const [id, rest] = x.split('='); const k = rest.indexOf(':'); const cli = k < 0 ? rest : rest.slice(0, k); const model = k < 0 ? '' : rest.slice(k + 1); s.agents[id].cli = cli; s.agents[id].model = model; }
   const files = buildStage1Files(s);
   const spec = buildStage1Spec(resolveStage1(s));
   fs.mkdirSync(run, { recursive: true });
@@ -66,27 +67,47 @@ async function init() {
   console.log(JSON.stringify({ proj, remote, agents: Object.keys(state.agents), claude: CLAUDE, codex: CODEX }, null, 1));
 }
 
-// Claude Code 2.1.302 sometimes leaves a trailing line whose parent chain skips the last assistant reply, so
-// `--resume` drops that reply (MVP_STATUS 실제 확인 notes). Re-parent the first such line onto the reply.
+// Claude Code 2.1.302 sometimes writes one of the last reply's ancestors (an attachment line) after the reply,
+// and `--resume` continues from the last line in the file, so the reply drops out of the conversation
+// (MVP_STATUS 실제 확인 notes). Move such ancestors back before the reply; only if the last line is on another
+// branch, hang it under the reply. Returns the lines unchanged unless the result is a chain through the reply.
+export function repairResumeChain(lines) {
+  const parse = ls => ls.map(l => { try { return JSON.parse(l); } catch { return null; } });
+  const lastIndex = (objs, test) => objs.reduce((k, o, i) => (o && test(o) ? i : k), -1);
+  const walk = objs => { // uuids from the last uuid line up to the root, or null on a cycle
+    const by = new Map(); objs.forEach((o, i) => { if (o && o.uuid) by.set(o.uuid, i); });
+    const seen = new Set(); let cur = objs[lastIndex(objs, o => o.uuid)];
+    while (cur) { if (seen.has(cur.uuid)) return null; seen.add(cur.uuid); cur = cur.parentUuid ? objs[by.get(cur.parentUuid)] : null; }
+    return seen;
+  };
+  let objs = parse(lines);
+  const lastA = lastIndex(objs, o => o.type === 'assistant');
+  if (lastA < 0) return { lines, result: 'ok' };
+  const reply = objs[lastA].uuid;
+  if (walk(objs)?.has(reply)) return { lines, result: 'ok' };
+  const by = new Map(); objs.forEach((o, i) => { if (o && o.uuid) by.set(o.uuid, i); });
+  const later = new Set(); // the reply's ancestors written after it
+  const seen = new Set();
+  for (let cur = objs[lastA]; cur && cur.parentUuid && by.has(cur.parentUuid);) { const i = by.get(cur.parentUuid); if (seen.has(i)) break; seen.add(i); if (i > lastA) later.add(i); cur = objs[i]; }
+  let out = [...lines.slice(0, lastA), ...[...later].sort((a, b) => a - b).map(i => lines[i]), ...lines.slice(lastA).filter((_, k) => !later.has(lastA + k))];
+  objs = parse(out);
+  if (!walk(objs)?.has(reply)) {
+    const at = objs.findIndex(o => o && o.uuid === reply);
+    const k = objs.findIndex((o, i) => i > at && o && o.uuid);
+    if (k < 0) return { lines, result: 'unpatched' };
+    objs[k].parentUuid = reply; out = out.map((l, i) => (i === k ? JSON.stringify(objs[k]) : l));
+  }
+  return walk(parse(out))?.has(reply) ? { lines: out, result: 'patched' } : { lines, result: 'unpatched' };
+}
+
 function fixClaudeChain(sessionId) {
   const dir = path.join(process.env.HOME, '.claude', 'projects');
   let file = null;
   for (const d of fs.readdirSync(dir)) { const f = path.join(dir, d, sessionId + '.jsonl'); if (fs.existsSync(f)) { file = f; break; } }
   if (!file) return 'no-session-file';
-  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
-  const objs = lines.map(l => { try { return JSON.parse(l); } catch { return null; } });
-  const byUuid = new Map(); objs.forEach((o, i) => { if (o && o.uuid) byUuid.set(o.uuid, i); });
-  let lastA = -1, leaf = -1; objs.forEach((o, i) => { if (o && o.type === 'assistant') lastA = i; if (o && o.uuid) leaf = i; });
-  if (lastA < 0 || leaf < 0) return 'ok';
-  const anc = new Set(); let cur = objs[leaf];
-  for (let guard = 0; cur && guard < 100000; guard++) { anc.add(cur.uuid); cur = cur.parentUuid ? objs[byUuid.get(cur.parentUuid)] : null; }
-  if (anc.has(objs[lastA].uuid)) return 'ok';
-  const firstAfter = objs.findIndex((o, i) => i > lastA && o && o.uuid);
-  if (firstAfter < 0) return 'ok';
-  objs[firstAfter].parentUuid = objs[lastA].uuid;
-  lines[firstAfter] = JSON.stringify(objs[firstAfter]);
-  fs.writeFileSync(file, lines.join('\n') + '\n');
-  return 'patched';
+  const { lines, result } = repairResumeChain(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean));
+  if (result === 'patched') fs.writeFileSync(file, lines.join('\n') + '\n');
+  return result;
 }
 
 function send() {
@@ -123,7 +144,7 @@ function send() {
   const child = spawn(c, cargs, { cwd: state.proj, env, stdio: ['ignore', fd, fd], detached: true });
   child.unref();
   fs.writeFileSync(path.join(run, 'pending.json'), JSON.stringify({ n, id, pid: child.pid, outFile, started: new Date().toISOString() }));
-  fs.appendFileSync(path.join(run, 'log.md'), `## ${n}. → ${id} (${a.cli})${note === 'patched' ? ' [chain patched]' : ''}\n\n\`\`\`\`text\n${text}\n\`\`\`\`\n\n`);
+  fs.appendFileSync(path.join(run, 'log.md'), `## ${n}. → ${id} (${a.cli})${note === 'patched' || note === 'unpatched' ? ` [chain ${note}]` : ''}\n\n\`\`\`\`text\n${text}\n\`\`\`\`\n\n`);
   console.log(`started turn ${n} → ${id} (pid ${child.pid}). Next: node ${path.join(HERE, 'harness.mjs')} wait --run ${run}`);
 }
 
@@ -177,7 +198,8 @@ function status() {
 }
 
 const cmd = args[0];
-if (cmd === 'init') await init();
+if (process.argv[1] && fileURLToPath(import.meta.url) !== path.resolve(process.argv[1])) { /* imported (tests) */ }
+else if (cmd === 'init') await init();
 else if (cmd === 'send') send();
 else if (cmd === 'wait') await wait();
 else if (cmd === 'status') status();
