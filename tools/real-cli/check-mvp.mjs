@@ -24,7 +24,9 @@ function plan(text) {
     if (x.startsWith('## ')) break;
     if (/^\s*\|\s*`?\d{2}`?\s*\|/.test(x)) rows.push(x.trim().split('|').slice(1, -1).map(c => c.trim().replace(/^`|`$/g, '')));
   }
-  return { title: l[0], titleOk: /^# MVP \d+차 \S/.test(l[0]) && !/["'`$!]/.test(l[0]), status: l[1]?.startsWith('상태: ') ? l[1].slice(4) : null,
+  // The draft puts the status on line 2; a status a line or two lower is still read, and statusOnLine2 tells them apart.
+  const statusAt = l.slice(1, 4).findIndex(x => x.startsWith('상태: ')) + 1;
+  return { title: l[0], titleOk: /^# MVP \d+차 \S/.test(l[0]) && !/["'`$!]/.test(l[0]), status: statusAt ? l[statusAt].slice(4).trim() : null, statusOnLine2: statusAt === 1,
     sectionsOk: heads.join('|') === SECTIONS.join('|'), sections: heads, steps: rows.map(r => ({ n: r[0], name: r[1], state: r.at(-1) })) };
 }
 
@@ -41,22 +43,47 @@ const sessionFiles = (dir, match) => {
   return fs.readdirSync(dir, { recursive: true }).map(f => path.join(dir, String(f))).filter(f => match(path.basename(f)));
 };
 
-// Claude Code: Agent calls made together in one assistant message start together; a background call keeps running
-// after its message, so `background` says how many could have overlapped more than `maxInOneMessage` shows.
+// Claude Code: Agent calls made together in one assistant message start together; a background sub-agent keeps
+// running after its message (Claude Code runs them in the background without being asked, as each sub-agent's meta
+// file records), so `background` says how many could have overlapped more than `maxInOneMessage` shows. The
+// sub-agents' own files (next to the session file) show whether they worked; a denial there reaches the run's log
+// only when it happens before the turn ends.
+const COMMIT = /\bgit(\s+-[Cc]\s+\S+)*\s+commit(?!\S)(?!.*--(dry-run|help)\b)/;
 function claudeAgentCalls(sessions) {
-  const seen = new Set(), perMessage = new Map(); let background = 0;
+  const calls = new Map(), perMessage = new Map();
+  const sub = { count: 0, toolCalls: 0, denied: 0, bashDenied: 0, committed: 0 };
+  let background = 0;
   for (const file of sessionFiles(path.join(os.homedir(), '.claude', 'projects'), b => sessions.some(id => b === id + '.jsonl'))) {
     for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
       let j; try { j = JSON.parse(raw); } catch { continue; }
       if (j.type !== 'assistant' || j.isSidechain || !Array.isArray(j.message?.content)) continue;
       for (const c of j.message.content) {
-        if (c.type !== 'tool_use' || (c.name !== 'Agent' && c.name !== 'Task') || seen.has(c.id)) continue;
-        seen.add(c.id); perMessage.set(j.message.id, (perMessage.get(j.message.id) ?? 0) + 1);
-        if (c.input?.run_in_background) background++;
+        if (c.type !== 'tool_use' || (c.name !== 'Agent' && c.name !== 'Task') || calls.has(c.id)) continue;
+        calls.set(c.id, c.input ?? {}); perMessage.set(j.message.id, (perMessage.get(j.message.id) ?? 0) + 1);
       }
     }
+    const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')) : []) {
+      let meta = null; try { meta = JSON.parse(fs.readFileSync(path.join(dir, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')); } catch {}
+      if (meta && !calls.has(meta.toolUseId)) continue; // a sub-agent's own sub-agent, not one A started
+      sub.count++;
+      if (meta ? meta.requestShape === 'background' : calls.get(meta?.toolUseId)?.run_in_background) background++;
+      const uses = new Map(); let commits = 0;
+      for (const raw of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
+        let j; try { j = JSON.parse(raw); } catch { continue; }
+        for (const c of Array.isArray(j.message?.content) ? j.message.content : []) {
+          if (j.type === 'assistant' && c.type === 'tool_use' && !uses.has(c.id)) { sub.toolCalls++; uses.set(c.id, c); }
+          if (j.type !== 'user' || c.type !== 'tool_result') continue;
+          const use = uses.get(c.tool_use_id);
+          const rejected = j.permissionDecision?.decision === 'reject' || (c.is_error && /Permission to use \w+ has been denied/.test(JSON.stringify(c.content)));
+          if (rejected) { sub.denied++; if (use?.name === 'Bash') sub.bashDenied++; }
+          else if (!c.is_error && use?.name === 'Bash' && COMMIT.test((use.input?.command ?? '').replace(/\\\n/g, ' '))) commits++;
+        }
+      }
+      if (commits) sub.committed++;
+    }
   }
-  return { total: seen.size, maxInOneMessage: Math.max(0, ...perMessage.values()), background };
+  return { total: calls.size, maxInOneMessage: Math.max(0, ...perMessage.values()), background, subagents: sub };
 }
 
 // Codex: spawn_agent calls in the agent's own rollout files (the task text itself may be stored encrypted there).
