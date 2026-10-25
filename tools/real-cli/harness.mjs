@@ -3,11 +3,13 @@
 // the way the site does, starts each agent's CLI with the launcher's identity flag, model and first prompt
 // (stage1-package.mjs buildStage1Spec), and continues the same conversation turn by turn with
 // `claude -p --resume` / `codex exec resume`, logging every exchange to RUN/log.md. Real CLIs and models run;
-// npm test never runs this (it tests resume-chain.mjs only). Usage: tools/real-cli/README.md.
+// npm test never runs this (it tests resume-chain.mjs and draft-web.mjs only). Usage: tools/real-cli/README.md.
 //
 //   node harness.mjs init   --run DIR --web WEB_DIR --template ID --agents "A=claude:sonnet,B=codex:" --fixture NAME|DIR
-//   node harness.mjs send   --run DIR --agent A (--first | --text "..." | --file F)   # starts one turn in the background
+//                           [--name shop] [--no-commit] [--no-subagents]
+//   node harness.mjs send   --run DIR --agent A (--first [--new-session] | --text "..." | --file F)   # one turn in the background
 //   node harness.mjs wait   --run DIR [--max 540]                                     # blocks until the turn ends or --max s
+//   node harness.mjs stop   --run DIR                                                 # kills the pending turn (a lost conversation)
 //   node harness.mjs status --run DIR
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +25,8 @@ const CODEX = process.env.WORKFLOW_CODEX || which('codex');
 // acceptEdits plus an allowlist of read/build/test/git commands: a headless turn cannot ask, so anything else is denied.
 const ALLOWED = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Agent', 'Task', 'TodoWrite', 'Bash(pwd)',
   ...['git', 'npm', 'node', 'ls', 'cat', 'stat', '/usr/bin/stat', 'grep', 'sed', 'head', 'tail', 'wc', 'find', 'diff', 'date',
-    'test', 'echo', 'printf', 'sort', 'uniq', 'cut', 'tr', 'awk', 'xargs'].map(c => `Bash(${c}:*)`)];
+    'test', 'echo', 'printf', 'sort', 'uniq', 'cut', 'tr', 'awk', 'xargs', 'cd', 'mkdir'].map(c => `Bash(${c}:*)`)];
+const SUBAGENT_TOOLS = ['Agent', 'Task'];
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf('--' + name); return i < 0 ? undefined : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 const die = m => { console.error('ERROR: ' + m); process.exit(1); };
@@ -41,28 +44,35 @@ async function init() {
   const { buildStage1Files, buildStage1Spec } = await import(pathToFileURL(path.join(web, 'stage1-package.mjs')).href);
   const name = String(opt('fixture') || die('--fixture'));
   const fixture = name.includes('/') ? path.resolve(name) : path.join(HERE, 'fixtures', name);
-  if (!fs.existsSync(fixture)) die('no fixture ' + fixture);
   const contextFile = opt('context') ? path.resolve(String(opt('context'))) : fixture + '.context.md';
+  // A fixture with only its own description (no folder) is a new project: the folder holds just what the ZIP adds.
+  if (!fs.existsSync(fixture) && (opt('context') || !fs.existsSync(contextFile))) die('no fixture folder ' + fixture);
   const context = fs.existsSync(contextFile) ? fs.readFileSync(contextFile, 'utf8').trim() : '';
+  const projectName = String(opt('name') || 'shop');
+  const noCommit = opt('no-commit') === true, noSubagents = opt('no-subagents') === true;
   const s = createStage1Defaults();
-  Object.assign(s, { os: 'macos', project: { name: 'shop', context }, mode: 'template', templateId: String(opt('template')) });
+  Object.assign(s, { os: 'macos', project: { name: projectName, context }, mode: 'template', templateId: String(opt('template')) });
   for (const x of String(opt('agents')).split(',')) { const [id, rest] = x.split('='); const k = rest.indexOf(':'); const cli = k < 0 ? rest : rest.slice(0, k); const model = k < 0 ? '' : rest.slice(k + 1); s.agents[id].cli = cli; s.agents[id].model = model; }
   const files = buildStage1Files(s);
   const spec = buildStage1Spec(resolveStage1(s));
+  // Codex has no per-run switch that reliably turns its sub-agents off (the model list setting did, globally).
+  if (noSubagents && spec.agents.some(a => a.cli !== 'claude')) die('--no-subagents: Claude Code agents only');
   fs.mkdirSync(run, { recursive: true });
-  const proj = path.join(run, 'shop');
-  fs.cpSync(fixture, proj, { recursive: true });
+  const proj = path.join(run, projectName);
+  if (fs.existsSync(fixture)) fs.cpSync(fixture, proj, { recursive: true }); else fs.mkdirSync(proj);
   for (const f of files) { const p = path.join(run, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.content); if (f.mode) fs.chmodSync(p, f.mode); }
   // The project starts as the user's committed repository with a local bare remote, so push works offline.
+  // --no-commit leaves it as `./workflow` leaves a new folder after `git init`: a repository without commits
+  // (the remote is still there, empty, so a later push works).
   const remote = path.join(run, 'remote.git');
   const git = (...a) => sh('git', a, { cwd: proj });
   sh('git', ['init', '-q', '--bare', '-b', 'main', remote]);
   git('init', '-q', '-b', 'main');
   git('config', 'user.name', 'workflow-test'); git('config', 'user.email', 'workflow-test@example.invalid');
-  git('add', '-A'); git('commit', '-q', '-m', '[chore] 첫 커밋');
-  git('remote', 'add', 'origin', remote); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main');
-  const state = { web, template: s.templateId, proj, remote, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
-  for (const a of spec.agents) state.agents[a.id] = { cli: a.cli, model: a.model, identityArgs: a.identityArgs, windowPrompt: a.windowPrompt, session: null };
+  git('remote', 'add', 'origin', remote);
+  if (!noCommit) { git('add', '-A'); git('commit', '-q', '-m', '[chore] 첫 커밋'); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main'); }
+  const state = { web, template: s.templateId, fixture: path.basename(fixture), proj, remote, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
+  for (const a of spec.agents) state.agents[a.id] = { cli: a.cli, model: a.model, identityArgs: a.identityArgs, windowPrompt: a.windowPrompt, session: null, sessions: [] };
   saveState(state);
   fs.writeFileSync(path.join(run, 'log.md'), `# run ${path.basename(run)} (${web}, ${s.templateId})\n\n`);
   console.log(JSON.stringify({ proj, remote, agents: Object.keys(state.agents), claude: CLAUDE, codex: CODEX }, null, 1));
@@ -83,6 +93,8 @@ function send() {
   const id = String(opt('agent')); const a = state.agents[id]; if (!a) die('no agent ' + id);
   if (fs.existsSync(path.join(run, 'pending.json'))) die('a turn is still pending; run wait first');
   let text;
+  // --new-session starts the agent over in a new conversation, as when the user closes the window and runs ./workflow again.
+  if (opt('first') && opt('new-session') === true && a.session) { a.session = null; saveState(state); }
   if (opt('first')) { if (a.session) die('agent already started'); text = a.windowPrompt; }
   else if (opt('file')) text = fs.readFileSync(String(opt('file')), 'utf8');
   else if (typeof opt('text') === 'string') text = opt('text');
@@ -99,7 +111,9 @@ function send() {
     c = CLAUDE;
     cargs = ['-p', text, a.identityArgs[0], a.identityArgs[1]];
     if (a.model) cargs.push('--model', a.model);
-    cargs.push('--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOWED, '--output-format', 'json');
+    cargs.push('--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOWED.filter(t => !state.noSubagents || !SUBAGENT_TOOLS.includes(t)));
+    if (state.noSubagents) cargs.push('--disallowedTools', ...SUBAGENT_TOOLS);
+    cargs.push('--output-format', 'json');
     if (a.session) {
       note = fixClaudeChain(a.session); cargs.push('--resume', a.session);
       if (note === 'unpatched') console.error('WARNING: the Claude session chain could not be repaired; this turn may lose the earlier conversation. Record it and discard the run.');
@@ -115,7 +129,8 @@ function send() {
   const child = spawn(c, cargs, { cwd: state.proj, env, stdio: ['ignore', fd, fd], detached: true });
   child.unref();
   fs.writeFileSync(path.join(run, 'pending.json'), JSON.stringify({ n, id, pid: child.pid, outFile, started: new Date().toISOString() }));
-  fs.appendFileSync(path.join(run, 'log.md'), `## ${n}. → ${id} (${a.cli})${note === 'patched' || note === 'unpatched' ? ` [chain ${note}]` : ''}\n\n\`\`\`\`text\n${text}\n\`\`\`\`\n\n`);
+  const tags = [note === 'patched' || note === 'unpatched' ? `[chain ${note}]` : '', opt('new-session') === true ? '[new session]' : ''].filter(Boolean).join(' ');
+  fs.appendFileSync(path.join(run, 'log.md'), `## ${n}. → ${id} (${a.cli})${tags ? ' ' + tags : ''}\n\n\`\`\`\`text\n${text}\n\`\`\`\`\n\n`);
   console.log(`started turn ${n} → ${id} (pid ${child.pid}). Next: node ${path.join(HERE, 'harness.mjs')} wait --run ${run}`);
 }
 
@@ -124,8 +139,10 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
 function parseResult(cli, raw) {
   if (cli === 'claude') {
     const t = raw.trim(); const i = t.lastIndexOf('\n{');
-    try { const j = JSON.parse(i >= 0 ? t.slice(i + 1) : t); return { session: j.session_id, text: j.result ?? '', error: j.is_error ? (j.subtype || 'error') : null, messages: [] }; }
-    catch { return { session: null, text: raw.slice(-4000), error: 'unparsed output', messages: [] }; }
+    // Denied tools are the harness's allowlist at work (a window would have asked the user), so they are logged apart.
+    try { const j = JSON.parse(i >= 0 ? t.slice(i + 1) : t); return { session: j.session_id, text: j.result ?? '', error: j.is_error ? (j.subtype || 'error') : null, messages: [],
+      denials: (j.permission_denials ?? []).map(d => `${d.tool_name}: ${JSON.stringify(d.tool_input).slice(0, 300)}`) }; }
+    catch { return { session: null, text: raw.slice(-4000), error: 'unparsed output', messages: [], denials: [] }; }
   }
   let session = null, error = null; const messages = [];
   for (const l of raw.split('\n')) {
@@ -134,7 +151,7 @@ function parseResult(cli, raw) {
     if (j.type === 'item.completed' && j.item && j.item.type === 'agent_message') messages.push(j.item.text);
     if (j.type === 'turn.failed' || j.type === 'error') error = JSON.stringify(j).slice(0, 500);
   }
-  return { session, text: messages.at(-1) ?? '', error, messages };
+  return { session, text: messages.at(-1) ?? '', error, messages, denials: [] };
 }
 
 async function wait() {
@@ -146,25 +163,46 @@ async function wait() {
   if (alive(p.pid)) { console.log(`STILL RUNNING turn ${p.n} → ${p.id} (started ${p.started}). Run wait again.`); return; }
   const state = loadState(); const a = state.agents[p.id];
   const r = parseResult(a.cli, fs.readFileSync(p.outFile, 'utf8'));
-  if (!a.session && r.session) a.session = r.session;
-  state.turns.push({ n: p.n, agent: p.id, ended: new Date().toISOString(), error: r.error, chars: r.text.length });
+  if (p.stopped) r.error = 'stopped' + (r.error ? ': ' + r.error : '');
+  if (!a.session && r.session) { a.session = r.session; (a.sessions ??= []).push(r.session); }
+  state.turns.push({ n: p.n, agent: p.id, ended: new Date().toISOString(), error: r.error, chars: r.text.length, denials: r.denials.length });
   saveState(state);
   const body = r.messages.length > 1 ? r.messages.join('\n\n---\n\n') : r.text;
   const md = path.join(run, `turn-${String(p.n).padStart(2, '0')}-${p.id}.md`);
   fs.writeFileSync(md, body);
-  fs.appendFileSync(path.join(run, 'log.md'), `### ← ${p.id}${r.error ? ' [ERROR ' + r.error + ']' : ''}\n\n${body}\n\n`);
+  const denied = r.denials.length ? `\n\n[DENIED by the harness allowlist]\n${r.denials.map(d => '- ' + d).join('\n')}` : '';
+  fs.appendFileSync(path.join(run, 'log.md'), `### ← ${p.id}${r.error ? ' [ERROR ' + r.error + ']' : ''}\n\n${body}${denied}\n\n`);
   fs.unlinkSync(pf);
-  console.log(`=== turn ${p.n} ← ${p.id}${r.error ? ' ERROR: ' + r.error : ''} (also in ${md}) ===\n${body}`);
+  console.log(`=== turn ${p.n} ← ${p.id}${r.error ? ' ERROR: ' + r.error : ''} (also in ${md}) ===\n${body}${denied}`);
+}
+
+// The turn's process group (detached in send) holds the CLI and every command it started.
+async function stop() {
+  const pf = path.join(run, 'pending.json');
+  if (!fs.existsSync(pf)) { console.log('NO PENDING TURN'); return; }
+  const p = JSON.parse(fs.readFileSync(pf, 'utf8'));
+  if (!alive(p.pid)) { console.log('the turn had already ended; recording it as usual'); await wait(); return; }
+  for (const sig of ['SIGTERM', 'SIGKILL']) {
+    try { process.kill(-p.pid, sig); } catch {}
+    for (let i = 0; i < 10 && alive(p.pid); i++) await new Promise(r => setTimeout(r, 500));
+  }
+  fs.writeFileSync(pf, JSON.stringify({ ...p, stopped: true }));
+  await wait();
+  // A killed git leaves its lock behind, as a crash would; it is reported, not removed.
+  const locks = spawnSync('find', [loadState().proj, '-name', 'index.lock', '-path', '*.git*'], { encoding: 'utf8' }).stdout.trim();
+  if (locks) console.log('LEFT BEHIND:\n' + locks);
 }
 
 function status() {
   const state = loadState();
-  const g = (...a) => spawnSync('git', a, { cwd: state.proj, encoding: 'utf8' }).stdout.trim();
+  // Optional locks off: status runs while a turn may be using git in the same repository.
+  const g = (...a) => spawnSync('git', a, { cwd: state.proj, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).stdout.trim();
   const per = Object.fromEntries(Object.keys(state.agents).map(k => [k, state.turns.filter(t => t.agent === k).length]));
   console.log(JSON.stringify({ template: state.template, turns: state.turns.length, perAgent: per, errors: state.turns.filter(t => t.error).length, pending: fs.existsSync(path.join(run, 'pending.json')) }, null, 1));
   console.log('branch:', g('branch', '--show-current'));
   console.log('local branches:\n' + g('branch', '-a', '-vv'));
   console.log('remote main log:\n' + spawnSync('git', ['--git-dir', state.remote, 'log', '--oneline', '-8', 'main'], { encoding: 'utf8' }).stdout);
+  console.log('worktrees:\n' + g('worktree', 'list'));
   console.log('status:\n' + g('status', '--short'));
 }
 
@@ -172,5 +210,6 @@ const cmd = args[0];
 if (cmd === 'init') await init();
 else if (cmd === 'send') send();
 else if (cmd === 'wait') await wait();
+else if (cmd === 'stop') await stop();
 else if (cmd === 'status') status();
-else die('usage: init | send | wait | status');
+else die('usage: init | send | wait | stop | status');

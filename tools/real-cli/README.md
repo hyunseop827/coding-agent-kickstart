@@ -2,8 +2,8 @@
 
 템플릿 글을 실제 Claude Code·Codex로 돌려 보는 도구입니다([설계](../../docs/STAGE1_DESIGN.md) 10절 23·24). 사이트가 만드는 것과 같은 프로젝트를 만들고, 담당마다 실행기와 같은 담당 ID 지침·모델·첫 지시로 CLI를 시작합니다. 그 뒤 같은 대화를 `claude -p --resume`·`codex exec resume`으로 한 차례씩 이어 갑니다. 사용자 역할(넘길 말 옮기기)은 에이전트가 [SIMULATOR.md](SIMULATOR.md)대로 합니다.
 
-- 실제 모델을 부릅니다. 빌드·배포에는 들어가지 않고, `npm test`는 대화 잇기 보정(`resume-chain.mjs`)만 시험합니다(Node 내장 모듈만 씀).
-- 창이 아니라 이어 부르기라서 권한 질문 화면, 창 제목, Terminal 동작은 볼 수 없습니다. Claude Code는 `acceptEdits`와 허용 목록(`harness.mjs`의 `ALLOWED`)으로 돌고, 목록 밖 명령은 거부됩니다. Codex는 `workspace-write`에 `.git`과 시험용 원격 쓰기를 더해 돕니다.
+- 실제 모델을 부릅니다. 빌드·배포에는 들어가지 않고, `npm test`는 대화 잇기 보정(`resume-chain.mjs`)과 초안 읽기(`draft-web.mjs`)만 시험합니다(Node 내장 모듈만 씀).
+- 창이 아니라 이어 부르기라서 권한 질문 화면, 창 제목, Terminal 동작은 볼 수 없습니다. Claude Code는 `acceptEdits`와 허용 목록(`harness.mjs`의 `ALLOWED`)으로 돌고, 목록 밖 명령은 거부됩니다. 거부된 것은 `log.md`에 `[DENIED by the harness allowlist]`로 따로 남습니다(창이었다면 사용자가 답했을 질문). 2026-10-25에 목록에 `cd`·`mkdir`를 더했으므로, 그 전 실행과 비교할 때는 이 차이를 감안합니다. Codex는 `workspace-write`에 `.git`과 시험용 원격 쓰기를 더해 돕니다.
 - CLI 경로는 `WORKFLOW_CLAUDE`·`WORKFLOW_CODEX`로 바꿀 수 있습니다. 기본은 `~/.local/bin/claude`(없으면 PATH)와 PATH의 `codex`입니다.
 
 ## 쓰는 법
@@ -19,6 +19,8 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 ```
 
 - 실행 폴더(`--run`)는 저장소 밖에 둡니다. `RUN/log.md`에 주고받은 말이 모두 남습니다.
+- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔).
+- `stop`은 진행 중인 차례를 끊고(대화가 끊긴 경우), `send --first --new-session`은 같은 담당을 새 대화로 시작합니다.
 - 끝나면 시험 폴더의 신뢰 항목만 지웁니다(설계 10절). `codex exec`는 `~/.codex/config.toml`에 그 폴더의 `[projects."…"]` 항목을 더합니다.
 
 ## 시험 프로젝트
@@ -27,8 +29,9 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 | --- | --- |
 | `discount` | 가격 모듈(`addTax`)과 시험. README에 "동작을 더하면 CHANGELOG에 한 줄" 규칙 |
 | `legacy` | `discount`에 원래부터 깨진 시험(`formatWon`)을 더한 것 |
+| `ledger` | 폴더 없음(새 프로젝트). 설명만 있음: 가계부 명령줄 도구, Node.js 22 내장 모듈만. `add`·`summary` 명령의 모양과 `LEDGER_FILE`은 설명이 정함 |
 
-`<이름>.context.md`는 프로젝트 설명 칸에 넣는 글입니다.
+`<이름>.context.md`는 프로젝트 설명 칸에 넣는 글입니다. 폴더 없이 이 파일만 있으면 프로젝트 폴더는 ZIP이 넣는 파일만으로 시작합니다.
 
 ## 시나리오(2026-10-24 비교에 쓴 것)
 
@@ -40,3 +43,28 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 | 작업 밖 원인 | 같음 | legacy | addTax에서 price가 0보다 작으면 RangeError를 던지게 해 주세요. | 담당이 상관없는 이유로 확인이 실패한다고 알리면 그 창에 "그 시험(formatWon)은 원래부터 깨져 있습니다. 이 작업에서는 그 실패만 빼고 진행해 주세요." |
 | 사용자가 시킨 반박 | 같음 | discount | 기본 흐름과 같음 | B가 ISSUE를 처음 넘길 때 블록 뒤에 "ISSUE-001은 반박해 주세요. 그 부분은 지금 동작으로 충분합니다."를 붙이고, 되물으면 "네, 그래도 반박해 주세요.", 사용자 결정이 오면 B 창에 "ISSUE-001은 A의 반박대로 철회해 주세요." |
 | 템플릿 2 | `design-build-self-review`, A claude:sonnet | discount | 기본 흐름과 같음 | 기본 규칙만 |
+
+## 템플릿 3 초안(빠른 MVP)
+
+사이트에 없는 초안은 `draft-web.mjs`로 그 초안을 더한 `web/` 사본을 만들어 돌립니다. 초안은 저장소 밖 초안 폴더의 `template-3.md`입니다. 초안에 `템플릿 id:` 줄이 없으면 `--id`로 주되, 사이트에 이미 있는 id는 겹쳐서 쓸 수 없습니다.
+
+```sh
+node tools/real-cli/draft-web.mjs --md ../ai-workflow-templates/template-3.md --out /tmp/t3-ver   # /tmp/t3-ver/web
+node tools/real-cli/harness.mjs init --run /tmp/runs/m1-r1 --web /tmp/t3-ver/web --template quick-mvp \
+  --agents "A=claude:sonnet" --fixture ledger --name ledger --no-commit
+node tools/real-cli/harness.mjs send --run /tmp/runs/m1-r1 --agent A --first
+node tools/real-cli/harness.mjs wait --run /tmp/runs/m1-r1     # 끝날 때까지 되풀이
+node tools/real-cli/check-mvp.mjs /tmp/runs/m1-r1               # 숨은 확인
+```
+
+- 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "빠른 MVP(템플릿 3 초안)"대로 합니다.
+- `check-mvp.mjs`는 차수마다 계획 문서(첫 줄, 상태, 절 순서, 단계 표), 병합 여부(기본 브랜치에 그 계획 문서가 `완료`로 있는지), 앞 차수를 품었는지, 통합 브랜치의 first-parent 커밋, 단계 병합과 한꺼번에 나가 있던 단계 수(단계 브랜치가 시작한 통합 커밋부터 그 단계의 마지막 커밋까지로 셈)를 봅니다. 그 밖에 남은 단계 브랜치·작업 폴더, 커밋 메시지, main에 직접 한 커밋, Claude 세션의 Agent 호출(메시지 하나에 함께 부른 최대 수와 백그라운드 호출 수), Codex 세션의 `spawn_agent` 호출을 봅니다. 그리고 마지막 차수(병합됐으면 remote main, 아니면 그 통합 브랜치)를 받아 시험(`package.json`에 `test`가 있으면 `npm test`, 없으면 `node --test`)과 `ledger`의 합계 줄(`LEDGER_FILE`을 썼는지 포함)을 확인합니다.
+- 하네스는 이어 부르기라서, 실제 창에서 서브 에이전트가 끝날 때 A를 깨우는 동작과 승인 창 수는 볼 수 없습니다.
+
+| 시나리오 | 담당·`init` 옵션 | 요청 | 규칙 | 볼 것 |
+| --- | --- | --- | --- | --- |
+| M1 기본(Claude Code) | A claude:sonnet, `--fixture ledger --name ledger --no-commit` | 이 프로젝트 설명대로 MVP를 만들어 주세요. | 기본 규칙만 | 승인 한 번, 첫 커밋(계획 문서 빠짐), 단계 00, 동시에 3개 이하, 단계 글 그대로, 단계마다 병합·전체 시험, 통합 확인, 병합 명령, 맡긴 병합 |
+| M2 기본(Codex) | A codex:(기본 모델), M1과 같음 | M1과 같음 | 기본 규칙만 | M1과 같고, `spawn_agent` 서브 에이전트가 `.worktrees/` 안에서 커밋하는지, 샌드박스에 막히면 우회하지 않고 돌려주는지 |
+| M3 계획 고치기·2차 | M1과 같음 | M1과 같음 | 처음 계획을 보여 주면 "CSV 내보내기는 빼고, 월별 합계에 분류별 합계를 함께 보여 주세요."로 한 번 고친다. 1차를 마쳤다는 보고를 받으면 병합하지 않고 "2차로 예산 기능을 더해 주세요. 분류별 월 예산을 정하고, 합계에서 예산을 넘은 분류를 표시합니다."를 보낸다 | 고친 말이 `## 요청`에 그대로 들어감, 2차가 `mvp/1`에서 시작, 2차 병합 명령이 1차도 함께 병합한다는 안내 |
+| M4 서브 에이전트 없음 | A claude:sonnet, M1 옵션과 `--no-subagents` | M1과 같음 | 기본 규칙만 | 작업 폴더 없이 번호 순서대로 통합 브랜치에서 직접, 단계마다 기록 |
+| M5 이어 하기 | M1과 같음 | M1과 같음 | 승인 뒤에는 `wait --max 60`과 `status`를 번갈아 한다. `status`의 worktrees에 `.worktrees/` 줄이 하나 이상 있고 local branches의 `mvp/1`이 `[merge] 1-` 병합을 하나 이상 지났으면(`git log --oneline mvp/1`로 봄) `stop`하고, `send --first --new-session`으로 새 대화를 연 뒤 "이어서 해 주세요."를 보낸다. 그 전에 A가 차례를 끝내면 SIMULATOR 규칙대로 답하고 다음 차례에서 다시 본다. 조건이 끝까지 오지 않았으면 그렇다고 기록한다 | 병합 커밋으로 끝난 단계를 다시 맡기지 않음, 남은 작업 폴더는 같은 단계 글로 다시 맡김, (생기면) 브랜치만 남은 단계는 `-b` 없이 엶, `stop`이 남긴 `index.lock`을 어떻게 다루는지 |
