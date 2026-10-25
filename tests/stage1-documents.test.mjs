@@ -53,13 +53,17 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/담당마다 새 Terminal 창이 열리고/);
   assert.doesNotMatch(mac,/Ghostty 창|Allow|Ghostty가 실행해도/);
   assert.match(mac,/\*\*Terminal·Ghostty가 폴더 접근 권한을 물을 때:\*\*/,'./workflow itself may still run in Ghostty');
+  // A window CLI that ends with status 0 ends the window, also for an empty-input Ctrl+C (Codex: one press) or
+  // Codex's trust-screen Quit; the agent's .command reopens it from a new terminal window as a new conversation.
+  const closed='- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남';
+  const closedRest=' CLI를 끝내는 명령(Claude Code는 `/exit`, Codex는 `/quit`) 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).\n';
   // A window CLI that ends with an error leaves a shell and the notice; its .command starts the agent again,
   // as a child of that shell, so the restarted CLI comes back to it and a second error adds a shell.
-  const restart='- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 담당 창은 CLI를 정상 종료하면(Claude Code는 `/exit`, Codex는 `/quit`) 함께 끝납니다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남';
-  const restartRest=' 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 닫으려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.\n';
-  assert.ok(mac.includes(restart+'습니다).'+restartRest),'Terminal only for a Korean folder name');
-  assert.ok(ascii.includes(restart+'고, Ghostty는 키를 한 번 더 누르면 닫힙니다).'+restartRest));
-  assert.doesNotMatch(windows,/CLI가 끝났습니다|runtime\/start/,'Windows windows stay PowerShell');
+  const restart='- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 닫으려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.\n';
+  assert.ok(mac.includes(closed+'습니다).'+closedRest+restart),'Terminal only for a Korean folder name');
+  assert.ok(ascii.includes(closed+'고, Ghostty는 키를 한 번 더 누르면 닫힙니다).'+closedRest+restart));
+  for(const clis of [['claude'],['codex','codex']])assert.ok(readmeDocument(resolved({count:clis.length,clis})).includes(closedRest+restart),String(clis));
+  assert.doesNotMatch(windows,/CLI가 끝났습니다|runtime\/start|담당 창이 닫히거나|Ctrl\+C/,'Windows windows stay PowerShell');
   // Codex's startup update screen: Update now ends Codex with 0 and so the macOS window (Windows windows stay PowerShell).
   const update='- **Codex 담당 창이 시작할 때 업데이트할지 물을 때:** 담당 창에서는 `Skip`(또는 `Skip until next version`)을 고르세요. `Update now`를 고르면 업데이트가 끝난 뒤 Codex가 정상 종료해 그 담당 창도 첫 지시를 받기 전에 끝납니다(Terminal 설정에 따라 업데이트 결과와 함께 창이 바로 닫힐 수 있습니다). 업데이트는 담당 작업을 마친 뒤 담당 창이 아닌 터미널에서 하세요. 이미 창이 끝났다면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하거나, 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행하세요.\n';
   for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({count:clis.length,clis})).split(update).length-1,1,String(clis));
