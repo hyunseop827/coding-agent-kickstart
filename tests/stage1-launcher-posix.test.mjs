@@ -12,7 +12,7 @@ import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,
 import {CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // The real macOS `workflow` from buildStage1Files, run with a stub bin directory as its whole PATH (no
-// Node.js) and a temp HOME. Fake open only records its arguments, so no Terminal window is opened.
+// Node.js) and a temp HOME. Fake open only records its arguments, so no Terminal or Ghostty window is opened.
 const skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
 const ttySkip=POSIX?terminalSkipReason()??false:skip;
 const DASH=hostTool('dash'),BASH=hostTool('bash'),ZSH=hostTool('zsh');
@@ -53,7 +53,7 @@ const commandPath=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.comma
 // The last lines of a .command: the CLI as a child under an empty INT handler, then the user's shell.
 const TAIL=['trap \':\' INT','exec "${SHELL:-/bin/sh}" -i'];
 const commandTail=text=>{const lines=text.trimEnd().split('\n');return {trap:lines.at(-3),cli:lines.at(-2),shell:lines.at(-1),path:lines.find(line=>line.startsWith('PATH='))};};
-/** Runs a .command as Terminal would (no terminal here), with SHELL set to the fake login shell. */
+/** Runs a .command as Terminal or Ghostty would (no terminal here), with SHELL set to the fake login shell. */
 const runCommand=(s,command,cwd,env=s.env)=>spawnSync(command,[],{cwd,env:{...env,SHELL:s.shell},encoding:'utf8',timeout:20000});
 const added=(before,after)=>after.filter(item=>!before.includes(item));
 // A git repository above the temp directory would change every git=not-repo expectation.
@@ -127,6 +127,8 @@ test('--help works before the OS check; an unknown argument stops with exit 2 an
   assert.equal(help.status,0);
   assert.match(help.stdout,/^사용법: \.\/workflow \[--dry-run\] \[--help\]\n/);
   assert.match(help.stdout,/--dry-run {4}파일을 쓰거나 Git·CLI·창을 실행하지 않고/);
+  assert.match(help.stdout,/담당마다 새 창을 엽니다\.\n {15}창은 실행한 앱에서 열립니다: Ghostty면 Ghostty, 그 밖에는 Terminal\.\n/);
+  assert.doesNotMatch(help.stdout,/Terminal 창/);
   assert.equal(runLauncher(s.root,{args:['--dry-run','--help'],env:s.env}).stdout,help.stdout);
   for(const args of [['--bogus'],['--dry-run','start'],['-n']]){
     const result=runLauncher(s.root,{args,env:s.env});
@@ -175,7 +177,7 @@ test('--dry-run prints the plan for 1-4 agents, CLI mixes and model IDs, and wri
     assert.deepEqual(plan(result.stdout),[['mode','dry-run'],['os','macos'],['root',s.real],['agents',ids.join(' ')],
       ...ids.flatMap((id,index)=>[['cli.'+id,item.clis[index]],['model.'+id,item.models[index]??'']]),
       ...clis.map(cli=>['path.'+cli,path.join(s.bin,cli)]),
-      ['git','not-repo'],['context',empty?'empty':'filled'],['setup',empty&&item.count>1?'skip':'none'],
+      ['git','not-repo'],['context',empty?'empty':'filled'],['setup',empty&&item.count>1?'skip':'none'],['terminal','Terminal'],
       ...ids.map(id=>['window.'+id,`.workflow/runtime/start/${id}.command`])],JSON.stringify(item));
     assert.deepEqual(calls(s.log),[],'no git, xcode-select, CLI or open call');
     assert.deepEqual(tree(s.root),before,'no file written');
@@ -198,7 +200,7 @@ test('a missing required file stops before the CLI check, listing every missing 
 test('missing CLIs are all reported and nothing is opened; claude is also found in ~/.local/bin',{skip},t=>{
   for(const [clis,missing] of [[['claude'],['Codex(codex)를 찾지 못했습니다.']],[[],['Claude Code(claude)를 찾지 못했습니다.','Codex(codex)를 찾지 못했습니다.']]]){
     const s=project(t,{state:{count:3,clis:['claude','codex','claude']},stubs:{clis}});
-    const tail=[...missing,'설치하고 로그인한 뒤 새 Terminal 창에서 다시 ./workflow 를 실행하세요. 창은 열지 않았습니다.'].join('\n')+'\n';
+    const tail=[...missing,'설치하고 로그인한 뒤 새 터미널 창에서 다시 ./workflow 를 실행하세요. 창은 열지 않았습니다.'].join('\n')+'\n';
     const real=runLauncher(s.root,{env:s.env});
     assert.equal(real.status,1);
     assert.equal(real.stderr,tail);
@@ -309,11 +311,11 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
     const file=commandPath(s.real,id),text=readFileSync(file,'utf8'),tail=commandTail(text);
     assert.equal(statSync(file).mode&0o777,0o700);
     assert.ok(text.startsWith('#!/bin/sh\n'));
-    // Not exec: Terminal appends "; exit" to the line it types, so the window would end with the CLI.
+    // Not exec: Terminal and Ghostty append "; exit" to the line they type, so the window would end with the CLI.
     assert.deepEqual([tail.trap,tail.cli,tail.shell],[TAIL[0],[path.join(s.bin,id==='A'?'claude':'codex'),...args].map(arg=>arg==='--model'?arg:sq(arg)).join(' '),TAIL[1]]);
     assert.equal(tail.path,`PATH=${sq(s.bin)}; export PATH`,'the PATH the CLI was found with');
     assert.doesNotMatch(text,/\r|^exec '/m);
-    // Terminal runs the file by its absolute path; a relative start from its own folder works too.
+    // Terminal and Ghostty run the file by its absolute path; a relative start from its own folder works too.
     for(const [command,cwd] of [[file,'/'],['./'+id+'.command',path.dirname(file)]]){
       const run=runCommand(s,command,cwd,{...s.env,...DIRTY});
       assert.equal(run.status,0,run.stderr);
@@ -337,9 +339,38 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
   assert.equal(calls(s.log).at(-1).tool,'codex','the CLI ran; the fake shell did not');
 });
 
+test('the windows open in the app ./workflow runs in: Ghostty for TERM_PROGRAM=ghostty, Terminal for anything else',{skip},t=>{
+  // Decided once from TERM_PROGRAM (owner decision 2026-10-25); iTerm2, tmux and editors fall back to Terminal.
+  const s=project(t,{state:{count:2,context:'설명'}});
+  for(const [value,app] of [['ghostty','Ghostty'],['Apple_Terminal','Terminal'],[undefined,'Terminal'],['iTerm.app','Terminal'],['tmux','Terminal'],['vscode','Terminal'],['Ghostty','Terminal'],['','Terminal']]){
+    const env={...s.env,...DIRTY};
+    if(value!==undefined)env.TERM_PROGRAM=value;
+    const label=String(value);
+    const dry=runLauncher(s.root,{args:['--dry-run'],env});
+    assert.equal(dry.status,0,label+': '+dry.stderr);
+    const lines=plan(dry.stdout);
+    assert.deepEqual(lines.slice(-3),[['terminal',app],['window.A','.workflow/runtime/start/A.command'],['window.B','.workflow/runtime/start/B.command']],label);
+    const before=calls(s.log).length;
+    const result=runLauncher(s.root,{env});
+    assert.equal(result.status,0,label+': '+result.stderr);
+    const opens=calls(s.log).slice(before);
+    assert.deepEqual(opens.map(({tool,args,cwd})=>[tool,args,cwd]),['A','B'].map(id=>['open',['-a',app,commandPath(s.real,id)],s.real]),label);
+    // The same env -i for both apps: no agent-session marker and no TERM_PROGRAM reach open.
+    for(const call of opens)assert.deepEqual(call.env,Object.fromEntries(RECORDED_ENV.map(name=>[name,'<unset>'])),label);
+    const openEnv=readFileSync(s.log,'utf8').split('---\n').filter(text=>text.startsWith('tool=open\n')).slice(-2).map(text=>text.split('\n').filter(line=>line.startsWith('envline=')).map(line=>line.slice(8,line.indexOf('=',8))).filter(name=>!['PWD','SHLVL','_','OLDPWD'].includes(name)).sort());
+    assert.deepEqual(openEnv,[['PATH'],['PATH']],label);
+    assert.doesNotMatch(result.stdout+result.stderr,/Terminal 창|Ghostty 창/,label);
+  }
+  // Every shell reads it the same way, also zsh running the script in sh emulation.
+  for(const shell of SHELLS){
+    const result=runLauncher(s.root,{shell,args:['--dry-run'],env:{...s.env,TERM_PROGRAM:'ghostty'}});
+    assert.equal(Object.fromEntries(plan(result.stdout)).terminal,'Ghostty',shellName(shell));
+  }
+});
+
 test('a .command keeps the PATH ./workflow found the CLI with, for a CLI started through /usr/bin/env',{skip:skip||(!existsSync('/usr/bin/env')&&'/usr/bin/env does not exist')},t=>{
   // An npm install is a "#!/usr/bin/env node" script: the window looks node up again in its own PATH.
-  // Terminal starts the window from its own environment, not from the shell that ran ./workflow.
+  // Terminal and Ghostty start the window from their own environment, not from the shell that ran ./workflow.
   const s=project(t,{state:{count:1,clis:['codex'],context:'설명'}});
   const npm=path.join(s.dir,'npm bin'),node=path.join(s.dir,"node 'bin'");
   mkdirSync(npm);mkdirSync(node);
@@ -366,7 +397,7 @@ test('a failing open is reported with the command to run by hand',{skip},t=>{
   const result=runLauncher(s.root,{env:s.env});
   assert.equal(result.status,1);
   for(const id of ['A','B']){
-    assert.ok(result.stderr.includes(`${id} 담당 창을 열지 못했습니다. 새 Terminal 창에서 다음 명령을 실행하세요:\n  ${sq(commandPath(s.real,id))}\n`),result.stderr);
+    assert.ok(result.stderr.includes(`${id} 담당 창을 열지 못했습니다. 새 터미널 창에서 다음 명령을 실행하세요:\n  ${sq(commandPath(s.real,id))}\n`),result.stderr);
     assert.ok(existsSync(commandPath(s.real,id)));
   }
   assert.doesNotMatch(result.stdout,/담당 창을 열었습니다/);

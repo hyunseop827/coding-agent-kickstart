@@ -38,7 +38,13 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
     for(const pattern of FORBIDDEN)assert.doesNotMatch(readme,pattern);
   }
   assert.match(mac,/\(macOS\)/);assert.match(mac,/Terminal 앱/);assert.match(mac,/`sh workflow`/);assert.match(mac,/`chmod \+x workflow`/);assert.match(mac,/permission denied/);
-  assert.match(mac,/문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 Terminal이 그 폴더의 파일에 접근해도 되는지/);
+  assert.match(mac,/\*\*Terminal·Ghostty가 폴더 접근 권한을 물을 때:\*\* 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱\(Terminal 또는 Ghostty\)이 그 폴더의 파일에 접근해도 되는지/);
+  // The windows open in the app ./workflow runs in: Ghostty, otherwise Terminal (owner decision 2026-10-25).
+  assert.match(mac,/Terminal 앱이나 Ghostty를 열고 이 폴더로 이동합니다\. .*담당 창은 `\.\/workflow`를 실행한 앱에서 열립니다\(Ghostty면 Ghostty, 그 밖의 앱은 Terminal\)\./);
+  assert.equal(mac.split('새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)').length-1,2,'the intro and step 4');
+  assert.match(mac,/\*\*Ghostty가 실행해도 되는지 물을 때:\*\* .*`Allow Ghostty to execute "…"\?`를 물을 수 있습니다\. Allow를 누르세요\./);
+  assert.match(mac,/로그인한 뒤 새 터미널 창에서 다시 `\.\/workflow`를 실행하세요/);
+  assert.doesNotMatch(mac,/Terminal 창으로|Terminal 창에서/);
   assert.match(mac,/셸 별칭\(alias\)으로만 등록된 경우입니다\. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로\(Claude Code는 `~\/\.local\/bin\/claude`, `~\/\.claude\/local\/claude`도 봅니다\)/);
   assert.doesNotMatch(mac,/workflow\.cmd`가 들어 있는|PowerShell|탐색기/);
   assert.match(windows,/\(Windows\)/);assert.match(windows,/cmd\(명령 프롬프트\)에서는 `workflow`/);
@@ -55,7 +61,8 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(windows,/PowerShell에서 `\.\/workflow`가 실행되지 않을 때:\*\* `\.\\workflow\.cmd`를 실행하세요/);
   assert.match(windows,/폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd\(명령 프롬프트\)에서 `workflow`를 실행하세요/);
   assert.match(windows,/탐색기의 "압축 풀기"는 `내 프로젝트\\내 프로젝트`처럼 바깥 폴더를 하나 더 만들 수 있습니다\. 그때는 `workflow\.cmd`가 들어 있는 안쪽 `내 프로젝트` 폴더에서 실행하세요/);
-  assert.doesNotMatch(windows,/chmod|Terminal 앱|xcode-select/);
+  assert.doesNotMatch(windows,/chmod|Terminal 앱|xcode-select|Ghostty/);
+  assert.equal(windows.split('새 창(Windows 기본 터미널)').length-1,2,'Windows: the system default terminal');
   // One agent: no setup question and no exchange section.
   const solo=readmeDocument(resolved({count:1}));
   assert.doesNotMatch(solo,/누구와 정리할까요|담당끼리 주고받기/);assert.match(solo,/A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다/);

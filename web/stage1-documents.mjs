@@ -123,20 +123,22 @@ export const claudeDocument=()=>'@AGENTS.md\n';
 export function readmeDocument(config){
   const mac=config.os==='macos',multi=config.agents.length>1,folder=config.folderName;
   const open=mac
-    ?'Terminal 앱을 열고 이 폴더로 이동합니다. `cd `(끝에 공백 하나)를 입력하고 Finder에서 이 폴더를 Terminal 창으로 끌어다 놓은 뒤 Return을 누르면 됩니다.'
+    ?'Terminal 앱이나 Ghostty를 열고 이 폴더로 이동합니다. `cd `(끝에 공백 하나)를 입력하고 Finder에서 이 폴더를 그 창으로 끌어다 놓은 뒤 Return을 누르면 됩니다. 담당 창은 `./workflow`를 실행한 앱에서 열립니다(Ghostty면 Ghostty, 그 밖의 앱은 Terminal).'
     :'이 폴더에서 PowerShell을 엽니다. 탐색기에서 이 폴더를 열고 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나, 주소 표시줄에 `powershell`을 입력하고 Enter를 누르면 됩니다.';
   const run=mac?'다음 명령을 실행합니다.\n\n   ```sh\n   ./workflow\n   ```'
     :'다음 명령을 실행합니다(PowerShell).\n\n   ```powershell\n   ./workflow\n   ```\n\n   cmd(명령 프롬프트)에서는 `workflow`를 입력합니다.';
   const context=multi
     ?'`.workflow/PROJECT_CONTEXT.md`가 비어 있으면 `누구와 정리할까요?`를 묻습니다. 설정한 담당 중에서 고르고, Enter만 누르면 A입니다. 고른 담당이 **지금 터미널에서** 프로젝트에 대해 질문하고 `.workflow/PROJECT_CONTEXT.md`를 씁니다. 정리가 끝나면 그 CLI를 종료하세요('+QUIT+'). 그러면 다음 단계로 넘어갑니다. 문서가 여전히 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`를 묻습니다. 설명이 이미 있으면 이 단계는 건너뜁니다.'
     :'`.workflow/PROJECT_CONTEXT.md`가 비어 있어도 따로 묻지 않습니다. 창에서 시작한 A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다.';
-  const windows=mac?'새 Terminal 창':'새 창(Windows 기본 터미널)';
+  // macOS: the app ./workflow runs in (Ghostty, otherwise Terminal); Windows: the system's default terminal.
+  const windows=mac?'새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)':'새 창(Windows 기본 터미널)';
   const gitMissing=mac?'Git이 없으면 `xcode-select --install`로 Command Line Tools를 설치하면 Git도 함께 설치됩니다.':'Git이 없으면 Git for Windows를 설치하세요.';
-  const reopen=mac?'새 Terminal 창':'새 PowerShell 창';
+  const reopen=mac?'새 터미널 창':'새 PowerShell 창';
   const trouble=mac?[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다. 이 명령은 되는데 찾지 못한다고 하면 셸 별칭(alias)으로만 등록된 경우입니다. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로(Claude Code는 `~/.local/bin/claude`, `~/.claude/local/claude`도 봅니다) 실행 파일이 있는 폴더를 PATH에 넣으세요.',
     '- **`permission denied`가 나올 때:** 압축을 푼 도구가 실행 권한을 남기지 않은 경우입니다. `sh workflow`로 실행하거나, `chmod +x workflow`를 한 번 실행한 뒤 `./workflow`를 실행하세요.',
-    '- **Terminal이 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 Terminal이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 Terminal을 허용한 뒤 다시 실행하세요.',
+    '- **Terminal·Ghostty가 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱(Terminal 또는 Ghostty)이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 그 앱을 허용한 뒤 다시 실행하세요.',
+    '- **Ghostty가 실행해도 되는지 물을 때:** Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"?`를 물을 수 있습니다. Allow를 누르세요. Cancel을 눌렀다면 `./workflow`를 다시 실행하세요.',
     ...(hasCodex(config)?[codexServer(mac)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ]:[

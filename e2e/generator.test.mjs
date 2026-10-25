@@ -2,7 +2,7 @@
 // opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
 // user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload), check the
 // downloaded macOS and Windows ZIPs entry by entry, unpack the macOS one into a path with a space and
-// Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal window).
+// Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal or Ghostty window).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
 // violation fails a test, and axe-core checks accessibility in the main page states. A template list
 // is injected by replacing the page's stage1-templates.mjs module in the browser (page.route).
@@ -658,7 +658,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
         assert.match(await page.locator('#step-open').textContent(), new RegExp(`${input.name} 폴더로 이동합니다`));
         assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on macOS');
-        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고/);
+        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\)/);
         assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
         assert.equal(await page.locator('#toast').textContent(), 'ZIP을 내려받았습니다.');
         assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
@@ -683,7 +683,7 @@ for (const [label, options] of Object.entries(viewports)) {
             'mode=dry-run', 'os=macos', 'root=' + await realpath(root), 'agents=A B C',
             'cli.A=claude', 'model.A=sonnet', 'cli.B=codex', 'model.B=', 'cli.C=codex', 'model.C=gpt-5.1-codex',
             'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
-            'git=not-repo', 'context=filled', 'setup=none',
+            'git=not-repo', 'context=filled', 'setup=none', 'terminal=Terminal',
             ...AGENT_IDS.slice(0, input.count).map(id => `window.${id}=.workflow/runtime/start/${id}.command`),
           ]);
           assert.deepEqual(calls(stubs.log), [], 'no git, CLI or open call');

@@ -11,7 +11,7 @@
 | 3 | ZIP을 받아 압축을 푼다 | `<폴더 이름>/`(= 프로젝트 이름) 폴더 하나가 생기고 `workflow`에 실행 권한이 있다 |
 | 4 | 그 폴더의 터미널에서 `./workflow` | OS → CLI → Git 순서로 확인한다. 저장소가 아니면 `git init`할지 묻는다 |
 | 5 | (설명이 비었을 때) 정리할 담당을 고르고 질문에 답한다 | 고른 담당이 지금 터미널에서 묻고 `.workflow/PROJECT_CONTEXT.md`를 쓴다. CLI를 끝내면 "정리되었습니다" |
-| 6 | 창이 열리기를 기다린다 | 담당 수만큼 Terminal 창이 열린다. Claude Code 창의 제목은 `Workflow <X>` |
+| 6 | 창이 열리기를 기다린다 | 담당 수만큼 창이 열린다(`./workflow`를 실행한 앱: Ghostty면 Ghostty 창이나 탭, 그 밖에는 Terminal 창). Claude Code 창의 제목은 `Workflow <X>` |
 | 7 | 각 창을 본다 | 각 담당이 `AGENTS.md`의 시작 절차대로 프로젝트 설명과 자기 역할 문서를 읽고, 역할을 한국어 3줄 이내로 요약한 뒤 기다린다. `.workflow/runtime/` 밖의 파일은 바뀌지 않는다(설명을 정리한 경우의 `PROJECT_CONTEXT.md` 제외) |
 | 8 | 일을 시키고, 넘길 내용을 다른 창에 옮긴다 | 담당이 넘길 내용을 짧게 정리해 준다(옮기기는 사용자가 함) |
 
