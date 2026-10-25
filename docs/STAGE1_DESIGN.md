@@ -209,7 +209,9 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
   - **CLI를 자식으로 실행:** Terminal·Ghostty는 `.command` 뒤에 `; exit`을 붙여 셸에 입력한다(Ghostty는 파일이 있는 폴더에서 셸을 시작한다). `exec`로 실행하면 어떻게 끝나든 창이 닫히므로, 자식으로 실행하고 종료 코드를 본다.
   - **0이면 창을 닫고, 아니면 안내와 셸:** 정상 종료는 그 창에서 담당의 일이 끝났다는 뜻이고, 오류는 그 창에서 다시 시작하거나 `claude --resume`·`codex resume`으로 이으려면 셸이 필요하다(사용자 결정, 2026-10-25). 창은 앱 방식대로 끝난다(Terminal은 프로필의 셸 종료 설정에 따라 닫히거나 끝난 채로 남고, Ghostty는 `Process exited. Press any key to close the terminal.` 뒤 키를 누르면 닫힌다). 0: Claude Code `/exit`·빈 입력에서 Ctrl+C 두 번, Codex `/quit`·빈 입력에서 Ctrl+C 한 번·폴더 신뢰 화면의 `Quit`. 0이 아님: Claude Code 신뢰 화면의 `No, exit`(1), 모르는 옵션(Claude Code 1, Codex 2), 없어진 CLI(127). 실제 확인 2026-10-25, Claude Code 2.1.310(공식 설치)·Codex 0.163.0(npm), pty에서.
   - **실수로 끝내도 창이 닫힌다:** Codex는 빈 입력에서 Ctrl+C 한 번에 0으로 끝나므로, 응답이 막 끝난 때 누른 Ctrl+C 한 번에도 창이 닫히고 화면의 대화와 CLI가 끝날 때 찍는 이어 하기 안내도 함께 사라진다. 대화는 CLI 기록에 남아 프로젝트 폴더에서 `claude --resume`·`codex resume`으로 고를 수 있으므로 받아들인다.
+  - **Codex 업데이트 화면:** Codex가 시작할 때 새 판을 알리는 화면에서 `Update now`를 고르면 업데이트가 성공한 뒤 첫 지시 전에 0으로 끝나므로 창도 끝난다(추론: Codex 0.163.0 실행 파일에 `Update now (runs …)`·`Update ran successfully! Please restart Codex.` 문구가 있음. 실제로 업데이트해 보지는 않음). 그래서 macOS ZIP README(Codex 담당이 있을 때)에 담당 창에서는 `Skip`을 고르고, 이미 끝났으면 그 담당의 `.command`나 `./workflow`로 다시 열라고 적는다.
   - **안내에 그 담당의 `.command`:** 남은 셸에서 `claude`·`codex`만 입력하면 담당 ID 지침·모델·첫 지시 없이 시작한다. 그 파일은 셸이 있는 프로젝트 폴더에서 상대 경로로 실행되고, 경로에는 검증된 담당 ID만 들어간다. ZIP README 문제 해결에도 같은 방법을 적는다.
+  - **다시 시작한 담당은 셸로 돌아온다:** 그 파일은 남은 셸의 자식으로 돌므로, 다시 시작한 CLI가 0으로 끝나도 창은 끝나지 않고 그 셸로 돌아오며, 또 오류로 끝나면 셸이 한 겹 더 생겨 `exit`를 한 번 더 입력해야 창이 끝난다(실제 확인 2026-10-26, pty의 zsh에 Terminal처럼 넣은 `.command`와 가짜 CLI). ZIP README에 이대로 적는다. 안내가 `exec`로 실행하라고 하지 않는 이유: macOS 기본 셸 zsh(5.9)는 대화형이어도 `exec`가 실패하면(경로 오타) 끝나서 셸과 창이 함께 사라진다(실제 확인).
   - **안내의 종료 코드는 괄호 안:** 숫자 뒤 조사(로·으로)가 숫자마다 달라서.
   - **제목 변수:** Claude Code가 창 제목을 바꾸지 않게 해 담당 창을 제목으로 구별한다.
 - Codex는 창 제목을 바꾼다. 막는 설정(`-c 'tui.terminal_title=[]'`)은 형식이 맞지 않는 Codex 판에서 시작을 막을 수 있어 넣지 않는다(사용자 결정).
@@ -330,7 +332,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 6. macOS: Finder(Archive Utility)로 풀어도 `workflow`가 0755이고, 격리 속성이 붙어도 터미널에서 실행된다.
 7. macOS: `open -a Terminal`이 권한 창 없이 창을 연다. Downloads·Documents 아래 폴더에서 권한 창이 뜨는지 본다.
 8. macOS: npm 설치 CLI가 node를 nvm으로만 쓰는 경우에도 창에서 시작된다.
-9. macOS: CLI를 `/exit`·`/quit`로 끝내면 Terminal 설정대로 창이 끝난다. CLI가 오류로 끝나면(예: Claude Code 신뢰 화면의 `No, exit`) 안내 한 줄과 함께 창이 프로젝트 폴더의 셸로 남고, 안내의 `.command`를 그 셸에서 실행하면 그 담당이 다시 시작하며, 그 셸에서 `exit`하면 Terminal 설정대로 창이 끝난다(6절).
+9. macOS: CLI를 `/exit`·`/quit`로 끝내면 Terminal 설정대로 창이 끝난다. CLI가 오류로 끝나면(예: Claude Code 신뢰 화면의 `No, exit`) 안내 한 줄과 함께 창이 프로젝트 폴더의 셸로 남고, 안내의 `.command`를 그 셸에서 실행하면 그 담당이 다시 시작하며(그 CLI가 끝나면 창은 그 셸로 돌아온다), 그 셸에서 `exit`하면 Terminal 설정대로 창이 끝난다(6절).
 
 **CLI 동작:** OS마다 다음 값이 각각 한 번 이상 나오게 확인한다(모든 조합은 아님). Claude Code·Codex, 담당 1명·2~3명·4명, 빈 설명과 채운 설명, 공식 설치와 npm 설치. 결과에는 쓴 조합을 적는다.
 10. 폴더 신뢰·로그인 화면이 뜬 뒤에도 첫 지시가 전달된다(창과 정리 세션).
