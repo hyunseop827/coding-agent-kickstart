@@ -426,7 +426,9 @@ test('download lists what is missing in screen order and focuses it, then downlo
   assert.match(page.$('step-open').textContent,/내 앱 폴더로 이동합니다/);
   // macOS: the windows open in the app ./workflow runs in, Ghostty or else Terminal.
   assert.match(page.$('step-open').textContent,/^Terminal이나 Ghostty를 열고 /);
-  assert.match(page.$('step-windows').textContent,/^새 Terminal 창이 2개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\), 각 담당이/);
+  // A folder name with Korean opens Terminal even from Ghostty, as the launcher does (Ghostty 1.3.1 cannot run such a file).
+  assert.match(page.$('step-windows').textContent,/^새 Terminal 창이 2개 열리고\(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창\), 각 담당이/);
+  assert.doesNotMatch(page.$('step-windows').textContent,/Allow|Ghostty 창/);
   assert.equal(page.$('step-run-cmd').hidden,true,'macOS has no cmd step');
   assert.equal(page.$('announcer').textContent,'내 앱.zip을 내려받았습니다. 압축을 풀고 내 앱 폴더의 터미널에서 ./workflow를 실행하세요.');
   assert.equal(page.$('toast').textContent,'ZIP을 내려받았습니다.');
@@ -445,6 +447,12 @@ test('download lists what is missing in screen order and focuses it, then downlo
   assert.equal(page.$('next-steps-done').hidden,false);
   await page.type('project-name','다른 이름');
   assert.equal(page.$('next-steps-done').hidden,true);
+  // An ASCII folder name: Ghostty opens its own windows or tabs and asks before each; the folders above it may still have Korean.
+  await page.type('project-name','my-app');
+  assert.match(page.$('step-windows').textContent,/^새 Terminal 창이 2개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창\), 각 담당이/);
+  // While the name cannot be used the screen does not know it, so it says the general rule.
+  await page.type('project-name','');
+  assert.match(page.$('step-windows').textContent,/\(Ghostty에서 실행하면 Ghostty 창이나 탭\. .*Ghostty에서도 Terminal 창\)/);
   await page.type('project-name','내 앱');
   await page.type('role-doc-A','바뀐 문서');
   assert.equal(page.$('next-steps-done').hidden,true,'a changed document is not in the ZIP either');

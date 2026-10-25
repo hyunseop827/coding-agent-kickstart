@@ -41,11 +41,21 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/\*\*Terminal·Ghostty가 폴더 접근 권한을 물을 때:\*\* 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱\(Terminal 또는 Ghostty\)이 그 폴더의 파일에 접근해도 되는지/);
   // The windows open in the app ./workflow runs in: Ghostty, otherwise Terminal (owner decision 2026-10-25).
   // Ghostty inside tmux reports tmux, and Ghostty 1.3.1 cannot run a file under a non-ASCII path: both get Terminal.
-  assert.match(mac,/Terminal 앱이나 Ghostty를 열고 이 폴더로 이동합니다\. .*담당 창은 `\.\/workflow`를 실행한 앱에서 열립니다\(Ghostty면 Ghostty, 그 밖의 앱은 Terminal\)\. 다만 Ghostty 안의 tmux에서 실행했거나 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Terminal에서 열립니다\(Ghostty가 그런 경로의 파일을 실행하지 못합니다\)\./);
-  assert.equal(mac.split('새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)').length-1,2,'the intro and step 4');
+  const ascii=readmeDocument(resolved({name:'my-app'}));
+  assert.match(ascii,/Terminal 앱이나 Ghostty를 열고 이 폴더로 이동합니다\. .*담당 창은 `\.\/workflow`를 실행한 앱에서 열립니다\(Ghostty면 Ghostty, 그 밖의 앱은 Terminal\)\. 다만 Ghostty 안의 tmux에서 실행했거나 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Terminal에서 열립니다\(Ghostty가 그런 경로의 파일을 실행하지 못합니다\)\./);
+  assert.equal(ascii.split('새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)').length-1,2,'the intro and step 4');
   // Ghostty asks before it runs each window's file: said in step 4, and what to do after Cancel in the troubleshooting list.
-  assert.match(mac,/\n4\. 담당 수만큼 새 Terminal 창\(Ghostty에서 실행하면 Ghostty 창이나 탭\)이 한 번에 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다\. Ghostty에서 열 때는 Ghostty가 창마다 실행해도 되는지\(`Allow Ghostty to execute "…"\?`\) 물으니 Allow를 누르세요\. 각 담당은/);
-  assert.match(mac,/\*\*Ghostty가 실행해도 되는지 물을 때:\*\* Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"\?`를 묻습니다\. Allow를 누르세요\. Cancel을 누르면 그 담당의 창은 열리지 않습니다\. 그때는 새 터미널 창에서 이 폴더로 이동해 그 담당의 `\.workflow\/runtime\/start\/<ID>\.command`를 실행하세요\. 열린 담당 창을 모두 닫고 `\.\/workflow`를 다시 실행해도 됩니다\(다시 실행하면 모든 담당 창이 새로 열립니다\)\./);
+  assert.match(ascii,/\n4\. 담당 수만큼 새 Terminal 창\(Ghostty에서 실행하면 Ghostty 창이나 탭\)이 한 번에 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다\. Ghostty에서 열 때는 Ghostty가 창마다 실행해도 되는지\(`Allow Ghostty to execute "…"\?`\) 물으니 Allow를 누르세요\. 각 담당은/);
+  assert.match(ascii,/\*\*Ghostty가 실행해도 되는지 물을 때:\*\* Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"\?`를 묻습니다\. Allow를 누르세요\. Cancel을 누르면 그 담당의 창은 열리지 않습니다\. 그때는 새 터미널 창에서 이 폴더로 이동해 그 담당의 `\.workflow\/runtime\/start\/<ID>\.command`를 실행하세요\. 열린 담당 창을 모두 닫고 `\.\/workflow`를 다시 실행해도 됩니다\(다시 실행하면 모든 담당 창이 새로 열립니다\)\./);
+  // A folder name with Korean (the default here) always opens Terminal, so no Ghostty window, tab or Allow is promised.
+  assert.match(mac,/Terminal 앱이나 Ghostty를 열고 이 폴더로 이동합니다\. .*누르면 됩니다\. 담당 창은 Terminal에서 열립니다\. 이 폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal에서 엽니다\(Ghostty가 그런 경로의 파일을 실행하지 못합니다\)\.\n/);
+  assert.match(mac,/\n4\. 담당 수만큼 새 Terminal 창이 한 번에 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다\. 각 담당은/);
+  assert.match(mac,/담당마다 새 Terminal 창이 열리고/);
+  assert.doesNotMatch(mac,/Ghostty 창|Allow|Ghostty가 실행해도/);
+  assert.match(mac,/\*\*Terminal·Ghostty가 폴더 접근 권한을 물을 때:\*\*/,'./workflow itself may still run in Ghostty');
+  assert.match(readmeDocument(resolved({name:'앱 1'})),/Terminal에서 엽니다/,'any non-ASCII letter');
+  assert.match(readmeDocument(resolved({name:'café'})),/Terminal에서 엽니다/);
+  for(const name of ['my app','App_1 (copy)','a~b'])assert.match(readmeDocument(resolved({name})),/Ghostty에서 실행하면 Ghostty 창이나 탭/,name);
   assert.match(mac,/로그인한 뒤 새 터미널 창에서 다시 `\.\/workflow`를 실행하세요/);
   assert.doesNotMatch(mac,/Terminal 창으로|Terminal 창에서/);
   assert.match(mac,/셸 별칭\(alias\)으로만 등록된 경우입니다\. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로\(Claude Code는 `~\/\.local\/bin\/claude`, `~\/\.claude\/local\/claude`도 봅니다\)/);

@@ -200,7 +200,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 모두 쓴 뒤에 연다. 하나라도 못 쓰면 창을 하나도 열지 않는다.
 - `open -a <앱> <절대경로>`로 연다. osascript는 쓰지 않는다. 이유: Apple Events 권한 창.
 - 앱은 시작할 때(환경을 건드리기 전) `${TERM_PROGRAM-}`으로 한 번 정한다. `ghostty`면 Ghostty, 그 밖(`Apple_Terminal`, 없음, `tmux`, `vscode`, `iTerm.app` 등)은 Terminal. 이유: 사용자가 `./workflow`를 실행한 앱에서 창이 열리게 한다(사용자 결정, 2026-10-25). 지원은 Terminal·Ghostty뿐이다(iTerm2는 이 Mac에 없어 확인할 수 없으므로 Terminal로 연다). Ghostty 안의 tmux는 `TERM_PROGRAM=tmux`라 Terminal이다.
-- 프로젝트 폴더의 실제 경로(`pwd -P`)에 ASCII 밖 바이트가 있으면 Ghostty에서도 Terminal로 열고 그 이유를 한 줄 알린다. 이유: Ghostty 1.3.1은 연 파일의 경로를 셸에 입력할 때 ASCII 밖 글자를 깨뜨려 `no such file or directory`로 실패한다(실제 확인, 10절 25).
+- 프로젝트 폴더의 실제 경로(`pwd -P`)에 ASCII 밖 바이트가 있으면 Ghostty에서도 Terminal로 열고 그 이유를 한 줄 알린다. 이유: Ghostty 1.3.1은 연 파일의 경로를 셸에 입력할 때 ASCII 밖 글자를 깨뜨려 `no such file or directory`로 실패한다(실제 확인, 10절 25). 화면 시작 안내와 ZIP README는 폴더 이름에 ASCII 밖 글자가 있으면 Ghostty 창·Allow 대신 Terminal이라고 쓰고, ASCII 이름이면 Ghostty 안내에 이 예외를 덧붙인다. 이유: 폴더 이름으로 알 수 있는 경우는 안내가 실제와 같아야 하고, 바깥 폴더 경로는 만들 때 알 수 없다.
 - Ghostty는 파일을 열 때마다 실행 확인 창(`Allow Ghostty to execute "…"?`)을 띄운다(실제 확인: 담당 2명이면 두 개가 함께 뜸). Cancel이면 그 창은 열리지 않는다(Ghostty 1.3.1 소스). 기본 설정(`macos-dock-drop-behavior = new-tab`)에서 떠 있는 Ghostty 창의 새 탭으로 열린다(실제 확인). 그래서 실행기는 창을 열기 직전에 Allow를 누르라고 한 줄 알리고, ZIP README·화면도 안내한다.
 - `open`을 못 하면 그 `.command`를 직접 실행할 명령으로 보여 준다.
 - `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → `exec "${SHELL:-/bin/sh}" -i`.

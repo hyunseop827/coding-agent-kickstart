@@ -325,7 +325,11 @@ function renderNextSteps(){
     :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
   const count=ids.length?ids.length+'개':'담당 수만큼';
   // macOS opens them in the app ./workflow runs in (Ghostty, otherwise Terminal); Ghostty asks before each one.
-  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고${mac?'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow)':''}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
+  // A path with non-ASCII text opens Terminal even from Ghostty, as the launcher does: known here for the
+  // folder name, not for the folders it is unpacked under.
+  const app=!mac?'':/[^ -~]/.test(folderName()??'')?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
+    :'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창)';
+  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
 }
 
 function render(){
