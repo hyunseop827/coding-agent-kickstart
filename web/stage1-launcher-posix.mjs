@@ -189,7 +189,8 @@ write_command(){
   # Terminal and Ghostty type the file and "; exit" into a login shell. The CLI runs as a child (Ctrl+C reaches
   # it, the empty handler keeps this script). Status 0 (/exit, /quit) ends the script, so the window closes the
   # way the app closes it (Terminal by its profile, Ghostty after a key); any other status prints a fixed notice
-  # and an interactive shell takes over in the project folder, for a retry or claude --resume.
+  # and an interactive shell takes over in the project folder. The notice names this file, which starts the
+  # agent again with its ID, model and first instruction (a bare claude or codex there has none of them).
   (umask 077 && printf '%s\n' '#!/bin/sh' \
     "# Workflow Studio: agent $1 window. ./workflow rewrites this file on every run." \
     'case $0 in */*) d=${D}{0%/*} ;; *) d=. ;; esac' \
@@ -206,7 +207,7 @@ write_command(){
     "$run" \
     's=$?' \
     'if [ "$s" -eq 0 ]; then exit 0; fi' \
-    "printf '%s\\n' '' \"CLI가 끝났습니다(종료 코드 \$s). 이 창에서 CLI를 다시 실행하거나 exit로 창을 닫으세요.\"" \
+    "printf '%s\\n' '' \"CLI가 끝났습니다(종료 코드 \$s). 이 담당을 다시 시작하려면 $f 를, 창을 닫으려면 exit 를 입력하세요.\"" \
     'exec "${D}{SHELL:-/bin/sh}" -i' > "$f") || return 1
   chmod 700 "$f"
 }

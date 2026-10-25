@@ -53,6 +53,11 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/담당마다 새 Terminal 창이 열리고/);
   assert.doesNotMatch(mac,/Ghostty 창|Allow|Ghostty가 실행해도/);
   assert.match(mac,/\*\*Terminal·Ghostty가 폴더 접근 권한을 물을 때:\*\*/,'./workflow itself may still run in Ghostty');
+  // A window CLI that ends with an error leaves a shell and the notice; its .command starts the agent again.
+  const restart='- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 그 창의 CLI가 오류로 끝난 경우입니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 창에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 닫으려면 `exit`를 입력하세요. CLI를 정상 종료하면(Claude Code는 `/exit`, Codex는 `/quit`) 담당 창도 끝납니다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남';
+  assert.ok(mac.includes(restart+'습니다).\n'),'Terminal only for a Korean folder name');
+  assert.ok(ascii.includes(restart+'고, Ghostty는 키를 한 번 더 누르면 닫힙니다).\n'));
+  assert.doesNotMatch(windows,/CLI가 끝났습니다|runtime\/start/,'Windows windows stay PowerShell');
   assert.match(readmeDocument(resolved({name:'앱 1'})),/Terminal에서 엽니다/,'any non-ASCII letter');
   assert.match(readmeDocument(resolved({name:'café'})),/Terminal에서 엽니다/);
   for(const name of ['my app','App_1 (copy)','a~b'])assert.match(readmeDocument(resolved({name})),/Ghostty에서 실행하면 Ghostty 창이나 탭/,name);

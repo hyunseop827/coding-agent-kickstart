@@ -53,8 +53,10 @@ const commandPath=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.comma
 // The end of a .command: the CLI as a child under an empty INT handler. Status 0 (/exit, /quit) ends the
 // script, so the window closes; any other status prints the notice and starts the user's shell.
 const TRAP='trap \':\' INT';
-const NOTICE=status=>`CLI가 끝났습니다(종료 코드 ${status}). 이 창에서 CLI를 다시 실행하거나 exit로 창을 닫으세요.`;
-const ENDING=['s=$?','if [ "$s" -eq 0 ]; then exit 0; fi',`printf '%s\\n' '' "${NOTICE('$s')}"`,'exec "${SHELL:-/bin/sh}" -i'];
+// The notice names the agent's own .command (relative to the project folder the shell is left in): a bare
+// claude or codex there would start without the agent ID, the model and the first instruction.
+const NOTICE=(status,id)=>`CLI가 끝났습니다(종료 코드 ${status}). 이 담당을 다시 시작하려면 .workflow/runtime/start/${id}.command 를, 창을 닫으려면 exit 를 입력하세요.`;
+const ENDING=id=>['s=$?','if [ "$s" -eq 0 ]; then exit 0; fi',`printf '%s\\n' '' "${NOTICE('$s',id)}"`,'exec "${SHELL:-/bin/sh}" -i'];
 const commandTail=text=>{
   const lines=text.trimEnd().split('\n'),at=lines.indexOf(TRAP);
   return {trap:lines[at],cli:lines[at+1],ending:lines.slice(at+2),path:lines.find(line=>line.startsWith('PATH='))};
@@ -318,7 +320,7 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
     assert.equal(statSync(file).mode&0o777,0o700);
     assert.ok(text.startsWith('#!/bin/sh\n'));
     // Not exec: Terminal and Ghostty append "; exit" to the line they type, so the window would end with the CLI.
-    assert.deepEqual([tail.trap,tail.cli,tail.ending],[TRAP,[path.join(s.bin,id==='A'?'claude':'codex'),...args].map(arg=>arg==='--model'?arg:sq(arg)).join(' '),ENDING]);
+    assert.deepEqual([tail.trap,tail.cli,tail.ending],[TRAP,[path.join(s.bin,id==='A'?'claude':'codex'),...args].map(arg=>arg==='--model'?arg:sq(arg)).join(' '),ENDING(id)]);
     assert.equal(tail.path,`PATH=${sq(s.bin)}; export PATH`,'the PATH the CLI was found with');
     assert.doesNotMatch(text,/\r|^exec '/m);
     // Terminal and Ghostty run the file by its absolute path; a relative start from its own folder works too.
@@ -357,8 +359,12 @@ test('a window CLI that exits 0 ends the window script; any other status leaves 
         assert.equal(run.stdout,`\x1b]0;Workflow ${id}\x07`,label+': no notice');
         assert.deepEqual(after,[[cli,s.real,IDENTITY(cli,id)[0]]],label+': no shell after the CLI');
       }else{
-        assert.equal(run.stdout,`\x1b]0;Workflow ${id}\x07\n${NOTICE(status)}\n`,label);
+        assert.equal(run.stdout,`\x1b]0;Workflow ${id}\x07\n${NOTICE(status,id)}\n`,label);
         assert.deepEqual(after,[[cli,s.real,IDENTITY(cli,id)[0]],['shell',s.real,'-i']],label+': the shell after the CLI, in the project folder');
+        // The command the notice names, typed in that shell, starts the same agent again.
+        const again=runCommand(s,`.workflow/runtime/start/${id}.command`,s.real),call=calls(s.log).at(-2);
+        assert.equal(again.status,0,label+': '+again.stderr);
+        assert.deepEqual([call.tool,call.cwd,call.args],[cli,s.real,calls(s.log)[before].args],label+': the notice\'s command');
       }
     }
   }
@@ -368,7 +374,7 @@ test('a window CLI that exits 0 ends the window script; any other status leaves 
   unlinkSync(path.join(gone.bin,'codex'));
   const missing=runCommand(gone,commandPath(gone.real,'A'),'/');
   assert.equal(missing.status,0,missing.stderr);
-  assert.ok(missing.stdout.endsWith(`\n${NOTICE(127)}\n`),missing.stdout);
+  assert.ok(missing.stdout.endsWith(`\n${NOTICE(127,'A')}\n`),missing.stdout);
   assert.deepEqual(calls(gone.log).filter(call=>call.tool!=='open').map(({tool,cwd,args})=>[tool,cwd,args]),[['shell',gone.real,['-i']]]);
   // An empty SHELL falls back to /bin/sh -i (here it reads end of input and ends). An unset SHELL is
   // not tried: bash as /bin/sh fills it in from the account, so the user's own login shell would start.
@@ -376,7 +382,7 @@ test('a window CLI that exits 0 ends the window script; any other status leaves 
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
   const fallback=spawnSync(commandPath(s.real,'A'),[],{cwd:'/',env:{...s.env,SHELL:''},input:'',encoding:'utf8',timeout:20000});
   assert.equal(fallback.status,0,fallback.stderr);
-  assert.ok(fallback.stdout.includes(NOTICE(1)),fallback.stdout);
+  assert.ok(fallback.stdout.includes(NOTICE(1,'A')),fallback.stdout);
   assert.deepEqual(calls(s.log).map(call=>call.tool),['open','codex'],'the CLI ran; the fake shell did not');
 });
 
@@ -558,7 +564,7 @@ test('a hostile project path (spaces, quotes, ’, $, backticks, ;&, Korean) rea
   for(const id of ['A','B']){
     const run=runCommand(s,commandPath(s.real,id),'/');
     assert.equal(run.status,0,run.stderr);
-    assert.ok(run.stdout.endsWith(`\n${NOTICE(1)}\n`),run.stdout);
+    assert.ok(run.stdout.endsWith(`\n${NOTICE(1,id)}\n`),run.stdout);
     const [call,shell]=calls(s.log).slice(-2);
     assert.deepEqual([call.cwd,call.args],[s.real,id==='A'?[...IDENTITY('claude','A'),'--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')]:[...IDENTITY('codex','B'),PROMPT.codexWindow('B')]]);
     assert.deepEqual([shell.tool,shell.cwd],['shell',s.real],'the shell after the CLI is in the project folder too');
@@ -723,20 +729,28 @@ test('a filled context opens the windows without the menu',{skip:ttySkip},t=>{
   assert.deepEqual(calls(s.log).map(call=>call.tool),['open','open','open']);
 });
 
-test('Ctrl+C in a window reaches the CLI, not the window script: a CLI it stops leaves the notice and a shell',{skip:ttySkip},t=>{
-  // The fake CLI sends SIGINT to its process group, as Ctrl+C in Terminal does. The empty handler keeps
-  // the .command alive while the CLI still gets the default action (an ignored SIGINT would survive exec).
-  // Killed by SIGINT, the CLI ends with 130, so the window stays. (Real CLIs catch Ctrl+C: Claude Code
-  // stops on the second one at the prompt, Codex on the first, both with 0, and their windows close.)
-  for(const shell of SHELLS){
-    const s=project(t,{state:{count:1,clis:['codex'],context:'설명'},stubs:{window:'sigint'}});
+test('Ctrl+C in a window reaches the CLI, not the window script: the CLI\'s status decides whether the window stays',{skip:ttySkip},t=>{
+  // The fake CLI sends SIGINT to its process group, as Ctrl+C in Terminal does, so the window script gets it
+  // too and runs its empty handler. The handler keeps the .command alive while the CLI still gets the default
+  // action (an ignored SIGINT would survive exec). Killed by SIGINT, the CLI ends with 130, so the window stays.
+  // Real CLIs catch Ctrl+C instead: Claude Code stops on the second one at an empty prompt, Codex on the first,
+  // both with 0, and the window script ends there too ('caught').
+  for(const shell of SHELLS)for(const window of ['sigint','caught']){
+    const label=shellName(shell)+' '+window;
+    const s=project(t,{state:{count:1,clis:['codex'],context:'설명'},stubs:{window}});
     assert.equal(runLauncher(s.root,{env:s.env}).status,0);
     const file=commandPath(s.real,'A');
     const {status,output}=runInTerminal(path.dirname(file),shell?[shell,file]:[file],{env:{...s.env,SHELL:s.shell}});
-    assert.equal(status,0,shellName(shell)+'\n'+output);
-    assert.deepEqual(calls(s.log).filter(call=>call.tool!=='open').map(({tool,cwd,args,tty:terminal})=>[tool,cwd,args,terminal]),
-      [['codex',s.real,[...IDENTITY('codex','A'),PROMPT.codexWindow('A')],'yes'],['shell',s.real,['-i'],'yes']],shellName(shell));
-    assert.ok(output.includes(NOTICE(130)),shellName(shell)+'\n'+output);
-    assert.ok(!existsSync(s.survived),shellName(shell)+': the CLI was stopped by SIGINT, not left ignoring it');
+    assert.equal(status,0,label+'\n'+output);
+    const cli=['codex',s.real,[...IDENTITY('codex','A'),PROMPT.codexWindow('A')],'yes'];
+    const after=calls(s.log).filter(call=>call.tool!=='open').map(({tool,cwd,args,tty:terminal})=>[tool,cwd,args,terminal]);
+    if(window==='sigint'){
+      assert.deepEqual(after,[cli,['shell',s.real,['-i'],'yes']],label);
+      assert.ok(output.includes(NOTICE(130,'A')),label+'\n'+output);
+      assert.ok(!existsSync(s.survived),label+': the CLI was stopped by SIGINT, not left ignoring it');
+    }else{
+      assert.deepEqual(after,[cli],label+': no shell after a CLI that ended with 0');
+      assert.doesNotMatch(output,/CLI가 끝났습니다/,label+'\n'+output);
+    }
   }
 });
