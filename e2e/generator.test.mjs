@@ -2,7 +2,7 @@
 // opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
 // user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload), check the
 // downloaded macOS and Windows ZIPs entry by entry, unpack the macOS one into a path with a space and
-// Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal window).
+// Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal or Ghostty window).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
 // violation fails a test, and axe-core checks accessibility in the main page states. A template list
 // is injected by replacing the page's stage1-templates.mjs module in the browser (page.route).
@@ -658,13 +658,18 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
         assert.match(await page.locator('#step-open').textContent(), new RegExp(`${input.name} 폴더로 이동합니다`));
         assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on macOS');
-        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고/);
+        // A folder name with Korean opens Terminal even from Ghostty (the dry run below checks it from Ghostty).
+        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창\), 각 담당이/);
         assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
         assert.equal(await page.locator('#toast').textContent(), 'ZIP을 내려받았습니다.');
         assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
 
         const {folder} = await assertStageOneZip(page, files);
         assert.equal(files.get(`${folder}/workflow`).subarray(0, 10).toString('utf8'), '#!/bin/sh\n');
+        // The README of a Korean folder says Terminal too and promises no Ghostty window or Allow question.
+        const readme = files.get(`${folder}/README-workflow.md`).toString('utf8');
+        assert.match(readme, /담당 창은 Terminal에서 열립니다\. 이 폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal에서 엽니다/);
+        assert.doesNotMatch(readme, /Ghostty 창|Allow/);
         if (process.platform !== 'win32') {
           // Unpacked like unzip (modes applied) under a path with a space and Korean text.
           const parent = path.join(await tempDir('workflow-e2e-zip-'), '작업 폴더');
@@ -676,14 +681,15 @@ for (const [label, options] of Object.entries(viewports)) {
           const stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
           await mkdir(home);
           const stubs = makeStubs(stubDir, {uname:'Darwin'});
-          const result = spawnSync(path.join(root, 'workflow'), ['--dry-run'], {cwd:root, env:baseEnv(stubs.bin, home), encoding:'utf8', timeout:20000});
+          // Run as from Ghostty: the Korean folder still gets Terminal, as the start guide and README say.
+          const result = spawnSync(path.join(root, 'workflow'), ['--dry-run'], {cwd:root, env:{...baseEnv(stubs.bin, home), TERM_PROGRAM:'ghostty'}, encoding:'utf8', timeout:20000});
           assert.equal(result.status, 0, result.stderr + result.stdout);
           assert.equal(result.stderr, '');
           assert.deepEqual(result.stdout.trimEnd().split('\n'), [
             'mode=dry-run', 'os=macos', 'root=' + await realpath(root), 'agents=A B C',
             'cli.A=claude', 'model.A=sonnet', 'cli.B=codex', 'model.B=', 'cli.C=codex', 'model.C=gpt-5.1-codex',
             'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
-            'git=not-repo', 'context=filled', 'setup=none',
+            'git=not-repo', 'context=filled', 'setup=none', 'terminal=Terminal',
             ...AGENT_IDS.slice(0, input.count).map(id => `window.${id}=.workflow/runtime/start/${id}.command`),
           ]);
           assert.deepEqual(calls(stubs.log), [], 'no git, CLI or open call');
@@ -705,6 +711,11 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#count-2').check();
         assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await page.locator('#count-3').check();
+        assert.equal(await page.locator('#next-steps-done').isVisible(), true);
+        // An ASCII folder name: Ghostty windows or tabs and its Allow question, unless the folders above it have Korean.
+        await page.locator('#project-name').fill(`my-app-${label}`);
+        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창\), 각 담당이/);
+        await page.locator('#project-name').fill(input.name);
         assert.equal(await page.locator('#next-steps-done').isVisible(), true);
 
         // The browser copy brings every field back after a reload.

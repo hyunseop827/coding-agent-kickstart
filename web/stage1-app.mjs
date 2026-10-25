@@ -317,14 +317,19 @@ function renderNextSteps(){
     :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
   // "터미널에서 열기" comes with Windows Terminal (Windows 11); the address bar works on Windows 10 too.
   setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
-    :mac?['Terminal을 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 Terminal 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
+    :mac?['Terminal이나 Ghostty를 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 그 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
     :['압축을 풀면 생긴 ',{code:folder},' 폴더에서 터미널을 엽니다.']);
   $('step-run-cmd').hidden=!windows;
   setParts($('step-checks'),ids.length===1
     ?['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.']
     :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
   const count=ids.length?ids.length+'개':'담당 수만큼';
-  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
+  // macOS opens them in the app ./workflow runs in (Ghostty, otherwise Terminal); Ghostty asks before each one.
+  // A path with non-ASCII text opens Terminal even from Ghostty, as the launcher does: known here for the
+  // folder name, not for the folders it is unpacked under.
+  const app=!mac?'':/[^ -~]/.test(folderName()??'')?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
+    :'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창)';
+  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
 }
 
 function render(){

@@ -35,7 +35,7 @@
    2. **CLI:** 설정한 CLI가 없으면 무엇이 없는지 알리고 멈춘다.
    3. **Git:** Git이 있고 저장소가 아니면 `Git 저장소로 만들까요? (git init) [Y/n]`. 거절하면 다음부터 묻지 않는다. Git이 없으면 한 줄 안내만 하고 계속한다.
    4. **프로젝트 설명:** 비어 있고 담당이 2명 이상이면 "누구와 정리할까요?"(설정한 담당만, Enter=A). 고른 담당이 **지금 터미널에서** 묻고 `.workflow/PROJECT_CONTEXT.md`를 쓴다. 그 CLI를 끝낸 뒤에도 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`. 담당이 1명이면 묻지 않고, 그 담당이 창에서 시작하자마자 정리한다.
-   5. **창 열기:** 담당 수만큼 새 창(macOS Terminal, Windows 기본 터미널)을 열고, 각 창에서 CLI를 웹에서 고른 모델과 첫 지시(5절)로 시작한다.
+   5. **창 열기:** 담당 수만큼 새 창(macOS는 `./workflow`를 실행한 앱: Ghostty면 Ghostty, 그 밖에는 Terminal. 폴더 경로에 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal. Windows는 기본 터미널)을 열고, 각 창에서 CLI를 웹에서 고른 모델과 첫 지시(5절)로 시작한다.
 4. 각 담당은 `AGENTS.md`(CLI가 스스로 읽음)의 시작 절차대로 프로젝트 설명과 자기 역할 문서를 읽고, 역할을 3줄 이내로 요약한 뒤 요청을 기다린다.
 5. 담당 사이 전달은 **수동**이다. 담당이 넘길 내용을 짧게 정리하면 사용자가 받을 담당의 창에 옮긴다.
 
@@ -54,7 +54,7 @@
 
 ### 2.4 1단계에서 빼는 것
 
-Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업 현황·대시보드(3단계), 웹 원격 지시(4단계), 터미널 앱별 창 열기(Ghostty·iTerm2), 여러 작업 방식 저장, 구성 백업·불러오기, 기존 프로젝트에 붙이기.
+Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업 현황·대시보드(3단계), 웹 원격 지시(4단계), Terminal·Ghostty 밖의 터미널 앱으로 창 열기(iTerm2 등), 여러 작업 방식 저장, 구성 백업·불러오기, 기존 프로젝트에 붙이기.
 
 ## 3. 구조
 
@@ -198,24 +198,27 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 **창 열기**
 - 담당마다 `.workflow/runtime/start/<X>.command`를 지우고 `printf`로 새로 쓴다(umask 077, `chmod 700`). 이유: 새로 쓴 파일에는 격리 속성이 없다.
 - 모두 쓴 뒤에 연다. 하나라도 못 쓰면 창을 하나도 열지 않는다.
-- `open -a Terminal <절대경로>`로 연다. osascript는 쓰지 않는다. 이유: Apple Events 권한 창.
+- `open -a <앱> <절대경로>`로 연다. osascript는 쓰지 않는다. 이유: Apple Events 권한 창.
+- 앱은 시작할 때(환경을 건드리기 전) `${TERM_PROGRAM-}`으로 한 번 정한다. `ghostty`면 Ghostty, 그 밖(`Apple_Terminal`, 없음, `tmux`, `vscode`, `iTerm.app` 등)은 Terminal. 이유: 사용자가 `./workflow`를 실행한 앱에서 창이 열리게 한다(사용자 결정, 2026-10-25). 지원은 Terminal·Ghostty뿐이다(iTerm2는 이 Mac에 없어 확인할 수 없으므로 Terminal로 연다). Ghostty 안의 tmux는 `TERM_PROGRAM=tmux`라 Terminal이다.
+- 프로젝트 폴더의 실제 경로(`pwd -P`)에 ASCII 밖 바이트가 있으면 Ghostty에서도 Terminal로 열고 그 이유를 한 줄 알린다. 이유: Ghostty 1.3.1은 연 파일의 경로를 셸에 입력할 때 ASCII 밖 글자를 깨뜨려 `no such file or directory`로 실패한다(실제 확인, 10절 25). 화면 시작 안내와 ZIP README는 폴더 이름에 ASCII 밖 글자가 있으면 Ghostty 창·Allow 대신 Terminal이라고 쓰고, ASCII 이름이면 Ghostty 안내에 이 예외를 덧붙인다. 이유: 폴더 이름으로 알 수 있는 경우는 안내가 실제와 같아야 하고, 바깥 폴더 경로는 만들 때 알 수 없다.
+- Ghostty는 파일을 열 때마다 실행 확인 창(`Allow Ghostty to execute "…"?`)을 띄운다(실제 확인: 담당 2명이면 두 개가 함께 뜸). Cancel이면 그 창은 열리지 않는다(Ghostty 1.3.1 소스). 기본 설정(`macos-dock-drop-behavior = new-tab`)에서 떠 있는 Ghostty 창의 새 탭으로 열린다(실제 확인). 그래서 실행기는 창을 열기 직전에 Allow를 누르라고 한 줄 알리고, ZIP README·화면도 안내한다.
 - `open`을 못 하면 그 `.command`를 직접 실행할 명령으로 보여 준다.
 - `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → `exec "${SHELL:-/bin/sh}" -i`.
 - 이유:
-  - **PATH:** Terminal 창은 `./workflow`의 환경을 물려받지 않는다. npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
-  - **CLI를 자식으로 실행한 뒤 셸:** Terminal은 `.command` 뒤에 `; exit`을 붙인다. CLI가 끝나도 창이 프로젝트 폴더의 셸로 남게 한다.
+  - **PATH:** Terminal·Ghostty 창은 `./workflow`의 환경을 물려받지 않는다(앱이 자기 환경으로 창을 연다). npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
+  - **CLI를 자식으로 실행한 뒤 셸:** Terminal·Ghostty는 `.command` 뒤에 `; exit`을 붙여 셸에 입력한다(Ghostty는 파일이 있는 폴더에서 셸을 시작한다). CLI가 끝나도 창이 프로젝트 폴더의 셸로 남게 한다. Ghostty는 그 셸이 끝나도 탭을 바로 닫지 않고 `Process exited. Press any key to close the terminal.`을 보여 준다(실제 확인).
   - **제목 변수:** Claude Code가 창 제목을 바꾸지 않게 해 담당 창을 제목으로 구별한다.
 - Codex는 창 제목을 바꾼다. 막는 설정(`-c 'tui.terminal_title=[]'`)은 형식이 맞지 않는 Codex 판에서 시작을 막을 수 있어 넣지 않는다(사용자 결정).
 
 **환경변수 정리**(창과 정리 세션 모두)
 - `stage1-config.mjs`의 `AGENT_SESSION_ENV_VARS`에 적힌 에이전트 세션 표식 36개 이름만 지운다(접두어로 지우지 않음. 예: `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_AGENT_SDK_VERSION`, `AI_AGENT`, `CODEX_THREAD_ID`). 사용자 설정·로그인 변수(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_HOME` 등)는 지우지 않는다.
 - `TERM=dumb`이면 `TERM`을, `GIT_EDITOR=true`이면 `GIT_EDITOR`를 지운다. 이유: 둘 다 에이전트 세션이 넣는 값이고 창의 셸을 망가뜨린다.
-- `open`은 `env -i PATH=…`로 실행한다. 이유: 아직 떠 있지 않은 Terminal은 `open`을 부른 쪽의 환경으로 뜨고, 이후 모든 창이 그것을 물려받는다.
+- `open`은 두 앱 모두 `env -i PATH=…`로 실행한다. 이유: 아직 떠 있지 않은 앱(Ghostty 밖에서 실행해 Terminal을 띄울 때)은 `open`을 부른 쪽의 환경으로 뜨고, 이후 모든 창이 그것을 물려받는다.
 - ChatGPT 앱에 든 Codex는 공용 백그라운드 서버에서 명령을 실행하는 것으로 보여, 이 정리가 그 명령에는 닿지 않을 수 있다.
 
 **`--dry-run`**
 - 파일을 쓰지 않고 Git·CLI·창도 실행하지 않은 채 판단 결과를 `key=value` 줄로 출력한다(시험용).
-- 순서: `mode=dry-run`, `os=macos`, `root=`, `agents=`, 담당마다 `cli.<X>=`·`model.<X>=`, CLI마다 `path.<cli>=`, `git=repo|not-repo|missing|declined`, `context=empty|filled`, `setup=ask|skip|none`, 담당마다 `window.<X>=`.
+- 순서: `mode=dry-run`, `os=macos`, `root=`, `agents=`, 담당마다 `cli.<X>=`·`model.<X>=`, CLI마다 `path.<cli>=`, `git=repo|not-repo|missing|declined`, `context=empty|filled`, `setup=ask|skip|none`, `terminal=Terminal|Ghostty`(경로 확인까지 마친 최종 앱), 담당마다 `window.<X>=`.
 
 **Windows ZIP의 sh 스텁**
 - Git Bash(`MINGW*|MSYS*|CYGWIN*`)면 `cmd.exe //c workflow.cmd`로 넘긴다. 그 밖에는 "이 ZIP은 Windows용입니다…"와 종료 코드 1.
@@ -252,6 +255,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - CLI 경로·모델·첫 지시·담당 ID 지침(플래그와 글)·제목·루트는 환경변수 `WORKFLOW_STUDIO_CLI MODEL PROMPT ID_FLAG ID_TEXT TITLE ROOT`로 넘긴다. 창 스크립트는 읽은 뒤 지운다. 이유: PowerShell은 `‘ ’ ‚ ‛`도 작은따옴표로 읽어, 값을 원문에 넣으면 주입이 된다.
 - `-WorkingDirectory`는 와일드카드 문자를 백틱으로 이스케이프해 넘긴다.
 - `-NoExit`라 CLI가 끝나면 창은 프로젝트 폴더의 PowerShell로 남는다.
+- 창은 시스템 기본 터미널에서 열린다(`Start-Process`가 정함. Windows Terminal이 기본이면 그 창이나 탭, 아니면 콘솔 창). macOS와 달리 실행한 터미널 앱을 따르지 않는다(사용자 결정, 2026-10-25).
 
 **환경변수 정리**
 - macOS와 같은 목록, `TERM=dumb`, `GIT_EDITOR=true`, 앞 창의 `WORKFLOW_STUDIO_*`, `PSExecutionPolicyPreference`를 정리 세션 전과 각 창 전에 지운다. 이유: `-ExecutionPolicy Bypass`가 이 변수로 자식에게 물려진다.
@@ -269,7 +273,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 합계 2 MiB 상한. U+FFFD가 있으면 거부한다. 실패하면 경고하고 `.md`를 직접 읽는 대체 첫 지시로 시작한다.
 - `./workflow context <X>`: 그 담당의 창용 사본을 다시 만들고 경로 한 줄만 출력한다(첫 읽기 말고 사본을 읽기 전마다, 위 줄).
 
-**`--dry-run`:** macOS와 같은 순서. 다른 점: `os=windows`, `setup=ask|none`(답할 사람이 있는지는 물어봐야 앎), 창 대신 Codex 담당마다 `snapshot.<X>=`.
+**`--dry-run`:** macOS와 같은 순서. 다른 점: `os=windows`, `setup=ask|none`(답할 사람이 있는지는 물어봐야 앎), `terminal=` 없음(창은 시스템 기본 터미널), 창 대신 Codex 담당마다 `snapshot.<X>=`.
 
 **시험**
 - `tests/stage1-windows-format.test.mjs`: 어디서나 원문 형식을 검사한다. PowerShell 7이 있으면 제한 언어 모드에서 실행기를 가짜 CLI로 실제로 돌리고, 사본을 JS 결과와 바이트 단위로 비교한다.
@@ -343,10 +347,13 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 23. 템플릿 1: [시나리오 4](SCENARIOS.md#시나리오-4--템플릿-설계구현검증으로-일하기)의 정식 트랙(차단 ISSUE와 권고 ISSUE를 한 번 이상 포함)과 단독 트랙이 끝까지 돈다. 상대 차례에 새 작업을 받으면 A가 만들지 않고 알린다. 권고 ISSUE도 A가 고치거나 반박해 닫히고, 같은 커밋 재검증은 ISSUE·FIXES 대조만 하며, 단독 자체 리뷰·다섯 줄 양식·병합 직전 확인·B 창에 맡긴 병합·push가 글대로 된다.
 24. 템플릿 2: [시나리오 5](SCENARIOS.md#시나리오-5--템플릿-설계구현자체-리뷰로-일하기)의 정식 트랙(서브 에이전트 리뷰에서 차단 ISSUE 한 번 이상, 서브 에이전트 없이 A가 직접 리뷰하는 경우)과 단독 트랙이 끝까지 돈다. 두 CLI 모두 서브 에이전트가 리뷰 글을 그대로 받고 파일을 고치거나 커밋하지 않는다. Windows에서는 정식 작업 하나(서브 에이전트 리뷰까지)로 본다.
 
+**터미널 앱(macOS)**
+25. Ghostty 창에서 실행한 `./workflow`가 담당마다 Ghostty 창(또는 탭)을 열고, 그 창에서 CLI가 시작해 문서를 읽는다. 실행 확인 창이 뜨는지, 창과 탭 중 무엇으로 열리는지 적는다. 에이전트 세션에서 실행해도 그 표식(`AGENT_SESSION_ENV_VARS`)이 창에 넘어가지 않는다. 폴더 경로에 공백·작은따옴표가 있어도 열리고, 한글이 있으면 Terminal 창으로 열린다. Claude Code 탭 제목이 `Workflow <X>`이고, 응답 중 Ctrl+C는 응답만 멈추고, CLI를 끝내면 탭이 프로젝트 폴더의 셸로 남고, 그 셸에서 `exit`하면 탭에 `Process exited. Press any key to close the terminal.`이 뜨고 키를 누르면 탭이 닫힌다(6절). 문서·다운로드 아래 폴더에서 Ghostty에 권한 창이 뜨는지 본다.
+
 **이 Mac에서 확인할 때**
 - 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
 - 확인 중 Claude Code가 스스로 업데이트하지 않게 `DISABLE_AUTOUPDATER=1`로 실행한다.
 - 확인이 끝나면 시험이 띄운 Codex 공용 서버를 멈춘다(4절).
-- 확인을 시작하기 전에 Terminal을 종료한다(사용자가 연 창이 있으면 먼저 묻는다). 이유: 이미 떠 있는 Terminal은 처음 뜰 때의 환경을 모든 창에 넘긴다.
+- 확인을 시작하기 전에 Terminal을 종료한다(사용자가 연 창이 있으면 먼저 묻는다). 이유: 이미 떠 있는 Terminal은 처음 뜰 때의 환경을 모든 창에 넘긴다. Ghostty 확인(25)은 떠 있는 Ghostty의 창에서 하고, 그 Ghostty가 에이전트 세션에서 뜨지 않았는지 먼저 본다.
 - 템플릿 흐름(23·24)은 창 대신 [tools/real-cli](../tools/real-cli/README.md) 하네스로 같은 대화를 이어 부를 수 있다(권한 질문 화면·창은 못 본다). 입력을 대신 넣는 pty 드라이버는 저장소에 없다.
 - 확인이 끝나면 시험 폴더의 신뢰 항목만 지운다(`~/.claude.json`의 그 폴더 항목, `~/.codex/config.toml`의 그 폴더 `[projects]` 항목). 파일 자체는 지우지 않는다.
