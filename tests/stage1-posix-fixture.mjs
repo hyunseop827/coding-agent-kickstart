@@ -80,10 +80,11 @@ const CONTEXT_FILLED='# 프로젝트 설명\n\n정리한 설명입니다.\n';
  * setup: what a fake CLI does when started with a setup prompt: 'fill' rewrites
  * PROJECT_CONTEXT.md without the marker, 'sigint' sends SIGINT to its process group like Ctrl+C
  * and, only if it is still alive afterwards (SIGINT ignored), writes the `survived` file,
- * anything else leaves the file as it is; window: the same for any other prompt ('sigint' or nothing).
+ * anything else leaves the file as it is; window: the same for any other prompt ('sigint' or nothing);
+ * windowStatus: the exit status of a fake CLI started with any other prompt (0, like /exit and /quit).
  * `shell` is a fake login shell for SHELL: it records its call like the other stubs (tool 'shell').
  */
-export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit=true,clis=['claude','codex'],setup='fill',window=null}={}){
+export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit=true,clis=['claude','codex'],setup='fill',window=null,windowStatus=0}={}){
   const bin=path.join(dir,'bin'),log=path.join(dir,'calls.log'),survived=path.join(dir,'cli-survived-sigint'),shell=path.join(dir,'login-shell');
   mkdirSync(bin,{recursive:true});
   writeScript(path.join(bin,'uname'),`printf '%s\\n' ${sq(uname)}`);
@@ -96,7 +97,7 @@ export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit
   const sigint=`kill -s INT 0; printf '' > ${sq(survived)}; exit 0`;
   const onSetup={fill:`printf '%s' ${sq(CONTEXT_FILLED)} > .workflow/PROJECT_CONTEXT.md`,sigint}[setup]??':';
   const onWindow={sigint}[window]??':';
-  for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *'its setup agent'*) ${onSetup} ;; *) ${onWindow} ;; esac`);
+  for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *'its setup agent'*) ${onSetup} ;; *) ${onWindow}; exit ${Number(windowStatus)} ;; esac`);
   // Only the external commands the launcher and these stubs need besides the fakes.
   for(const name of ['grep','chmod','mkdir','rm','env']){
     const found=hostTool(name);

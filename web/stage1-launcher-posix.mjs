@@ -186,9 +186,10 @@ write_command(){
   else title_env='# Codex: the window title is set above.'; fi
   f=.workflow/runtime/start/$1.command
   rm -f "$f" || return 1
-  # Terminal and Ghostty type the file and "; exit" into a login shell, so the window would close with the CLI;
-  # the CLI runs as a child instead (Ctrl+C reaches it, the empty handler keeps this script), and an
-  # interactive shell then takes over in the project folder.
+  # Terminal and Ghostty type the file and "; exit" into a login shell. The CLI runs as a child (Ctrl+C reaches
+  # it, the empty handler keeps this script). Status 0 (/exit, /quit) ends the script, so the window closes the
+  # way the app closes it (Terminal by its profile, Ghostty after a key); any other status prints a fixed notice
+  # and an interactive shell takes over in the project folder, for a retry or claude --resume.
   (umask 077 && printf '%s\n' '#!/bin/sh' \
     "# Workflow Studio: agent $1 window. ./workflow rewrites this file on every run." \
     'case $0 in */*) d=${D}{0%/*} ;; *) d=. ;; esac' \
@@ -203,6 +204,9 @@ write_command(){
     "$title_env" \
     "trap ':' INT" \
     "$run" \
+    's=$?' \
+    'if [ "$s" -eq 0 ]; then exit 0; fi' \
+    "printf '%s\\n' '' \"CLI가 끝났습니다(종료 코드 \$s). 이 창에서 CLI를 다시 실행하거나 exit로 창을 닫으세요.\"" \
     'exec "${D}{SHELL:-/bin/sh}" -i' > "$f") || return 1
   chmod 700 "$f"
 }

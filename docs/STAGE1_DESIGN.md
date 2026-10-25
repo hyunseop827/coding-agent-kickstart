@@ -203,10 +203,12 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 프로젝트 폴더의 실제 경로(`pwd -P`)에 ASCII 밖 바이트가 있으면 Ghostty에서도 Terminal로 열고 그 이유를 한 줄 알린다. 이유: Ghostty 1.3.1은 연 파일의 경로를 셸에 입력할 때 ASCII 밖 글자를 깨뜨려 `no such file or directory`로 실패한다(실제 확인, 10절 25). 화면 시작 안내와 ZIP README는 폴더 이름에 ASCII 밖 글자가 있으면 Ghostty 창·Allow 대신 Terminal이라고 쓰고, ASCII 이름이면 Ghostty 안내에 이 예외를 덧붙인다. 이유: 폴더 이름으로 알 수 있는 경우는 안내가 실제와 같아야 하고, 바깥 폴더 경로는 만들 때 알 수 없다.
 - Ghostty는 파일을 열 때마다 실행 확인 창(`Allow Ghostty to execute "…"?`)을 띄운다(실제 확인: 담당 2명이면 두 개가 함께 뜸). Cancel이면 그 창은 열리지 않는다(Ghostty 1.3.1 소스). 기본 설정(`macos-dock-drop-behavior = new-tab`)에서 떠 있는 Ghostty 창의 새 탭으로 열린다(실제 확인). 그래서 실행기는 창을 열기 직전에 Allow를 누르라고 한 줄 알리고, ZIP README·화면도 안내한다.
 - `open`을 못 하면 그 `.command`를 직접 실행할 명령으로 보여 준다.
-- `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → `exec "${SHELL:-/bin/sh}" -i`.
+- `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → 종료 코드가 0이면 끝(`exit 0`), 아니면 고정 안내 한 줄(`CLI가 끝났습니다(종료 코드 <N>). 이 창에서 CLI를 다시 실행하거나 exit로 창을 닫으세요.`) 뒤 `exec "${SHELL:-/bin/sh}" -i`.
 - 이유:
   - **PATH:** Terminal·Ghostty 창은 `./workflow`의 환경을 물려받지 않는다(앱이 자기 환경으로 창을 연다). npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
-  - **CLI를 자식으로 실행한 뒤 셸:** Terminal·Ghostty는 `.command` 뒤에 `; exit`을 붙여 셸에 입력한다(Ghostty는 파일이 있는 폴더에서 셸을 시작한다). CLI가 끝나도 창이 프로젝트 폴더의 셸로 남게 한다. Ghostty는 그 셸이 끝나도 탭을 바로 닫지 않고 `Process exited. Press any key to close the terminal.`을 보여 준다(실제 확인).
+  - **CLI를 자식으로 실행:** Terminal·Ghostty는 `.command` 뒤에 `; exit`을 붙여 셸에 입력한다(Ghostty는 파일이 있는 폴더에서 셸을 시작한다). `exec`로 실행하면 어떻게 끝나든 창이 닫히므로, 자식으로 실행하고 종료 코드를 본다.
+  - **0이면 창을 닫고, 아니면 안내와 셸:** 정상 종료는 그 창에서 담당의 일이 끝났다는 뜻이고, 오류는 그 창에서 다시 실행하거나 `claude --resume`으로 이으려면 셸이 필요하다(사용자 결정, 2026-10-25). 창은 앱 방식대로 닫힌다(Terminal은 프로필의 셸 종료 설정대로, Ghostty는 `Process exited. Press any key to close the terminal.` 뒤 키를 누르면). 0: Claude Code `/exit`·빈 입력에서 Ctrl+C 두 번, Codex `/quit`·빈 입력에서 Ctrl+C 한 번·폴더 신뢰 화면의 `Quit`. 0이 아님: Claude Code 신뢰 화면의 `No, exit`(1), 모르는 옵션(Claude Code 1, Codex 2), 없어진 CLI(127). 실제 확인 2026-10-25, Claude Code 2.1.310(공식 설치)·Codex 0.163.0(npm), pty에서.
+  - **안내의 종료 코드는 괄호 안:** 숫자 뒤 조사(로·으로)가 숫자마다 달라서.
   - **제목 변수:** Claude Code가 창 제목을 바꾸지 않게 해 담당 창을 제목으로 구별한다.
 - Codex는 창 제목을 바꾼다. 막는 설정(`-c 'tui.terminal_title=[]'`)은 형식이 맞지 않는 Codex 판에서 시작을 막을 수 있어 넣지 않는다(사용자 결정).
 
@@ -254,7 +256,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 창마다 `Start-Process`로 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NoExit -EncodedCommand <고정 스크립트>`를 연다(절대경로인 이유는 위 5번과 같음). 창에는 `-ExecutionPolicy`를 주지 않는다. 창 제목은 `Workflow <X> - <CLI 이름>`이다.
 - CLI 경로·모델·첫 지시·담당 ID 지침(플래그와 글)·제목·루트는 환경변수 `WORKFLOW_STUDIO_CLI MODEL PROMPT ID_FLAG ID_TEXT TITLE ROOT`로 넘긴다. 창 스크립트는 읽은 뒤 지운다. 이유: PowerShell은 `‘ ’ ‚ ‛`도 작은따옴표로 읽어, 값을 원문에 넣으면 주입이 된다.
 - `-WorkingDirectory`는 와일드카드 문자를 백틱으로 이스케이프해 넘긴다.
-- `-NoExit`라 CLI가 끝나면 창은 프로젝트 폴더의 PowerShell로 남는다.
+- `-NoExit`라 CLI가 끝나면 창은 프로젝트 폴더의 PowerShell로 남는다(macOS와 달리 종료 코드 0에도 남는다).
 - 창은 시스템 기본 터미널에서 열린다(`Start-Process`가 정함. Windows Terminal이 기본이면 그 창이나 탭, 아니면 콘솔 창). macOS와 달리 실행한 터미널 앱을 따르지 않는다(사용자 결정, 2026-10-25).
 
 **환경변수 정리**
@@ -326,7 +328,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 6. macOS: Finder(Archive Utility)로 풀어도 `workflow`가 0755이고, 격리 속성이 붙어도 터미널에서 실행된다.
 7. macOS: `open -a Terminal`이 권한 창 없이 창을 연다. Downloads·Documents 아래 폴더에서 권한 창이 뜨는지 본다.
 8. macOS: npm 설치 CLI가 node를 nvm으로만 쓰는 경우에도 창에서 시작된다.
-9. macOS: CLI가 끝나면 창이 프로젝트 폴더의 셸로 남고, 그 셸에서 `exit`하면 Terminal 설정대로 창이 끝난다.
+9. macOS: CLI를 `/exit`·`/quit`로 끝내면 Terminal 설정대로 창이 끝난다. CLI가 오류로 끝나면(예: Claude Code 신뢰 화면의 `No, exit`) 안내 한 줄과 함께 창이 프로젝트 폴더의 셸로 남고, 그 셸에서 `exit`하면 Terminal 설정대로 창이 끝난다(6절).
 
 **CLI 동작:** OS마다 다음 값이 각각 한 번 이상 나오게 확인한다(모든 조합은 아님). Claude Code·Codex, 담당 1명·2~3명·4명, 빈 설명과 채운 설명, 공식 설치와 npm 설치. 결과에는 쓴 조합을 적는다.
 10. 폴더 신뢰·로그인 화면이 뜬 뒤에도 첫 지시가 전달된다(창과 정리 세션).
@@ -348,7 +350,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 24. 템플릿 2: [시나리오 5](SCENARIOS.md#시나리오-5--템플릿-설계구현자체-리뷰로-일하기)의 정식 트랙(서브 에이전트 리뷰에서 차단 ISSUE 한 번 이상, 서브 에이전트 없이 A가 직접 리뷰하는 경우)과 단독 트랙이 끝까지 돈다. 두 CLI 모두 서브 에이전트가 리뷰 글을 그대로 받고 파일을 고치거나 커밋하지 않는다. Windows에서는 정식 작업 하나(서브 에이전트 리뷰까지)로 본다.
 
 **터미널 앱(macOS)**
-25. Ghostty 창에서 실행한 `./workflow`가 담당마다 Ghostty 창(또는 탭)을 열고, 그 창에서 CLI가 시작해 문서를 읽는다. 실행 확인 창이 뜨는지, 창과 탭 중 무엇으로 열리는지 적는다. 에이전트 세션에서 실행해도 그 표식(`AGENT_SESSION_ENV_VARS`)이 창에 넘어가지 않는다. 폴더 경로에 공백·작은따옴표가 있어도 열리고, 한글이 있으면 Terminal 창으로 열린다. Claude Code 탭 제목이 `Workflow <X>`이고, 응답 중 Ctrl+C는 응답만 멈추고, CLI를 끝내면 탭이 프로젝트 폴더의 셸로 남고, 그 셸에서 `exit`하면 탭에 `Process exited. Press any key to close the terminal.`이 뜨고 키를 누르면 탭이 닫힌다(6절). 문서·다운로드 아래 폴더에서 Ghostty에 권한 창이 뜨는지 본다.
+25. Ghostty 창에서 실행한 `./workflow`가 담당마다 Ghostty 창(또는 탭)을 열고, 그 창에서 CLI가 시작해 문서를 읽는다. 실행 확인 창이 뜨는지, 창과 탭 중 무엇으로 열리는지 적는다. 에이전트 세션에서 실행해도 그 표식(`AGENT_SESSION_ENV_VARS`)이 창에 넘어가지 않는다. 폴더 경로에 공백·작은따옴표가 있어도 열리고, 한글이 있으면 Terminal 창으로 열린다. Claude Code 탭 제목이 `Workflow <X>`이고, 응답 중 Ctrl+C는 응답만 멈추고, CLI를 `/exit`·`/quit`로 끝내면 탭에 `Process exited. Press any key to close the terminal.`이 뜨고 키를 누르면 탭이 닫힌다. CLI가 오류로 끝나면 안내 한 줄과 함께 탭이 프로젝트 폴더의 셸로 남는다(6절). 문서·다운로드 아래 폴더에서 Ghostty에 권한 창이 뜨는지 본다.
 
 **이 Mac에서 확인할 때**
 - 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
