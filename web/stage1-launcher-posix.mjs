@@ -98,8 +98,8 @@ CLIS='${clis.join(' ')}'
 FILES='${files.join(' ')}'
 ENV_VARS='${POSIX_ENV_VARS.join(' ')}'
 # The agent windows open in the app ./workflow runs in, read once before anything changes the environment:
-# Ghostty sets TERM_PROGRAM=ghostty; anything else (Terminal, tmux, an editor, iTerm2) gets Terminal.
-case $TERM_PROGRAM in ghostty) WINDOW_APP=Ghostty ;; *) WINDOW_APP=Terminal ;; esac
+# Ghostty sets TERM_PROGRAM=ghostty; anything else (Terminal, tmux, an editor, iTerm2, none) gets Terminal.
+case ${D}{TERM_PROGRAM-} in ghostty) WINDOW_APP=Ghostty ;; *) WINDOW_APP=Terminal ;; esac
 
 load_agent(){
   case $1 in
@@ -211,6 +211,11 @@ case $0 in */*) dir=${D}{0%/*} ;; *) dir=. ;; esac
 cd -P -- "${D}{dir:-/}" || exit 1
 ROOT=$(pwd -P && printf x) || exit 1
 ROOT=${D}{ROOT%?x}
+# Ghostty 1.3.1 types the file it opens into the shell with every non-ASCII byte garbled, so the window finds
+# no file under a folder path with Korean or other non-ASCII text (real check, 2026-10-25): such a folder
+# opens in Terminal instead.
+GHOSTTY_PATH=ok
+if [ "$WINDOW_APP" = Ghostty ] && printf '%s' "$ROOT" | LC_ALL=C grep -q '[^ -~]'; then WINDOW_APP=Terminal GHOSTTY_PATH=non-ascii; fi
 
 MODE=run
 for arg in "$@"; do
@@ -223,7 +228,8 @@ done
 if [ "$MODE" = help ]; then
   say '사용법: ./workflow [--dry-run] [--help]' '' \
     '  (옵션 없음)  OS·CLI·Git·프로젝트 설명을 확인한 뒤 담당마다 새 창을 엽니다.' \
-    '               창은 실행한 앱에서 열립니다: Ghostty면 Ghostty, 그 밖에는 Terminal.' \
+    '               창은 실행한 앱에서 열립니다: Ghostty면 Ghostty, 그 밖의 앱과 tmux 안에서는 Terminal.' \
+    '               폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal로 엽니다.' \
     '  --dry-run    파일을 쓰거나 Git·CLI·창을 실행하지 않고 판단 결과만 key=value 줄로 보여 줍니다.' \
     '  --help       이 도움말을 보여 줍니다.' '' \
     '자세한 안내는 README-workflow.md에 있습니다.'
@@ -317,6 +323,11 @@ ${contextStep}
 for id in $AGENTS; do
   if ! write_command "$id"; then warn "창 실행 파일을 쓰지 못했습니다: .workflow/runtime/start/$id.command" '창은 열지 않았습니다.'; exit 1; fi
 done
+if [ "$GHOSTTY_PATH" = non-ascii ]; then
+  say '- 창: 폴더 경로에 한글 등 ASCII 밖 글자가 있어 Ghostty 대신 Terminal 창으로 엽니다(Ghostty가 이런 경로의 파일을 실행하지 못합니다).'
+elif [ "$WINDOW_APP" = Ghostty ]; then
+  say '- 창: Ghostty가 담당 창마다 "Allow Ghostty to execute …?"를 물으면 Allow를 누르세요.'
+fi
 opened= failed=
 for id in $AGENTS; do
   f=$ROOT/.workflow/runtime/start/$id.command

@@ -126,5 +126,6 @@ npm run test:e2e    # 빌드 후 브라우저 E2E
 - **Windows PowerShell 5.1은 경로를 와일드카드로 푼다.** 그래서 폴더 이름에 `[ ]`·백틱을 받지 않고, `workflow.cmd`는 경로에 `[ ]`가 있으면 멈춘다.
 - **PowerShell은 `‘ ’`도 작은따옴표로 읽는다.** 그래서 경로·사용자 값은 환경변수로만 넘기고, 창 스크립트는 고정 `-EncodedCommand`로 연다.
 - **macOS 담당 창(Terminal·Ghostty)은 `./workflow`의 환경이 아니라 그 앱이 처음 뜰 때의 환경을 받는다.** 그래서 `.command`에 실행기의 PATH를 쓰고, `./workflow`가 Terminal을 처음 띄울 때 에이전트 세션 환경이 모든 창에 넘어가지 않게 `open`은 `env -i PATH=…`로 실행한다.
+- **Ghostty 1.3.1은 연 파일 경로의 ASCII 밖 글자(한글 등)를 깨뜨려 실행하지 못한다.** 그래서 그런 폴더에서는 Ghostty에서 실행해도 Terminal로 연다.
 - **실행기 시험은 가짜 CLI를 쓴다.** 실제 CLI 동작은 설계 10절의 실제 확인으로만 안다.
 - 자세한 규칙과 이유는 `docs/STAGE1_DESIGN.md` 6·7절.

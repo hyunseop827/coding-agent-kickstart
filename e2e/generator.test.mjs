@@ -658,7 +658,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
         assert.match(await page.locator('#step-open').textContent(), new RegExp(`${input.name} 폴더로 이동합니다`));
         assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on macOS');
-        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\)/);
+        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\), 각 담당이/);
         assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
         assert.equal(await page.locator('#toast').textContent(), 'ZIP을 내려받았습니다.');
         assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');

@@ -127,7 +127,7 @@ test('--help works before the OS check; an unknown argument stops with exit 2 an
   assert.equal(help.status,0);
   assert.match(help.stdout,/^사용법: \.\/workflow \[--dry-run\] \[--help\]\n/);
   assert.match(help.stdout,/--dry-run {4}파일을 쓰거나 Git·CLI·창을 실행하지 않고/);
-  assert.match(help.stdout,/담당마다 새 창을 엽니다\.\n {15}창은 실행한 앱에서 열립니다: Ghostty면 Ghostty, 그 밖에는 Terminal\.\n/);
+  assert.match(help.stdout,/담당마다 새 창을 엽니다\.\n {15}창은 실행한 앱에서 열립니다: Ghostty면 Ghostty, 그 밖의 앱과 tmux 안에서는 Terminal\.\n {15}폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal로 엽니다\.\n/);
   assert.doesNotMatch(help.stdout,/Terminal 창/);
   assert.equal(runLauncher(s.root,{args:['--dry-run','--help'],env:s.env}).stdout,help.stdout);
   for(const args of [['--bogus'],['--dry-run','start'],['-n']]){
@@ -341,7 +341,9 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
 
 test('the windows open in the app ./workflow runs in: Ghostty for TERM_PROGRAM=ghostty, Terminal for anything else',{skip},t=>{
   // Decided once from TERM_PROGRAM (owner decision 2026-10-25); iTerm2, tmux and editors fall back to Terminal.
-  const s=project(t,{state:{count:2,context:'설명'}});
+  // An ASCII project folder: a non-ASCII path always gets Terminal (next test).
+  const s=project(t,{state:{count:2,name:'my app',context:'설명'},parent:"q'uote dir"});
+  const ALLOW='- 창: Ghostty가 담당 창마다 "Allow Ghostty to execute …?"를 물으면 Allow를 누르세요.\n';
   for(const [value,app] of [['ghostty','Ghostty'],['Apple_Terminal','Terminal'],[undefined,'Terminal'],['iTerm.app','Terminal'],['tmux','Terminal'],['vscode','Terminal'],['Ghostty','Terminal'],['','Terminal']]){
     const env={...s.env,...DIRTY};
     if(value!==undefined)env.TERM_PROGRAM=value;
@@ -360,11 +362,47 @@ test('the windows open in the app ./workflow runs in: Ghostty for TERM_PROGRAM=g
     const openEnv=readFileSync(s.log,'utf8').split('---\n').filter(text=>text.startsWith('tool=open\n')).slice(-2).map(text=>text.split('\n').filter(line=>line.startsWith('envline=')).map(line=>line.slice(8,line.indexOf('=',8))).filter(name=>!['PWD','SHLVL','_','OLDPWD'].includes(name)).sort());
     assert.deepEqual(openEnv,[['PATH'],['PATH']],label);
     assert.doesNotMatch(result.stdout+result.stderr,/Terminal 창|Ghostty 창/,label);
+    // Ghostty asks before it runs each file (Ghostty 1.3.1): said once, just before the windows open.
+    assert.equal(result.stdout.split(ALLOW).length-1,app==='Ghostty'?1:0,label);
+    if(app==='Ghostty')assert.match(result.stdout,/\n- 창: Ghostty가 [^\n]+\n\n담당 창을 열었습니다: A B\n/,label);
   }
-  // Every shell reads it the same way, also zsh running the script in sh emulation.
+  // Every shell reads it the same way, also zsh running the script in sh emulation, and also with -u
+  // (nounset) when TERM_PROGRAM is not set at all (cron, ssh, env -i).
   for(const shell of SHELLS){
-    const result=runLauncher(s.root,{shell,args:['--dry-run'],env:{...s.env,TERM_PROGRAM:'ghostty'}});
-    assert.equal(Object.fromEntries(plan(result.stdout)).terminal,'Ghostty',shellName(shell));
+    const name=shellName(shell),bare={...s.env};
+    delete bare.TERM_PROGRAM;
+    for(const [flags,env,app] of [[[],{...s.env,TERM_PROGRAM:'ghostty'},'Ghostty'],[['-u'],bare,'Terminal'],[['-u'],{...bare,TERM_PROGRAM:'ghostty'},'Ghostty']]){
+      const result=spawnSync(shell??'/bin/sh',[...flags,'workflow','--dry-run'],{cwd:s.root,env,encoding:'utf8',timeout:20000});
+      assert.equal(result.status,0,`${name} ${flags}: ${result.stderr}`);
+      assert.equal(result.stderr,'',`${name} ${flags}`);
+      assert.equal(Object.fromEntries(plan(result.stdout)).terminal,app,`${name} ${flags}`);
+    }
+    const before=calls(s.log).length;
+    const run=spawnSync(shell??'/bin/sh',['-u','workflow'],{cwd:s.root,env:bare,encoding:'utf8',timeout:20000});
+    assert.equal(run.status,0,`${name} -u: ${run.stderr}`);
+    assert.deepEqual(calls(s.log).slice(before).map(({tool,args})=>[tool,args[1]]),[['open','Terminal'],['open','Terminal']],`${name} -u`);
+  }
+});
+
+test('a folder path with non-ASCII text opens Terminal even from Ghostty, which cannot run a file under such a path',{skip},t=>{
+  // Real check, 2026-10-25 (Ghostty 1.3.1, macOS 27.0.1): open -a Ghostty on a .command under a Korean folder
+  // typed the path into the shell with every non-ASCII byte garbled, and the tab said "no such file or directory".
+  for(const [name,parent] of [['앱','p'],['app','한글 폴더'],['app','café']]){
+    const s=project(t,{state:{count:2,name,context:'설명'},parent});
+    const env={...s.env,TERM_PROGRAM:'ghostty'};
+    const dry=runLauncher(s.root,{args:['--dry-run'],env});
+    assert.equal(dry.status,0,dry.stderr);
+    assert.equal(Object.fromEntries(plan(dry.stdout)).terminal,'Terminal',s.real);
+    const result=runLauncher(s.root,{env});
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(of(s.log,'open').map(({args})=>args),['A','B'].map(id=>['-a','Terminal',commandPath(s.real,id)]));
+    assert.match(result.stdout,/\n- 창: 폴더 경로에 한글 등 ASCII 밖 글자가 있어 Ghostty 대신 Terminal 창으로 엽니다\(Ghostty가 이런 경로의 파일을 실행하지 못합니다\)\.\n\n담당 창을 열었습니다: A B\n/);
+    assert.doesNotMatch(result.stdout,/Allow Ghostty/);
+    // Outside Ghostty nothing changes and nothing is said.
+    const plain=runLauncher(s.root,{env:s.env});
+    assert.equal(plain.status,0,plain.stderr);
+    assert.doesNotMatch(plain.stdout,/- 창:/);
+    assert.deepEqual(of(s.log,'open').slice(2).map(({args})=>args[1]),['Terminal','Terminal']);
   }
 });
 

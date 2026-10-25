@@ -426,7 +426,7 @@ test('download lists what is missing in screen order and focuses it, then downlo
   assert.match(page.$('step-open').textContent,/내 앱 폴더로 이동합니다/);
   // macOS: the windows open in the app ./workflow runs in, Ghostty or else Terminal.
   assert.match(page.$('step-open').textContent,/^Terminal이나 Ghostty를 열고 /);
-  assert.match(page.$('step-windows').textContent,/^새 Terminal 창이 2개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\), 각 담당이/);
+  assert.match(page.$('step-windows').textContent,/^새 Terminal 창이 2개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\), 각 담당이/);
   assert.equal(page.$('step-run-cmd').hidden,true,'macOS has no cmd step');
   assert.equal(page.$('announcer').textContent,'내 앱.zip을 내려받았습니다. 압축을 풀고 내 앱 폴더의 터미널에서 ./workflow를 실행하세요.');
   assert.equal(page.$('toast').textContent,'ZIP을 내려받았습니다.');
