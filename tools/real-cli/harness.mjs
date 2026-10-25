@@ -207,6 +207,7 @@ function status() {
 }
 
 const cmd = args[0];
+if (['send', 'wait', 'stop', 'status'].includes(cmd) && !run) die('--run');
 if (cmd === 'init') await init();
 else if (cmd === 'send') send();
 else if (cmd === 'wait') await wait();
