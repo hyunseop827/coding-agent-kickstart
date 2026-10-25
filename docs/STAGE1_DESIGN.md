@@ -273,7 +273,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 합계 2 MiB 상한. U+FFFD가 있으면 거부한다. 실패하면 경고하고 `.md`를 직접 읽는 대체 첫 지시로 시작한다.
 - `./workflow context <X>`: 그 담당의 창용 사본을 다시 만들고 경로 한 줄만 출력한다(첫 읽기 말고 사본을 읽기 전마다, 위 줄).
 
-**`--dry-run`:** macOS와 같은 순서. 다른 점: `os=windows`, `setup=ask|none`(답할 사람이 있는지는 물어봐야 앎), 창 대신 Codex 담당마다 `snapshot.<X>=`.
+**`--dry-run`:** macOS와 같은 순서. 다른 점: `os=windows`, `setup=ask|none`(답할 사람이 있는지는 물어봐야 앎), `terminal=` 없음(창은 시스템 기본 터미널), 창 대신 Codex 담당마다 `snapshot.<X>=`.
 
 **시험**
 - `tests/stage1-windows-format.test.mjs`: 어디서나 원문 형식을 검사한다. PowerShell 7이 있으면 제한 언어 모드에서 실행기를 가짜 CLI로 실제로 돌리고, 사본을 JS 결과와 바이트 단위로 비교한다.
@@ -348,7 +348,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 24. 템플릿 2: [시나리오 5](SCENARIOS.md#시나리오-5--템플릿-설계구현자체-리뷰로-일하기)의 정식 트랙(서브 에이전트 리뷰에서 차단 ISSUE 한 번 이상, 서브 에이전트 없이 A가 직접 리뷰하는 경우)과 단독 트랙이 끝까지 돈다. 두 CLI 모두 서브 에이전트가 리뷰 글을 그대로 받고 파일을 고치거나 커밋하지 않는다. Windows에서는 정식 작업 하나(서브 에이전트 리뷰까지)로 본다.
 
 **터미널 앱(macOS)**
-25. Ghostty 창에서 실행한 `./workflow`가 담당마다 Ghostty 창(또는 탭)을 열고, 그 창에서 CLI가 시작해 문서를 읽는다. 실행 확인 창이 뜨는지, 창과 탭 중 무엇으로 열리는지 적는다. 에이전트 세션에서 실행해도 그 표식(`AGENT_SESSION_ENV_VARS`)이 창에 넘어가지 않는다. 폴더 경로에 공백·작은따옴표가 있어도 열리고, 한글이 있으면 Terminal 창으로 열린다. Claude Code 탭 제목이 `Workflow <X>`이고, 응답 중 Ctrl+C는 응답만 멈추고, CLI를 끝내면 탭이 프로젝트 폴더의 셸로 남고, 그 셸에서 `exit`하면 탭이 끝난다. 문서·다운로드 아래 폴더에서 Ghostty에 권한 창이 뜨는지 본다.
+25. Ghostty 창에서 실행한 `./workflow`가 담당마다 Ghostty 창(또는 탭)을 열고, 그 창에서 CLI가 시작해 문서를 읽는다. 실행 확인 창이 뜨는지, 창과 탭 중 무엇으로 열리는지 적는다. 에이전트 세션에서 실행해도 그 표식(`AGENT_SESSION_ENV_VARS`)이 창에 넘어가지 않는다. 폴더 경로에 공백·작은따옴표가 있어도 열리고, 한글이 있으면 Terminal 창으로 열린다. Claude Code 탭 제목이 `Workflow <X>`이고, 응답 중 Ctrl+C는 응답만 멈추고, CLI를 끝내면 탭이 프로젝트 폴더의 셸로 남고, 그 셸에서 `exit`하면 탭에 `Process exited. Press any key to close the terminal.`이 뜨고 키를 누르면 탭이 닫힌다(6절). 문서·다운로드 아래 폴더에서 Ghostty에 권한 창이 뜨는지 본다.
 
 **이 Mac에서 확인할 때**
 - 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
