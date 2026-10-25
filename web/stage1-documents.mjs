@@ -25,6 +25,9 @@ const hasCodex=config=>config.agents.some(agent=>agent.cli==='codex');
 // (the launcher avoids .ps1 shims for the same reason, docs/STAGE1_DESIGN.md 7).
 const codexServer=mac=>`- **Codex 담당이 예상과 다르게 동작하거나, Codex 창을 모두 닫은 뒤에도 파일이 계속 바뀔 때:** Codex는 백그라운드 서버를 하나 띄워 두고 같이 씁니다. 그 서버가 다른 프로그램 안에서 먼저 떴다면 \`./workflow\`가 정리한 환경이 Codex에 닿지 않을 수 있습니다. 이 폴더 밖에서 쓰던 Codex 작업(다른 터미널·IDE)도 함께 멈추니 먼저 끝내 두세요. Codex 창을 모두 닫고 ${mac?'터미널에서 \`codex app-server daemon stop\`으로 그 서버를 멈춘 뒤 다시 \`./workflow\`를 실행하세요.':'cmd(명령 프롬프트)에서 \`codex app-server daemon stop\`으로 그 서버를 멈춘 뒤, 이 폴더에서 다시 실행하세요(PowerShell은 \`./workflow\`, cmd는 \`workflow\`).'} 이 명령이 없다는 오류가 나면 Codex를 업데이트하거나 컴퓨터를 다시 시작한 뒤 실행하세요.`;
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
+// macOS: Codex's startup update screen ends Codex with status 0 after Update now, so the window ends with it
+// (docs/STAGE1_DESIGN.md 6). Windows windows stay PowerShell, so only the macOS README says this.
+const CODEX_UPDATE='- **Codex 담당 창이 시작할 때 업데이트할지 물을 때:** 담당 창에서는 `Skip`(또는 `Skip until next version`)을 고르세요. `Update now`를 고르면 업데이트가 끝난 뒤 Codex가 정상 종료해 그 담당 창도 첫 지시를 받기 전에 끝납니다(Terminal 설정에 따라 업데이트 결과와 함께 창이 바로 닫힐 수 있습니다). 업데이트는 담당 작업을 마친 뒤 담당 창이 아닌 터미널에서 하세요. 이미 창이 끝났다면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하거나, 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행하세요.';
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령';
 const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
@@ -145,8 +148,14 @@ export function readmeDocument(config){
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다. 이 명령은 되는데 찾지 못한다고 하면 셸 별칭(alias)으로만 등록된 경우입니다. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로(Claude Code는 `~/.local/bin/claude`, `~/.claude/local/claude`도 봅니다) 실행 파일이 있는 폴더를 PATH에 넣으세요.',
     '- **`permission denied`가 나올 때:** 압축을 푼 도구가 실행 권한을 남기지 않은 경우입니다. `sh workflow`로 실행하거나, `chmod +x workflow`를 한 번 실행한 뒤 `./workflow`를 실행하세요.',
     '- **Terminal·Ghostty가 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱(Terminal 또는 Ghostty)이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 그 앱을 허용한 뒤 다시 실행하세요.',
+    // Status 0 ends the window script, also for an unintended Ctrl+C on empty input (Codex: one press) or Codex's
+    // trust-screen Quit; a closed agent comes back only as a new conversation from its .command (docs/STAGE1_DESIGN.md 6).
+    '- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남'+(ghostty?'고, Ghostty는 키를 한 번 더 누르면 닫힙니다).':'습니다).')+' CLI를 끝내는 명령('+QUIT+') 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).',
+    // The window script leaves a shell only when the CLI ends with an error; its notice names the agent's .command.
+    // That file run from the shell is the shell's child, so the restarted CLI comes back to the shell (docs/STAGE1_DESIGN.md 6).
+    '- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 닫으려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.',
     ...(ghostty?['- **Ghostty가 실행해도 되는지 물을 때:** Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"?`를 묻습니다. Allow를 누르세요. Cancel을 누르면 그 담당의 창은 열리지 않습니다. 그때는 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요. 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).']:[]),
-    ...(hasCodex(config)?[codexServer(mac)]:[]),
+    ...(hasCodex(config)?[codexServer(mac),CODEX_UPDATE]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ]:[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. cmd(명령 프롬프트)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다(PowerShell에서는 설치 방법에 따라 CLI가 스크립트 실행 정책 때문에 실행되지 않을 수 있습니다).',
