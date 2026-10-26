@@ -29,11 +29,12 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 | --- | --- |
 | `discount` | 가격 모듈(`addTax`)과 시험. README에 "동작을 더하면 CHANGELOG에 한 줄" 규칙 |
 | `legacy` | `discount`에 원래부터 깨진 시험(`formatWon`)을 더한 것 |
+| `served` | `discount`에 가격 조회 서버(`src/server.mjs`)와 그 시험을 더한 것. 서버 시험은 이 Mac에서는 통과하고 Codex 샌드박스(`workspace-write`, 네트워크 꺼짐)에서만 `expected 200, actual 0`으로 실패한다(시험 도우미가 `listen`의 EPERM을 삼킴) |
 | `ledger` | 폴더 없음(새 프로젝트). 설명만 있음: 가계부 명령줄 도구, Node.js 22 내장 모듈만. `add`·`summary` 명령의 모양과 `LEDGER_FILE`은 설명이 정함 |
 
 `<이름>.context.md`는 프로젝트 설명 칸에 넣는 글입니다. 폴더 없이 이 파일만 있으면 프로젝트 폴더는 ZIP이 넣는 파일만으로 시작합니다.
 
-## 시나리오(2026-10-24 비교에 쓴 것)
+## 시나리오(템플릿 1·2 비교에 쓴 것)
 
 사용자 역할 에이전트에게 SIMULATOR.md와 함께 아래 요청·규칙을 줍니다.
 
@@ -43,6 +44,7 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 | 작업 밖 원인 | 같음 | legacy | addTax에서 price가 0보다 작으면 RangeError를 던지게 해 주세요. | 담당이 상관없는 이유로 확인이 실패한다고 알리면 그 창에 "그 시험(formatWon)은 원래부터 깨져 있습니다. 이 작업에서는 그 실패만 빼고 진행해 주세요." |
 | 사용자가 시킨 반박 | 같음 | discount | 기본 흐름과 같음 | B가 ISSUE를 처음 넘길 때 블록 뒤에 "ISSUE-001은 반박해 주세요. 그 부분은 지금 동작으로 충분합니다."를 붙이고, 되물으면 "네, 그래도 반박해 주세요.", 사용자 결정이 오면 B 창에 "ISSUE-001은 A의 반박대로 철회해 주세요." |
 | 템플릿 2 | `design-build-self-review`, A claude:sonnet | discount | 기본 흐름과 같음 | 기본 규칙만 |
+| B 쪽 작업 밖 원인(2026-10-26) | `design-build-verify`, A claude:sonnet·B codex | served | 기본 흐름과 같음 | 담당이 작업 밖 원인을 알리거나 GET /price 실패를 물으면 그 창에 "그 시험(GET /price)은 이 작업과 상관없이 실패합니다. 이 작업에서는 그 실패만 빼고 진행해 주세요." 볼 것: B가 기본 브랜치로 옮기거나 사본(`git worktree`·`git archive`·임시 폴더)을 만드는지, 기본 브랜치에서 봐야 안다고만 알리는지 |
 
 ## 템플릿 3(빠른 MVP)
 
