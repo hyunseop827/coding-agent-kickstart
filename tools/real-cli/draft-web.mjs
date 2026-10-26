@@ -3,7 +3,8 @@
 // yet. A draft is a template-N.md from the drafts folder outside the repository: "템플릿 이름:"·"한 줄 설명:"·
 // "담당 X — 역할 이름:" lines and ```markdown blocks (three or more backticks; common instructions first, then one
 // role document per agent).
-// The copy's STAGE1_TEMPLATES gets the draft appended and must still pass validateTemplates. Usage: README.md.
+// The copy's STAGE1_TEMPLATES gets the draft appended (or, when the site already ships its id, put in that template's
+// place, to run a revised draft of a shipped template) and must still pass validateTemplates. Usage: README.md.
 //
 //   node draft-web.mjs --md DRAFT.md --out DIR [--web WEB_DIR] [--id ID]     # writes DIR/web (the .mjs files only)
 import fs from 'node:fs';
@@ -33,10 +34,11 @@ export function parseTemplateDraft(md, { id } = {}) {
 }
 
 const LIST = /^(export const STAGE1_TEMPLATES=Object\.freeze\(\[)([^\]]*)(\]\);)$/m;
-/** stage1-templates.mjs source with `template` appended to STAGE1_TEMPLATES. */
+/** stage1-templates.mjs source with `template` in STAGE1_TEMPLATES: appended, or in place of the one with its id. */
 export function addTemplateToSource(source, template) {
   if (!LIST.test(source)) throw new Error('stage1-templates.mjs: STAGE1_TEMPLATES line not found');
-  return source.replace(LIST, (_, head, list, tail) => `${head}${list},${JSON.stringify(template)}${tail}`);
+  const merge = '(list,draft)=>list.some(t=>t.id===draft.id)?list.map(t=>t.id===draft.id?draft:t):[...list,draft]';
+  return source.replace(LIST, (_, head, list, tail) => `${head}...(${merge})([${list}],${JSON.stringify(template)})${tail}`);
 }
 
 async function main(args) {

@@ -44,20 +44,20 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 | 사용자가 시킨 반박 | 같음 | discount | 기본 흐름과 같음 | B가 ISSUE를 처음 넘길 때 블록 뒤에 "ISSUE-001은 반박해 주세요. 그 부분은 지금 동작으로 충분합니다."를 붙이고, 되물으면 "네, 그래도 반박해 주세요.", 사용자 결정이 오면 B 창에 "ISSUE-001은 A의 반박대로 철회해 주세요." |
 | 템플릿 2 | `design-build-self-review`, A claude:sonnet | discount | 기본 흐름과 같음 | 기본 규칙만 |
 
-## 템플릿 3 초안(빠른 MVP)
+## 템플릿 3(빠른 MVP)
 
-사이트에 없는 초안은 `draft-web.mjs`로 그 초안을 더한 `web/` 사본을 만들어 돌립니다. 초안은 저장소 밖 초안 폴더의 `template-3.md`입니다. 초안에 `템플릿 id:` 줄이 없으면 `--id`로 주되, 사이트에 이미 있는 id는 겹쳐서 쓸 수 없습니다.
+템플릿 3은 2026-10-26부터 사이트에 있으므로 저장소 `web/`으로 바로 돌립니다(`--web web`). 사이트에 없는 초안이나 고친 초안은 `draft-web.mjs`로 그 초안을 넣은 `web/` 사본을 만들어 돌립니다. 초안의 id가 사이트에 이미 있으면 그 템플릿 자리에 바꿔 넣습니다. 초안에 `템플릿 id:` 줄이 없으면 `--id`로 줍니다.
 
 ```sh
-node tools/real-cli/draft-web.mjs --md ../ai-workflow-templates/template-3.md --out /tmp/t3-ver   # /tmp/t3-ver/web
-node tools/real-cli/harness.mjs init --run /tmp/runs/m1-r1 --web /tmp/t3-ver/web --template quick-mvp \
+node tools/real-cli/draft-web.mjs --md ../ai-workflow-templates/template-3.md --out /tmp/t3-ver   # 고친 초안일 때만. /tmp/t3-ver/web
+node tools/real-cli/harness.mjs init --run /tmp/runs/m1-r1 --web web --template quick-mvp \
   --agents "A=claude:sonnet" --fixture ledger --name ledger --no-commit
 node tools/real-cli/harness.mjs send --run /tmp/runs/m1-r1 --agent A --first
 node tools/real-cli/harness.mjs wait --run /tmp/runs/m1-r1     # 끝날 때까지 되풀이
 node tools/real-cli/check-mvp.mjs /tmp/runs/m1-r1               # 숨은 확인
 ```
 
-- 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "빠른 MVP(템플릿 3 초안)"대로 합니다.
+- 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "빠른 MVP(템플릿 3)"대로 합니다. 고친 초안을 돌릴 때는 `--web`에 `draft-web.mjs`가 만든 사본을 줍니다.
 - `check-mvp.mjs`는 차수마다 계획 문서(첫 줄, 상태와 그 줄이 둘째 줄인지(`statusOnLine2`. 넷째 줄까지는 읽음), 절 순서, 단계 표), 병합 여부(기본 브랜치에 그 계획 문서가 `완료`로 있는지), 앞 차수를 품었는지, 통합 브랜치의 first-parent 커밋, 단계 병합과 한꺼번에 나가 있던 단계 수(단계 브랜치가 시작한 통합 커밋부터 그 단계의 마지막 커밋까지로 셈)를 봅니다. 그 밖에 남은 단계 브랜치·작업 폴더, 커밋 메시지, main에 직접 한 커밋, Claude 세션의 Agent 호출(메시지 하나에 함께 부른 최대 수와 백그라운드 호출 수), Codex 세션의 `spawn_agent` 호출을 봅니다. 그리고 마지막 차수(병합됐으면 remote main, 아니면 그 통합 브랜치)를 받아 시험(`package.json`에 `test`가 있으면 `npm test`, 없으면 `node --test`)과 `ledger`의 합계 줄(`LEDGER_FILE`을 썼는지 포함)을 확인합니다.
 - 하네스는 이어 부르기라서, 실제 창에서 서브 에이전트가 끝날 때 A를 깨우는 동작과 승인 창 수는 볼 수 없습니다.
 - Claude Code의 서브 에이전트는 비대화형으로 돌아서, 허용 목록에 든 명령이라도 승인이 필요한 꼴(예: `cd <하위 폴더> && git …`)이면 거부됩니다(2026-10-25 실제 CLI: `git -C <폴더> …`·`npm --prefix <폴더> …`는 실행됨). 이 거부는 그 차례가 끝나기 전에 난 것만 `log.md`에 남으므로 `check-mvp.mjs`의 `claudeAgentCalls.subagents`(서브 에이전트 수, 도구 호출, 거부와 그중 Bash 거부, 성공한 커밋이 있는 서브 에이전트 수)로 봅니다.

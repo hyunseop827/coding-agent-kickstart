@@ -71,5 +71,13 @@ test('draft template: appended to a copy of the site templates, which still vali
     assert.deepEqual(copy.STAGE1_TEMPLATES.map(t => t.id), [...site.STAGE1_TEMPLATES.map(t => t.id), 'draft-nine']);
     assert.deepEqual(copy.validateTemplates(copy.STAGE1_TEMPLATES), []);
     assert.throws(() => addTemplateToSource('export const OTHER=1;', parseTemplateDraft(DRAFT)), /STAGE1_TEMPLATES line not found/);
+    // A draft with a shipped id takes that template's place, keeping the order.
+    const revised = path.join(tmp, 'revised.mjs');
+    const first = site.STAGE1_TEMPLATES[0].id;
+    fs.writeFileSync(revised, addTemplateToSource(fs.readFileSync(path.join(web, 'stage1-templates.mjs'), 'utf8'), parseTemplateDraft(DRAFT, { id: first })));
+    const swapped = await import(pathToFileURL(revised).href);
+    assert.deepEqual(swapped.STAGE1_TEMPLATES.map(t => t.id), site.STAGE1_TEMPLATES.map(t => t.id));
+    assert.equal(swapped.STAGE1_TEMPLATES[0].name, '초안 아홉');
+    assert.deepEqual(swapped.validateTemplates(swapped.STAGE1_TEMPLATES), []);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
