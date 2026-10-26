@@ -66,10 +66,11 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   for(const clis of [['claude'],['codex','codex']])assert.ok(readmeDocument(resolved({count:clis.length,clis})).includes(closedRest+restart),String(clis));
   assert.doesNotMatch(windows,/CLI가 끝났습니다|runtime\/start|담당 창이 닫히거나|Ctrl\+C/,'Windows windows stay PowerShell');
   // Codex started with a first prompt only prints an update notice (no Update now/Skip screen); both READMEs say so once
-  // when any agent runs Codex, and the update runs outside the agent windows (cmd on Windows).
-  const update=where=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+where+'에서 알림에 나온 명령을 실행하세요.\n';
-  for(const [os,where] of [['macos','새 터미널 창'],['windows','cmd(명령 프롬프트)']])for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).split(update(where)).length-1,1,`${os} ${clis}`);
-  assert.ok(ascii.includes(update('새 터미널 창')));
+  // when any agent runs Codex; the noted command runs after the agent windows end (Windows: PowerShell for the standalone
+  // installer's powershell command, which cmd's quoting breaks; cmd otherwise, as PowerShell may block npm's .ps1 shim).
+  const update=where=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 알림에 나온 명령을 적어 두었다가, 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+where+'\n';
+  for(const [os,where] of [['macos','새 터미널 창에서 실행하세요.'],['windows','실행하세요. 명령이 `powershell`로 시작하면 PowerShell에서, 그 밖에는 cmd(명령 프롬프트)에서 실행합니다.']])for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).split(update(where)).length-1,1,`${os} ${clis}`);
+  assert.ok(ascii.includes(update('새 터미널 창에서 실행하세요.')));
   for(const os of ['macos','windows'])assert.doesNotMatch(readmeDocument(resolved({os,clis:['claude','claude']})),/Update available/,os);
   assert.doesNotMatch(mac+windows,/Update now|Skip/,'no update screen in agent windows');
   assert.match(readmeDocument(resolved({name:'앱 1'})),/Terminal에서 엽니다/,'any non-ASCII letter');

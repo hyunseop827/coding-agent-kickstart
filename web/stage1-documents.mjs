@@ -21,9 +21,10 @@ const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const hasCodex=config=>config.agents.some(agent=>agent.cli==='codex');
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
 // Codex started with a first prompt (agent windows and the setup session) only prints an update notice and goes on;
-// its Update now/Skip screen comes only without a prompt (docs/STAGE1_DESIGN.md 6). On Windows the update command goes
-// to cmd, as PowerShell's default policy may block npm's .ps1 shim (docs/STAGE1_DESIGN.md 7).
-const codexUpdate=mac=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+(mac?'새 터미널 창':'cmd(명령 프롬프트)')+'에서 알림에 나온 명령을 실행하세요.';
+// its Update now/Skip screen comes only without a prompt (docs/STAGE1_DESIGN.md 6). The notice may leave the screen when
+// Codex ends, so the user notes the command first. On Windows npm's command goes to cmd (PowerShell's default policy may
+// block npm's .ps1 shim) but the standalone installer's command starts with powershell and breaks in cmd.
+const codexUpdate=mac=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 알림에 나온 명령을 적어 두었다가, 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+(mac?'새 터미널 창에서 실행하세요.':'실행하세요. 명령이 `powershell`로 시작하면 PowerShell에서, 그 밖에는 cmd(명령 프롬프트)에서 실행합니다.');
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령';
 const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
