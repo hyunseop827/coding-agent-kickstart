@@ -28,15 +28,24 @@ const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude',D:'codex'});
 
 const emptyAgent=id=>({cli:DEFAULT_CLI[id],model:'',roleName:'',roleDocument:''});
 
-/** Two agents by default: the A/B pair the earlier builder started with, with one CLI each, so
- * the 담당 수 choice is visible from the start. Hidden slots keep their text, so 1 is one click. */
+/** The fixed complete-config base the tests and the real-CLI harness start from: two agents, one CLI
+ * each. The page does not start from it (createStage1Blank). */
 export function createStage1Defaults(){
   return {format:STAGE1_FORMAT,version:STAGE1_VERSION,os:null,project:{name:'',context:''},mode:'custom',templateId:null,
     agentCount:DEFAULT_AGENT_COUNT,commonInstructions:'',agents:Object.fromEntries(AGENT_IDS.map(id=>[id,emptyAgent(id)]))};
 }
 
-/** Draft-tolerant: unknown keys are dropped, wrong types fall back to defaults and text is kept as
- * typed (validation reports it). Hidden agent slots are kept. Other formats are rejected. */
+/** The page's first state: nothing chosen (no OS, work mode, agent count or CLI), so every one of the
+ * four steps is the user's own choice before the ZIP can be made (docs/STAGE1_DESIGN.md 8). */
+export function createStage1Blank(){
+  return {format:STAGE1_FORMAT,version:STAGE1_VERSION,os:null,project:{name:'',context:''},mode:null,templateId:null,
+    agentCount:null,commonInstructions:'',agents:Object.fromEntries(AGENT_IDS.map(id=>[id,{cli:null,model:'',roleName:'',roleDocument:''}]))};
+}
+
+/** Draft-tolerant: unknown keys are dropped, a choice that is missing or not one of the choices is
+ * blank (null; never a default), text is kept as typed (validation reports it) and hidden agent
+ * slots are kept. A saved state of the earlier page (which always held a mode, a count and every
+ * CLI) comes back as it was. Other formats are rejected. */
 export function normalizeStage1State(raw){
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!==STAGE1_FORMAT)throw new Error('1단계 구성 형식이 아닙니다.');
   if(raw.version!==STAGE1_VERSION)throw new Error('지원하지 않는 1단계 구성 버전입니다.');
@@ -44,13 +53,13 @@ export function normalizeStage1State(raw){
   return {format:STAGE1_FORMAT,version:STAGE1_VERSION,
     os:OS_CHOICES.includes(raw.os)?raw.os:null,
     project:{name:text(raw.project?.name),context:text(raw.project?.context)},
-    mode:raw.mode==='template'?'template':'custom',
+    mode:['template','custom'].includes(raw.mode)?raw.mode:null,
     templateId:typeof raw.templateId==='string'&&raw.templateId?raw.templateId:null,
-    agentCount:[1,2,3,4].includes(raw.agentCount)?raw.agentCount:DEFAULT_AGENT_COUNT,
+    agentCount:[1,2,3,4].includes(raw.agentCount)?raw.agentCount:null,
     commonInstructions:text(raw.commonInstructions),
     agents:Object.fromEntries(AGENT_IDS.map(id=>{
       const agent=raw.agents?.[id];
-      return [id,{cli:CLI_CHOICES.includes(agent?.cli)?agent.cli:DEFAULT_CLI[id],model:text(agent?.model),roleName:text(agent?.roleName),roleDocument:text(agent?.roleDocument)}];
+      return [id,{cli:CLI_CHOICES.includes(agent?.cli)?agent.cli:null,model:text(agent?.model),roleName:text(agent?.roleName),roleDocument:text(agent?.roleDocument)}];
     }))};
 }
 
@@ -82,9 +91,9 @@ function selectedTemplate(state,templates){
 }
 
 /** Ordered like the page (01 OS, 02 project, 03 workflow, 04 agents). `field` names the control:
- * os, project.name, project.context, templateId, agents.X.roleName, agents.X.roleDocument,
- * commonInstructions, agents.X.cli, agents.X.model ('format' when the input is not a stage-1 state).
- * Only the agents shown (the count or the template's agents) are checked. */
+ * os, project.name, project.context, mode, templateId, agentCount, agents.X.roleName,
+ * agents.X.roleDocument, commonInstructions, agents.X.cli, agents.X.model ('format' when the input is
+ * not a stage-1 state). Only the agents shown (the count or the template's agents) are checked. */
 export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
   let state;
   try{state=normalizeStage1State(input);}catch(error){return [{field:'format',message:error.message}];}
@@ -96,12 +105,14 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
   else if(state.project.context.includes(CONTEXT_MARKER))add('project.context',`프로젝트 설명에 빈 설명 표식(${CONTEXT_MARKER})을 넣을 수 없습니다.`);
   else if(hasBrokenCharacter(state.project.context))add('project.context',`프로젝트 설명에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
   let ids=[];
-  if(state.mode==='template'){
+  if(!state.mode)add('mode','작업 방식을 선택해주세요.');
+  else if(state.mode==='template'){
     const {template,error}=selectedTemplate(state,templates);
     add('templateId',error);
     if(template)ids=template.agents.map(agent=>agent.id);
   }else{
-    ids=AGENT_IDS.slice(0,state.agentCount);
+    if(!state.agentCount)add('agentCount','담당 수를 선택해주세요.');
+    else ids=AGENT_IDS.slice(0,state.agentCount);
     for(const id of ids){
       add(`agents.${id}.roleName`,roleNameError(state.agents[id].roleName,`${id} 담당 역할 이름`));
       add(`agents.${id}.roleDocument`,roleDocumentError(state.agents[id].roleDocument,`${id} 담당 역할 문서`));

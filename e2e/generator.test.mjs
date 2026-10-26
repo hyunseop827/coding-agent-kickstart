@@ -27,11 +27,16 @@ const viewports = {
   desktop:{viewport:{width:1440, height:900}},
   mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
 };
-// axe-core checks it cannot decide by itself. Color contrast is undecidable where a text box
-// overlaps another (dialogs, the toast, the scrolled file tree); the contrast of every text and
-// background color pair of both themes is measured by tests/theme-tokens.test.mjs (numbers in
-// docs/UI_THEME.md). Any other undecided check fails.
-const AXE_NEEDS_REVIEW = new Set(['color-contrast']);
+// axe-core checks it cannot decide by itself, accepted only for these reasons (axe's message keys):
+// color contrast of a text box that another box overlaps, only in a dialog (elmPartiallyObscuring) and
+// in the file tree, whose scrolled rows its own edge cuts (elmPartiallyObscured); of text of non-letter
+// glyphs only, only in aria-hidden decorations (nonBmp); and of text over the blurred band behind the
+// top bar, only inside the top bar (pseudoContent: the .topbar::before band on wide screens). The
+// contrast of every text and background color pair of both themes is measured by
+// tests/theme-tokens.test.mjs (numbers in docs/UI_THEME.md). Any other undecided check, reason or place fails.
+const AXE_NEEDS_REVIEW = {
+  'color-contrast':node => ({elmPartiallyObscuring:node.place === 'dialog', elmPartiallyObscured:node.place === 'file-tree', nonBmp:node.hidden, pseudoContent:node.place === 'topbar'})[node.reason] === true,
+};
 // A template list for the template flow (three agents, and one without common instructions); the shipped list is tested as it ships.
 const FIXTURE_TEMPLATES = [
   {id:'review-flow', name:'설계·구현·리뷰', description:'세 담당이 차례로 일합니다.', commonInstructions:'템플릿 공통 지침: 작게 나눠 진행합니다.\n',
@@ -137,8 +142,12 @@ async function focusedId(page) {
 async function assertAccessible(page, state, reviewed) {
   const result = await runAxe(page);
   assert.deepEqual(result.violations, [], `${state}: axe-core ${result.version} violations`);
-  assert.deepEqual(result.incomplete.filter(rule => !AXE_NEEDS_REVIEW.has(rule.id)), [], `${state}: axe-core ${result.version} checks left undecided`);
-  for (const rule of result.incomplete) reviewed.push(`${state} ${rule.id} ×${rule.nodes.length}`);
+  const undecided = result.incomplete.flatMap(rule => rule.why.filter(node => !AXE_NEEDS_REVIEW[rule.id]?.(node)).map(node => ({id:rule.id, ...node})));
+  assert.deepEqual(undecided, [], `${state}: axe-core ${result.version} checks left undecided`);
+  for (const rule of result.incomplete) {
+    const reasons = Object.entries(Object.groupBy(rule.why, node => node.reason)).map(([reason, nodes]) => `${reason} ×${nodes.length}`);
+    reviewed.push(`${state} ${rule.id} (${reasons.join(', ')})`);
+  }
 }
 
 /** assertAccessible in the light and the dark theme. The page follows the system theme (a fresh
@@ -160,6 +169,13 @@ async function emulateScheme(page, scheme) {
   await page.emulateMedia({colorScheme:scheme});
   await page.waitForFunction(value => matchMedia('(prefers-color-scheme: light)').matches === (value === 'light'), scheme);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))));
+}
+
+/** Runs `check` with the viewport narrowed to `width` (same height), then restores the viewport. */
+async function atWidth(page, width, check) {
+  const size = page.viewportSize();
+  await page.setViewportSize({width, height:size.height});
+  try { await check(); } finally { await page.setViewportSize(size); }
 }
 
 // Measured against the configured width: with mobile emulation Chromium widens the layout
@@ -213,18 +229,43 @@ async function visibleIds(page, ids) {
   return shown;
 }
 
-/** Fills a complete custom configuration. */
+/** Fills a complete custom configuration: every step is chosen by hand, as the page starts blank (CLIs
+ * default to A Claude Code, B Codex, C Claude Code, D Codex here). */
+const TEST_CLIS = ['claude', 'codex', 'claude', 'codex'];
 async function fillCustom(page, {os, name, context = '', count = 2, clis = [], models = []}) {
   await page.locator(`#os-${os}`).check();
   await page.locator('#project-name').fill(name);
   if (context) await page.locator('#project-context').fill(context);
+  await page.locator('#mode-custom').check();
   await page.locator(`#count-${count}`).check();
   for (const [index, id] of AGENT_IDS.slice(0, count).entries()) {
     await page.locator(`#role-name-${id}`).fill(`${id} 역할`);
     await page.locator(`#role-doc-${id}`).fill(`# ${id} 역할 문서\n\n${id} 담당이 할 일입니다.\n`);
-    if (clis[index]) await page.locator(`#cli-${id}`).selectOption(clis[index]);
+    await page.locator(`#cli-${id}`).selectOption(clis[index] ?? TEST_CLIS[index]);
     if (models[index] !== undefined) await page.locator(`#model-${id}`).fill(models[index]);
   }
+}
+
+/** 설정 진행 as shown: the count, the title and each step's [done, value, mark]; plus the top bar's workspaces. */
+async function shownProgress(page) {
+  return page.evaluate(() => ({
+    count:document.querySelector('#progress-count').textContent, title:document.querySelector('#progress-title').textContent,
+    steps:['os', 'project', 'workflow', 'agents'].map(step => [document.getElementById('progress-' + step).dataset.done, document.getElementById(`progress-${step}-value`).textContent, document.getElementById(`progress-${step}-mark`).textContent]),
+    workspaces:['os', 'project', 'workflow', 'agents'].map(step => document.getElementById('ws-' + step).dataset.done),
+    zipDisabled:document.querySelector('#download-zip').getAttribute('aria-disabled'),
+  }));
+}
+
+/** Clicks a button that is aria-disabled while the steps are incomplete. Playwright counts aria-disabled as
+ * disabled and would wait, so the click is forced, after checking that the button is visible and is what a
+ * pointer at its center would hit, as a person clicking it would. */
+async function clickUnavailable(page, selector) {
+  const button = page.locator(selector);
+  assert.ok(await button.isVisible(), selector + ' visible');
+  await button.scrollIntoViewIfNeeded();
+  const hit = await button.evaluate(item => { const box = item.getBoundingClientRect(); const found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return found === item || item.contains(found) ? null : (found?.outerHTML.slice(0, 160) ?? 'nothing') + ' ' + JSON.stringify(box); });
+  assert.equal(hit, null, selector + ' is covered');
+  await button.click({force:true});
 }
 
 /** Clicks ZIP 다운로드 (or presses Enter on it) and returns the suggested name and the entries. */
@@ -267,16 +308,25 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
         assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark light');
         assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
-        for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-custom', '#count-2', '#cli-A', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
+        for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-template', '#mode-custom', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command', '#progress-heading', '#progress-count']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
+        // Blank: no OS, work mode, count or CLI is chosen, so no agent is on the screen and 설정 진행 says 0/4.
+        assert.deepEqual(await visibleIds(page, ['template-pane', 'custom-pane', 'count-2', 'agent-card-A', 'fetch-body']), []);
+        assert.equal(await page.locator('input[type="radio"]:checked').count(), 0);
+        assert.ok(await page.locator('#agents-empty').isVisible());
+        assert.deepEqual(await shownProgress(page), {count:'0/4', title:'4단계 남음', steps:[['false', '아직', '남음'], ['false', '아직', '남음'], ['false', '아직', '남음'], ['false', '아직', '남음']], workspaces:['false', 'false', 'false', 'false'], zipDisabled:'true'});
+        assert.equal(await page.locator('#file-count').textContent(), '6개 파일');
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), '프로젝트 이름/');
         // The drawn +/− markers are not read: folder disclosures are named by the folder only.
-        assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/', 'agents/', 'start/']);
-        // The optional tag stays outside the label: "A 담당 모델", not "A 담당 모델 선택".
-        assert.deepEqual(await chromeAccessibility(page, '#model-A').then(node => [node.role, node.name]), ['combobox', 'A 담당 모델']);
-        assert.deepEqual(await chromeAccessibility(page, '#model-B').then(node => [node.role, node.name]), ['textbox', 'B 담당 모델']);
+        assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/']);
+        // 설정 진행 is read as a heading and a list; it is not a live region.
+        assert.deepEqual(await chromeAccessibility(page, '#progress-heading').then(node => [node.role, node.name]), ['heading', '설정 진행']);
+        assert.equal(await page.locator('#progress-panel [aria-live], #progress-panel [role="status"]').count(), 0);
+        // Nothing on the page moves: no running animation or transition.
+        assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0);
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'first view', reviewed);
         await assertNoHorizontalOverflow(page, 'first view');
+        if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
         await assertNoStageTwoText(page);
 
         // OS: nothing chosen, Linux shown but disabled; arrow keys move between macOS and Windows only.
@@ -299,6 +349,20 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
         assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).os, 'macos');
         assert.match(await page.locator('#next-steps-os').textContent(), /^macOS에서/);
+        assert.deepEqual((await shownProgress(page)).steps[0], ['true', 'macOS', '완료']);
+        assert.equal(await page.locator('#fetch-body').isVisible(), true, 'the OS summary appears');
+        // Choosing the rest shows the agents; the optional tag stays outside the label: "A 담당 모델", not "A 담당 모델 선택".
+        await page.locator('#mode-custom').check();
+        await page.locator('#count-2').check();
+        await page.locator('#cli-A').selectOption('claude');
+        await page.locator('#cli-B').selectOption('codex');
+        // Chromium sets the role of an input when it is drawn, so the Claude Code alias list shows as a combobox after a reload.
+        await page.reload();
+        await waitForRender(page);
+        assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/', 'agents/', 'start/']);
+        assert.deepEqual(await chromeAccessibility(page, '#model-A').then(node => [node.role, node.name]), ['combobox', 'A 담당 모델']);
+        assert.deepEqual(await chromeAccessibility(page, '#model-B').then(node => [node.role, node.name]), ['textbox', 'B 담당 모델']);
+        await assertNoHorizontalOverflow(page, 'agents shown');
 
         // The usage dialog: native, named, focus inside, Escape closes it and focus returns to 사용법.
         const dialog = page.getByRole('dialog', {name:'시작하기'});
@@ -322,10 +386,78 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
+    if (label === 'desktop') test('the right column: 설정 진행 stays in view while focus or the mouse wheel moves the files and the start guide', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        // At rest 설정 진행 starts on the same line as 01 개발 OS.
+        assert.equal(await page.evaluate(() => document.querySelector('#progress-panel').getBoundingClientRect().top - document.querySelector('#os-section').getBoundingClientRect().top), 0, '설정 진행 and 01 개발 OS start on one line');
+        await page.evaluate(() => scrollTo(0, 600));
+        // The three windows of the stuck column end where the page does (the intro above, the top bar, the bottom bar):
+        // the scroll part hides its scrollbar and keeps no gutter, so a scrollbar that takes space (Windows, macOS with
+        // a mouse) does not make the column one scrollbar narrower than the page.
+        assert.deepEqual(await page.evaluate(() => {
+          const scrollbar = selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.scrollbarGutter, style.scrollbarWidth]; };
+          const pageRight = document.querySelector('.workspace').getBoundingClientRect().right;
+          const edges = ['#progress-panel', '.export-panel', '#next-steps'].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return [box.left, box.right]; });
+          return {scrollbars:[scrollbar('.progress-wrap')[0], scrollbar('.export-scroll')], sameWidth:edges.every(edge => edge[0] === edges[0][0] && edge[1] === edges[0][1]), pageEdge:Math.abs(edges[0][1] - pageRight) < 0.5};
+        }), {scrollbars:['auto', ['auto', 'none']], sameWidth:true, pageEdge:true});
+        // In view: inside the screen, below the top bar, not under anything, and inside the column's visible box.
+        const progressShown = () => page.evaluate(() => {
+          const title = document.querySelector('#progress-title').getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect(), column = document.querySelector('.export-column').getBoundingClientRect();
+          const hit = document.elementFromPoint(title.left + 4, title.top + title.height / 2);
+          return title.top >= bar.bottom && title.bottom <= innerHeight && title.top >= column.top && title.bottom <= column.bottom && Boolean(hit && document.querySelector('#progress-panel').contains(hit));
+        });
+        assert.equal(await progressShown(), true, 'at the start');
+        await page.locator('#download-zip').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await focusedId(page), 'copy-command');
+        assert.equal(await progressShown(), true, 'focus on the start guide copy button');
+        // A nearly scrolled-off 가져갈 파일 does not leave an empty bar under 설정 진행: the top fade is longer than the
+        // panel's empty bottom, so where its bottom border is drawn clearly its last line shows too.
+        assert.deepEqual(await page.evaluate(() => {
+          const box = document.querySelector('.export-scroll'), top = box.getBoundingClientRect().top, fade = parseFloat(getComputedStyle(box).maskImage.match(/([\d.]+)px/)[1]);
+          const end = document.querySelector('.export-panel').getBoundingClientRect().bottom - top, line = document.querySelector('#save-state').getBoundingClientRect().bottom - top;
+          return {emptyBottomInFade:end - line <= fade - 12, lineShown:end < fade || line >= 12};
+        }), {emptyBottomInFade:true, lineShown:true});
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await focusedId(page), 'download-zip');
+        assert.equal(await progressShown(), true, 'focus back on ZIP 다운로드');
+        // The focused control stops clear of the faded edges of the scrolling part.
+        assert.equal(await page.evaluate(() => { const zip = document.querySelector('#download-zip').getBoundingClientRect(), box = document.querySelector('.export-scroll').getBoundingClientRect(); return zip.top - 6 >= box.top + 24 && zip.bottom + 6 <= box.bottom - 18; }), true, 'ZIP 다운로드 and its focus ring are clear of the fades');
+        const column = await page.locator('.export-scroll').boundingBox();
+        await page.mouse.move(column.x + column.width / 2, column.y + column.height / 2);
+        for (let tick = 0; tick < 8; tick++) await page.mouse.wheel(0, 250);
+        await page.waitForFunction(() => { const box = document.querySelector('.export-scroll'); return box.scrollTop >= box.scrollHeight - box.clientHeight - 1; });
+        assert.equal(await progressShown(), true, 'after the wheel scrolled the column to its end');
+        // A focused folder in the file tree keeps its whole focus ring inside the tree and clear of its bottom fade.
+        await page.locator('#file-tree summary').first().focus();
+        assert.equal(await page.evaluate(() => {
+          const tree = document.querySelector('#file-tree'), box = tree.getBoundingClientRect(), row = document.activeElement.getBoundingClientRect();
+          return row.left - 6 >= box.left + tree.clientLeft && row.right + 6 <= box.left + tree.clientLeft + tree.clientWidth && row.bottom + 6 <= box.top + tree.clientTop + tree.clientHeight - 16;
+        }), true, 'the focused folder ring is inside the tree');
+        // On a common laptop screen the stuck column shows that 시작 안내 follows: its title peeks into the bottom fade.
+        await page.setViewportSize({width:1280, height:800});
+        await page.evaluate(() => { scrollTo(0, 1500); document.querySelector('.export-scroll').scrollTop = 0; });
+        assert.ok(await page.evaluate(() => document.querySelector('.export-scroll').getBoundingClientRect().bottom - document.querySelector('#next-steps-heading').getBoundingClientRect().top) >= 20, '시작 안내 peeks in at 1280x800');
+        // A low screen (a phone in landscape, or desktop zoom) has no room under 설정 진행, so nothing sticks there:
+        // the focused ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
+        await page.setViewportSize({width:844, height:390});
+        await page.locator('#preview-package').focus();
+        await page.keyboard.press('Tab');
+        for (let step = 0; step < 40 && await focusedId(page) !== 'download-zip'; step++) await page.keyboard.press('Tab');
+        assert.equal(await focusedId(page), 'download-zip');
+        assert.deepEqual(await page.evaluate(() => {
+          const zip = document.querySelector('#download-zip'), box = zip.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return {column:getComputedStyle(document.querySelector('.export-column')).position, bar:getComputedStyle(document.querySelector('.topbar')).position, shown:box.top - 6 >= 0 && box.bottom + 6 <= innerHeight && found === zip};
+        }), {column:'static', bar:'static', shown:true});
+        assertCleanRun(observer);
+      });
+    });
+
     test('the theme button cycles system, light and dark, keeps an explicit choice across reloads and tabs, and says the result', async t => {
       await withPage(t, {...options, colorScheme:'dark'}, async ({page, context, observer}) => {
         await openGenerator(page);
-        const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(26, 27, 38)', LIGHT = 'rgb(230, 231, 237)';
+        const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(17, 17, 27)', LIGHT = 'rgb(220, 224, 232)';
         const button = page.locator('#theme-button');
         const shown = () => page.evaluate(key => ({
           label:document.getElementById('theme-button').textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem(key),
@@ -334,23 +466,23 @@ for (const [label, options] of Object.entries(viewports)) {
         const waitTheme = value => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, value);
         assert.ok(await button.isVisible(), 'the theme button is shown');
         // System: follows the emulated OS scheme and stores nothing.
-        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#1a1b26', background:DARK, announced:''});
+        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#11111b', background:DARK, announced:''});
         // 1: light. Said once, stored, and the OS scheme no longer matters.
         await button.click();
-        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#e6e7ed', background:LIGHT, announced:'테마: 라이트'});
+        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#dce0e8', background:LIGHT, announced:'테마: 라이트'});
         await emulateScheme(page, 'light');
         await emulateScheme(page, 'dark');
         assert.equal((await shown()).theme, 'light', 'an explicit choice ignores the system scheme');
         // The choice survives a reload (data-theme is set before the page is painted) and reaches another tab.
         await page.reload();
         await waitForRender(page);
-        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#e6e7ed', background:LIGHT, announced:''});
+        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#dce0e8', background:LIGHT, announced:''});
         const other = await context.newPage();
         await other.goto(server.origin + '/');
         assert.equal(await other.evaluate(() => document.documentElement.dataset.theme), 'light');
         // 2: dark.
         await button.click();
-        assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#1a1b26', background:DARK, announced:'테마: 다크'});
+        assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#11111b', background:DARK, announced:'테마: 다크'});
         await emulateScheme(page, 'light');
         assert.equal((await shown()).theme, 'dark', 'an explicit choice ignores the system scheme');
         await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
@@ -358,7 +490,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await other.close();
         // 3: back to system. Nothing stays stored, and the page follows the OS scheme again.
         await button.click();
-        assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#e6e7ed', background:LIGHT, announced:'테마: 시스템(라이트)'});
+        assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#dce0e8', background:LIGHT, announced:'테마: 시스템(라이트)'});
         await page.emulateMedia({colorScheme:'dark'});
         await waitTheme('dark');
         assert.equal((await shown()).label, '테마: 시스템(다크)');
@@ -387,48 +519,66 @@ for (const [label, options] of Object.entries(viewports)) {
         await openGenerator(page);
         const errors = () => page.locator('#validation-errors li').allTextContents();
         assert.equal(await page.locator('#validation-errors').isVisible(), false, 'no list before a download attempt');
-        await page.locator('#download-zip').click();
-        assert.deepEqual(await errors(), ['개발 OS를 선택해주세요.', '프로젝트 이름을 입력해주세요.', 'A 담당 역할 이름을 입력해주세요.', 'A 담당 역할 문서를 입력해주세요.', 'B 담당 역할 이름을 입력해주세요.', 'B 담당 역할 문서를 입력해주세요.']);
+        assert.equal(await page.locator('#download-zip').getAttribute('aria-disabled'), 'true', 'looks unavailable, but a press still says what is missing');
+        await clickUnavailable(page, '#download-zip');
+        assert.deepEqual(await errors(), ['개발 OS를 선택해주세요.', '프로젝트 이름을 입력해주세요.', '작업 방식을 선택해주세요.']);
+        assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
+        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 3개 있습니다.');
+        assert.equal(await page.locator('#mode-error').textContent(), '작업 방식을 선택해주세요.');
+        // Each choice that comes into view asks for the next: the count, then the roles and a CLI per agent.
+        await page.locator('#mode-custom').check();
+        assert.equal(await page.locator('#count-error').textContent(), '담당 수를 선택해주세요.');
+        await page.locator('#count-2').check();
+        await clickUnavailable(page, '#download-zip');
+        assert.deepEqual(await errors(), ['개발 OS를 선택해주세요.', '프로젝트 이름을 입력해주세요.', 'A 담당 역할 이름을 입력해주세요.', 'A 담당 역할 문서를 입력해주세요.', 'B 담당 역할 이름을 입력해주세요.', 'B 담당 역할 문서를 입력해주세요.', 'A 담당 CLI를 선택해주세요.', 'B 담당 CLI를 선택해주세요.']);
         // The list follows the order of the controls on the screen.
-        const order = ['os-macos', 'project-name', 'role-name-A', 'role-doc-A', 'role-name-B', 'role-doc-B'];
+        const order = ['os-macos', 'project-name', 'role-name-A', 'role-doc-A', 'role-name-B', 'role-doc-B', 'cli-A', 'cli-B'];
         assert.ok(await page.evaluate(ids => ids.every((id, index) => !index || document.getElementById(ids[index - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING), order));
         assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
-        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 6개 있습니다.');
+        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 8개 있습니다.');
         assert.equal(await page.locator('#project-name-error').textContent(), '프로젝트 이름을 입력해주세요.');
         assert.equal(await page.locator('#project-name').getAttribute('aria-invalid'), 'true');
+        assert.equal(await page.locator('#cli-A-error').textContent(), 'A 담당 CLI를 선택해주세요.');
+        assert.equal(await page.locator('#cli-A').getAttribute('aria-invalid'), 'true');
+        assert.match((await chromeAccessibility(page, '#cli-A')).description, /A 담당 CLI를 선택해주세요/);
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'missing-input list', reviewed);
         assert.equal(await page.locator('#preview-dialog').isVisible(), false);
 
         // The alert region says something only when a button asks for the list, never while typing; once its
-        // count is wrong (6 → 5) it is only emptied, which role="alert" does not announce.
+        // count is wrong (8 → 7) it is only emptied, which role="alert" does not announce.
         await page.evaluate(() => {
           window.e2eAlertTexts = [];
           new MutationObserver(() => window.e2eAlertTexts.push(document.querySelector('#validation-alert').textContent)).observe(document.querySelector('#validation-alert'), {childList:true, subtree:true, characterData:true});
         });
         await page.locator('#os-windows').check();
         await page.locator('#project-name').pressSequentially('ab/c');
-        assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "6개" is emptied once');
+        assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "8개" is emptied once');
         assert.deepEqual((await errors()).slice(0, 1), ['프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.'], 'the visible list follows the typing');
         for (const press of [1, 2]) {
           const before = (await page.evaluate(() => window.e2eAlertTexts)).length;
           await page.locator('#preview-package').click();
-          assert.ok((await page.evaluate(() => window.e2eAlertTexts)).slice(before).includes('확인이 필요한 항목이 5개 있습니다.'), `press ${press} announces the count`);
-          assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 5개 있습니다.');
+          assert.ok((await page.evaluate(() => window.e2eAlertTexts)).slice(before).includes('확인이 필요한 항목이 7개 있습니다.'), `press ${press} announces the count`);
+          assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 7개 있습니다.');
           assert.equal(await focusedId(page), 'project-name');
         }
         await page.locator('#project-name').fill('앱 1');
         assert.equal(await page.locator('#project-name-error').isVisible(), false);
         assert.equal(await page.locator('#folder-preview-name').textContent(), '앱 1/');
-        for (const [field, next] of [['role-name-A', 'role-doc-A'], ['role-doc-A', 'role-name-B'], ['role-name-B', 'role-doc-B']]) {
+        for (const [field, next] of [['role-name-A', 'role-doc-A'], ['role-doc-A', 'role-name-B'], ['role-name-B', 'role-doc-B'], ['role-doc-B', 'cli-A']]) {
           await page.locator('#' + field).fill('작성함');
-          await page.locator('#download-zip').click();
+          await clickUnavailable(page, '#download-zip');
           assert.equal(await focusedId(page), next, `after ${field} the next missing control is focused`);
         }
-        await page.locator('#role-doc-B').fill('작성함');
+        await page.locator('#cli-A').selectOption('codex');
+        await clickUnavailable(page, '#download-zip');
+        assert.equal(await focusedId(page), 'cli-B');
+        assert.equal((await shownProgress(page)).count, '3/4');
+        await page.locator('#cli-B').selectOption('claude');
         assert.equal(await page.locator('#validation-errors').isVisible(), false);
         assert.equal(await page.locator('#validation-alert').textContent(), '');
         assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
+        assert.deepEqual(await shownProgress(page), {count:'4/4', title:'다운로드 준비 완료', steps:[['true', 'Windows', '완료'], ['true', '앱 1', '완료'], ['true', '직접 작성', '완료'], ['true', '2명', '완료']], workspaces:['true', 'true', 'true', 'true'], zipDisabled:null});
         assertCleanRun(observer);
       });
     });
@@ -437,13 +587,16 @@ for (const [label, options] of Object.entries(viewports)) {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         const roleCards = ['role-card-A', 'role-card-B', 'role-card-C', 'role-card-D'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D'];
-        assert.equal(await page.locator('#count-2').isChecked(), true, 'two agents by default');
+        assert.equal(await page.locator('#count-2').isVisible(), false, 'no count before the work mode');
+        await page.locator('#mode-custom').check();
+        assert.deepEqual(await visibleIds(page, [...roleCards, ...agentCards]), [], 'no agents before the count');
         for (const count of [1, 4, 3, 2]) {
           await page.locator(`#count-${count}`).check();
           assert.deepEqual(await visibleIds(page, roleCards), roleCards.slice(0, count), `${count}: role cards`);
           assert.deepEqual(await visibleIds(page, agentCards), agentCards.slice(0, count), `${count}: settings cards`);
           for (const id of AGENT_IDS.slice(0, count)) {
-            assert.deepEqual(await page.locator(`#cli-${id} option`).allTextContents(), ['Claude Code', 'Codex']);
+            assert.deepEqual(await page.locator(`#cli-${id} option`).allTextContents(), ['CLI 고르기', 'Claude Code', 'Codex']);
+            if (!await page.locator(`#cli-${id}`).inputValue()) await page.locator(`#cli-${id}`).selectOption(TEST_CLIS[AGENT_IDS.indexOf(id)]);
             assert.equal(await page.locator(`#model-${id}`).getAttribute('placeholder'), '비워 두면 CLI 기본 모델');
             assert.equal(await page.locator(`#role-name-${id}`).getAttribute('maxlength'), null, 'no UTF-16 cut: the 40-character rule is checked in code points');
           }
@@ -467,7 +620,7 @@ for (const [label, options] of Object.entries(viewports)) {
         // Claude Code aliases are offered only for Claude Code.
         assert.deepEqual(await page.locator('#claude-model-aliases option').evaluateAll(items => items.map(item => item.value)), ['sonnet', 'opus', 'haiku']);
         assert.equal(await page.locator('#model-A').getAttribute('list'), 'claude-model-aliases');
-        assert.equal(await page.locator('#model-B').getAttribute('list'), null, 'B uses Codex by default');
+        assert.equal(await page.locator('#model-B').getAttribute('list'), null, 'B uses Codex');
         await page.locator('#cli-B').focus();
         await page.locator('#cli-B').selectOption('claude');
         assert.equal(await focusedId(page), 'cli-B', 'changing the CLI keeps focus');
@@ -509,6 +662,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'count-4');
         assert.deepEqual(await visibleIds(page, roleCards), roleCards, 'four agents: every role card');
         await assertNoHorizontalOverflow(page, 'four agents');
+        if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'four agents', reviewed);
         assertCleanRun(observer);
@@ -519,6 +673,8 @@ for (const [label, options] of Object.entries(viewports)) {
       await withPage(t, options, async ({page, observer}) => {
         await injectTemplates(page, []);
         await openGenerator(page);
+        await page.locator('#mode-custom').check();
+        await page.locator('#count-1').check();
         await page.locator('#role-name-A').fill('남겨 둘 역할');
         await page.locator('#mode-template').check();
         assert.equal(await page.locator('#template-empty').textContent(), '등록된 템플릿이 아직 없습니다. 직접 작성을 선택하세요.');
@@ -529,7 +685,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.ok(await page.locator('#agents-empty').isVisible());
         await page.locator('#os-macos').check();
         await page.locator('#project-name').fill('빈 템플릿');
-        await page.locator('#download-zip').click();
+        await clickUnavailable(page, '#download-zip');
         assert.deepEqual(await page.locator('#validation-errors li').allTextContents(), ['등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.']);
         assert.equal(await focusedId(page), 'mode-custom');
         const reviewed = [];
@@ -570,6 +726,9 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#custom-pane').isVisible(), false);
         assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
         assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
+        assert.equal(await page.locator('#file-count').textContent(), '10개 파일', 'no CLI chosen yet: no CLAUDE.md');
+        await page.locator('#cli-A').selectOption('claude');
+        await page.locator('#cli-B').selectOption('codex');
         assert.equal(await page.locator('#file-count').textContent(), '11개 파일');
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'template chosen', reviewed);
@@ -607,6 +766,8 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#template-empty').isVisible(), false);
         assert.equal(await page.locator('input[name="template-id"]').count(), STAGE1_TEMPLATES.length);
         await page.locator(`input[name="template-id"][value="${shipped.id}"]`).check();
+        await page.locator('#cli-A').selectOption('claude');
+        await page.locator('#cli-B').selectOption('codex');
         assert.match(await page.locator('#template-detail').innerText(), /설계·구현·검증 · 담당 2명/);
         assert.deepEqual(await page.locator('#template-detail pre').allTextContents(), [...shipped.agents.map(agent => agent.roleDocument), shipped.commonInstructions]);
         // Folded: the first sentence of each role and the section headings of the common instructions.
@@ -646,6 +807,20 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
         assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await assertNoHorizontalOverflow(page, 'filled form');
+        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island.
+        if (label === 'mobile') for (const width of [421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
+          const island = document.querySelector('.bar-left').getBoundingClientRect();
+          return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
+        }), true, `the workspaces fit their island at ${width}px`));
+        // Desktop: the right column sticks under the top bar, so while the last field has focus 설정 진행 (4/4)
+        // and ZIP 다운로드 are both in view and are what a pointer there would hit.
+        if (label === 'desktop') {
+          await page.locator('#model-C').focus();
+          assert.deepEqual(await page.evaluate(() => ['#progress-count', '#download-zip'].map(selector => {
+            const item = document.querySelector(selector), box = item.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return [selector, box.top >= 0 && box.bottom <= innerHeight && (found === item || item.contains(found))];
+          })), [['#progress-count', true], ['#download-zip', true]]);
+        }
         await page.evaluate(() => {
           window.e2eAnnouncements = [];
           new MutationObserver(() => window.e2eAnnouncements.push(document.querySelector('#announcer').textContent)).observe(document.querySelector('#announcer'), {childList:true, subtree:true, characterData:true});
@@ -793,7 +968,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await fillCustom(page, {os:'macos', name:`잘못된 값 ${label}`, count:2, models:['', 'gpt 5']});
         const model = page.locator('#model-B'), error = page.locator('#model-B-error');
         const normalBorder = await page.locator('#model-A').evaluate(item => getComputedStyle(item).borderTopColor);
-        await page.locator('#download-zip').click();
+        await clickUnavailable(page, '#download-zip');
         assert.equal(await focusedId(page), 'model-B');
         assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 1개 있습니다.', 'a wrong value is something to check, not something missing');
         assert.match(await error.textContent(), /^B 담당 모델 ID가 올바르지 않습니다\./);
@@ -869,6 +1044,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await openGenerator(page);
         assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다', 'said from the start, not after the first change');
         await page.locator('#os-windows').check();
+        await page.locator('#mode-custom').check();
         await page.locator('#count-3').check();
         await page.locator('#cli-A').selectOption('codex');
         await page.evaluate(() => { window.e2eSamePage = true; });
@@ -880,9 +1056,9 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.waitForLoadState('load');
         const kept = await page.evaluate(() => window.e2eSamePage === true);
         t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
-        assert.deepEqual(await shownForm(page), kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'codex', C:'claude'}, cards:['A', 'B', 'C']} : {os:[], count:[2], clis:{A:'claude', B:'codex', C:'claude'}, cards:['A', 'B']});
+        assert.deepEqual(await shownForm(page), kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'', C:''}, cards:['A', 'B', 'C']} : {os:[], count:[], clis:{A:'', B:'', C:''}, cards:[]});
         assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다');
-        await page.locator('#download-zip').click();
+        await clickUnavailable(page, '#download-zip');
         const first = (await page.locator('#validation-errors li').allTextContents())[0];
         if (kept) assert.notEqual(first, '개발 OS를 선택해주세요.');
         else {
@@ -906,7 +1082,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.match(await page.locator('#toast').textContent(), /읽지 못해 새로 시작합니다/);
         assert.match(await page.locator('#announcer').textContent(), /이전 내용은 따로 보관했습니다/);
         assert.equal(await page.locator('#project-name').inputValue(), '', 'no stage-2 value reaches the page');
-        assert.equal(await page.locator('#count-2').isChecked(), true);
+        assert.equal(await page.locator('input[type="radio"]:checked').count(), 0, 'it starts blank');
         await page.locator('#project-name').fill('새 시작');
         assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에 저장됨');
         const saved = await storage();

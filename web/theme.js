@@ -4,7 +4,7 @@
 (function(){
   var KEY='workflow-studio.theme',MODES=['system','light','dark'];
   // BAR_COLORS are the --bg values of style.css (tests/theme-tokens.test.mjs keeps them equal).
-  var LABELS={light:'라이트',dark:'다크'},BAR_COLORS={dark:'#1a1b26',light:'#e6e7ed'};
+  var LABELS={light:'라이트',dark:'다크'},BAR_COLORS={dark:'#11111b',light:'#dce0e8'};
   var root=document.documentElement,light=window.matchMedia?window.matchMedia('(prefers-color-scheme: light)'):null;
   var mode='system',theme='dark';
   function read(){try{var value=window.localStorage.getItem(KEY);return MODES.indexOf(value)>0?value:'system';}catch(error){return 'system';}}

@@ -17,10 +17,12 @@ const channel=(hex,index)=>parseInt(hex.slice(1+index*2,3+index*2),16)/255;
 const luminance=hex=>{const [r,g,b]=[0,1,2].map(index=>channel(hex,index)).map(value=>value<=.03928?value/12.92:((value+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
 const contrast=(a,b)=>{const [high,low]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (high+.05)/(low+.05);};
 
-// The seven ANSI colors are text (icons, step numbers, labels) on every page background, and the
-// powerline and status-line segments put --seg-ink on blue and magenta (--on-accent on --accent for the green ones,
-// --bg on --ink for the OS one). The toast's icon is cyan on --toast-bg; the copy button is --muted on --input.
-const ANSI=['red','green','yellow','blue','magenta','cyan','orange'];
+// The seven ANSI colors and lavender and teal are text (icons, step numbers, labels) on every page
+// background, cards included. --seg-ink is the letter on a colored segment: the powerline brand (magenta, blue),
+// the step chips (magenta, blue, orange, green), the agent badges (green, magenta, yellow, blue) and a done
+// workspace (green), the template document badge (teal). The toast's icon is cyan on --toast-bg. Colored icons never
+// sit on --select-bg: the copy button and the hovered top-bar buttons are on --input.
+const ANSI=['red','green','yellow','blue','magenta','cyan','orange','lavender','teal'];
 const TEXT_PAIRS=[
   ['ink','bg'],['ink','surface'],['ink','input'],['ink','toast-bg'],['ink','warn-bg'],['ink','select-bg'],
   ['muted','bg'],['muted','surface'],['muted','select-bg'],['subtle','bg'],['subtle','surface'],['subtle','input'],
@@ -28,10 +30,12 @@ const TEXT_PAIRS=[
   ['danger','bg'],['danger','surface'],['danger','danger-bg'],['warn','bg'],['warn-bg','warn'],['file','surface'],
   ['bg','accent'],['bg','ink'],
   ['muted','input'],['accent','toast-bg'],['cyan','toast-bg'],
-  ...ANSI.flatMap(color=>[[color,'bg'],[color,'surface'],[color,'input']]),
-  ['seg-ink','blue'],['seg-ink','magenta'],
+  ...ANSI.flatMap(color=>[[color,'bg'],[color,'surface'],[color,'input'],[color,'card']]),
+  ['ink','card'],['muted','card'],['subtle','card'],['danger','card'],['accent','card'],
+  ['seg-ink','blue'],['seg-ink','magenta'],['seg-ink','green'],['seg-ink','yellow'],['seg-ink','orange'],['seg-ink','teal'],
 ];
-const CONTROL_PAIRS=[['field-line','input'],['field-line','bg'],['field-line','surface'],['scroll','bg'],['scroll','surface'],['scroll','input']];
+// The 설정 진행 donut fills --green over --track, so the done part reads against what is left.
+const CONTROL_PAIRS=[['field-line','input'],['field-line','bg'],['field-line','surface'],['field-line','card'],['scroll','bg'],['scroll','surface'],['scroll','input'],['green','track']];
 
 test('both themes define the same color tokens, as plain colors',()=>{
   assert.deepEqual(Object.keys(themes.light).sort(),Object.keys(themes.dark).sort());
