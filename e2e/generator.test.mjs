@@ -27,11 +27,16 @@ const viewports = {
   desktop:{viewport:{width:1440, height:900}},
   mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
 };
-// axe-core checks it cannot decide by itself. Color contrast is undecidable where a text box
-// overlaps another (dialogs, the toast, the scrolled file tree); the contrast of every text and
-// background color pair of both themes is measured by tests/theme-tokens.test.mjs (numbers in
-// docs/UI_THEME.md). Any other undecided check fails.
-const AXE_NEEDS_REVIEW = new Set(['color-contrast']);
+// axe-core checks it cannot decide by itself, accepted only for these reasons (axe's message keys):
+// color contrast of a text box that another box overlaps, only in a dialog (elmPartiallyObscuring) and
+// in the file tree, whose scrolled rows its own edge cuts (elmPartiallyObscured); of text of non-letter
+// glyphs only, only in aria-hidden decorations (nonBmp); and of text over the blurred band behind the
+// top bar, only inside the top bar (pseudoContent: the .topbar::before band on wide screens). The
+// contrast of every text and background color pair of both themes is measured by
+// tests/theme-tokens.test.mjs (numbers in docs/UI_THEME.md). Any other undecided check, reason or place fails.
+const AXE_NEEDS_REVIEW = {
+  'color-contrast':node => ({elmPartiallyObscuring:node.place === 'dialog', elmPartiallyObscured:node.place === 'file-tree', nonBmp:node.hidden, pseudoContent:node.place === 'topbar'})[node.reason] === true,
+};
 // A template list for the template flow (three agents, and one without common instructions); the shipped list is tested as it ships.
 const FIXTURE_TEMPLATES = [
   {id:'review-flow', name:'설계·구현·리뷰', description:'세 담당이 차례로 일합니다.', commonInstructions:'템플릿 공통 지침: 작게 나눠 진행합니다.\n',
@@ -137,8 +142,12 @@ async function focusedId(page) {
 async function assertAccessible(page, state, reviewed) {
   const result = await runAxe(page);
   assert.deepEqual(result.violations, [], `${state}: axe-core ${result.version} violations`);
-  assert.deepEqual(result.incomplete.filter(rule => !AXE_NEEDS_REVIEW.has(rule.id)), [], `${state}: axe-core ${result.version} checks left undecided`);
-  for (const rule of result.incomplete) reviewed.push(`${state} ${rule.id} ×${rule.nodes.length}`);
+  const undecided = result.incomplete.flatMap(rule => rule.why.filter(node => !AXE_NEEDS_REVIEW[rule.id]?.(node)).map(node => ({id:rule.id, ...node})));
+  assert.deepEqual(undecided, [], `${state}: axe-core ${result.version} checks left undecided`);
+  for (const rule of result.incomplete) {
+    const reasons = Object.entries(Object.groupBy(rule.why, node => node.reason)).map(([reason, nodes]) => `${reason} ×${nodes.length}`);
+    reviewed.push(`${state} ${rule.id} (${reasons.join(', ')})`);
+  }
 }
 
 /** assertAccessible in the light and the dark theme. The page follows the system theme (a fresh
@@ -380,7 +389,16 @@ for (const [label, options] of Object.entries(viewports)) {
     if (label === 'desktop') test('the right column: 설정 진행 stays in view while focus or the mouse wheel moves the files and the start guide', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
+        // At rest 설정 진행 starts on the same line as 01 개발 OS.
+        assert.equal(await page.evaluate(() => document.querySelector('#progress-panel').getBoundingClientRect().top - document.querySelector('#os-section').getBoundingClientRect().top), 0, '설정 진행 and 01 개발 OS start on one line');
         await page.evaluate(() => scrollTo(0, 600));
+        // The three windows of the stuck column share one width: 설정 진행 keeps the same scrollbar gutter as the part
+        // that scrolls, so a scrollbar that takes space (Windows, macOS with a mouse) narrows all of them alike.
+        assert.deepEqual(await page.evaluate(() => {
+          const gutter = selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.scrollbarGutter, style.scrollbarWidth]; };
+          const edges = ['#progress-panel', '.export-panel', '#next-steps'].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return [box.left, box.right]; });
+          return {gutters:[gutter('.progress-wrap'), gutter('.export-scroll')], edges:edges.every(edge => edge[0] === edges[0][0] && edge[1] === edges[0][1])};
+        }), {gutters:[['stable', 'thin'], ['stable', 'thin']], edges:true});
         // In view: inside the screen, below the top bar, not under anything, and inside the column's visible box.
         const progressShown = () => page.evaluate(() => {
           const title = document.querySelector('#progress-title').getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect(), column = document.querySelector('.export-column').getBoundingClientRect();
