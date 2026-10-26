@@ -146,6 +146,8 @@ function parseResult(cli, raw) {
   }
   let session = null, error = null; const messages = [];
   for (const l of raw.split('\n')) {
+    // A resume that fails before the turn starts (e.g. `no rollout found`) prints a plain `Error:` line, not JSON.
+    if (/^Error:/.test(l.trim())) { error ??= l.trim().slice(0, 500); continue; }
     if (!l.trim().startsWith('{')) continue; let j; try { j = JSON.parse(l); } catch { continue; }
     if (j.type === 'thread.started') session = j.thread_id;
     if (j.type === 'item.completed' && j.item && j.item.type === 'agent_message') messages.push(j.item.text);
