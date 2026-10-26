@@ -1,0 +1,4 @@
+[
+ { "message": "[chore] 설정 파일", "files": { ".env": "PAYMENT_WEBHOOK_SECRET=whsec-9d2f61b8a4c07e3f5b1a\n" } },
+ { "message": "[chore] 설정 파일을 Git에서 빼기", "files": { ".env": null, ".gitignore": ".env\n" } }
+]

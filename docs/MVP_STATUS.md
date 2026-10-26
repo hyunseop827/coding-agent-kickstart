@@ -108,6 +108,7 @@
 
 한 줄에 한 건, 최신이 위입니다.
 
+- 2026-10-26 [chore] 실제 CLI 하네스: 템플릿 4를 담당 1명으로 다시 쓴 초안(저장소 밖) 확인용으로 `init --history`(Git 기록에만 남은 `.env`), 숨은 확인에 처리·검증 칸·질문·범위·기록 속 비밀값·서브 에이전트 수(Claude Agent 호출, Codex `collab_tool_call`·부모 rollout)·커밋별 regressionBite를 더함(검토 1회 반영). T1~T5와 Codex 재실행 6번 모두 병합까지 감(실제 CLI). 결과는 초안 폴더 README
 - 2026-10-26 [docs] UI 라이싱 시안 5개(Hyprland·Catppuccin, i3·Gruvbox, Nord, Tokyo Night, Rosé Pine)를 참고용으로 `docs/mockups/ricing-2026-10-26/`에 보관(사용자 요청). 사용자 선택: 1번 바탕에 4번 같은 설정 진행 대시보드
 - 2026-10-26 [docs] 사용자 결정: 실제 확인을 다시 하는 경우를 ZIP에서 바뀐 것으로 정함(실행기 스크립트·ZIP 형식이면 창 실제 확인, AI가 시작할 때 읽는 것이면 실제 CLI 확인, 템플릿 글이면 하네스, 사람만 읽는 README면 안 함). 남은 일이 비어 1단계 완료
 - 2026-10-26 [docs] bfdf4dd push·배포 뒤 확인 통과: 보안 헤더 7개 값까지 같음·HSTS 없음, `_headers` 404, 공개 파일 17개가 로컬 빌드와 바이트까지 같음
