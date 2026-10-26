@@ -1,4 +1,4 @@
-import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,OS_LABELS,createStage1Defaults,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
+import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,CLI_LABELS,OS_LABELS,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
 import {STAGE1_TEMPLATES,documentSummary} from './stage1-templates.mjs';
 import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
 
@@ -18,7 +18,7 @@ const MAX_IMPORT_BYTES=1024*1024;
 const TEXT_TARGETS={'project-context':['project','context'],'common-instructions':['commonInstructions'],
   ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-doc-'+id,['agents',id,'roleDocument']]]))};
 
-let state=createStage1Defaults(),storage=null,saveBlocked=false,startNotice=null;
+let state=createStage1Blank(),storage=null,saveBlocked=false,startNotice=null;
 // What this page last read from or wrote to STAGE1_STORAGE_KEY. Another tab that writes the key makes
 // this page stale: it stops saving, so its older settings never overwrite the other tab's newer ones.
 let lastStored=null,staleTab=false;
@@ -44,7 +44,7 @@ function load(){
   if(!storage){startNotice='이 브라우저에서는 설정을 저장할 수 없습니다.';return;}
   lastStored=raw;
   if(raw===null)return;
-  try{state=normalizeStage1State(JSON.parse(raw));return;}catch{state=createStage1Defaults();}
+  try{state=normalizeStage1State(JSON.parse(raw));return;}catch{state=createStage1Blank();}
   // Keep what could not be read before anything overwrites it.
   if(!keepUnreadable(raw)){saveBlocked=true;startNotice='저장된 설정을 읽지 못했습니다. 그 내용을 지키려고 이 화면의 설정은 저장하지 않습니다.';return;}
   try{storage.removeItem(STAGE1_STORAGE_KEY);lastStored=null;}catch{}
@@ -108,9 +108,9 @@ function notify(visual,spoken=visual){
 function selectedTemplate(){
   return state.mode==='template'?templates.find(item=>item?.id===state.templateId)??null:null;
 }
-/** The agents the page shows in 04 and the download uses. */
+/** The agents the page shows in 04 and the download uses (none until the work mode and the count or template are chosen). */
 function agentIds(){
-  if(state.mode==='custom')return AGENT_IDS.slice(0,state.agentCount);
+  if(state.mode==='custom')return state.agentCount?AGENT_IDS.slice(0,state.agentCount):[];
   const template=selectedTemplate();
   return Array.isArray(template?.agents)?template.agents.map(agent=>agent.id).filter(id=>AGENT_IDS.includes(id)):[];
 }
@@ -120,7 +120,7 @@ function roleName(id){
 }
 const folderName=()=>folderNameError(state.project.name)?null:state.project.name;
 
-/** The id of the text control or select for a validateStage1 field; null for os and templateId (radios). */
+/** The id of the text control or select for a validateStage1 field; null for the radio groups (os, mode, templateId, agentCount). */
 function controlId(field){
   const fixed={'project.name':'project-name','project.context':'project-context','commonInstructions':'common-instructions'}[field];
   if(fixed)return fixed;
@@ -129,16 +129,20 @@ function controlId(field){
 }
 function controlFor(field){
   if(field==='os')return $('os-'+(state.os??'macos'));
+  if(field==='mode')return $('mode-template');
+  if(field==='agentCount')return $('count-1');
   if(field==='templateId')return templateRadios.find(radio=>radio.checked)??templateRadios[0]??$('mode-custom');
   const id=controlId(field);
   return id?$(id):null;
 }
-// The inline error under each control (`<id>-error`, linked by aria-describedby); none for the CLI select,
-// which cannot hold a wrong value. The empty template list already says what to do, so it has none either.
-const INLINE_ERRORS=['os-error','project-name-error','project-context-error','template-error',
-  ...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`]),'common-instructions-error',...AGENT_IDS.map(id=>`model-${id}-error`)];
+// The inline error under each control or group (`<id>-error`, linked by aria-describedby). The empty template
+// list already says what to do, so it has none.
+const INLINE_ERRORS=['os-error','project-name-error','project-context-error','mode-error','template-error','count-error',
+  ...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`]),'common-instructions-error',...AGENT_IDS.flatMap(id=>[`cli-${id}-error`,`model-${id}-error`])];
 function inlineErrorId(field){
   if(field==='os')return 'os-error';
+  if(field==='mode')return 'mode-error';
+  if(field==='agentCount')return 'count-error';
   if(field==='templateId')return templates.length?'template-error':null;
   const id=controlId(field),box=id&&id+'-error';
   return INLINE_ERRORS.includes(box)?box:null;
@@ -159,7 +163,7 @@ function applyValues(){
   set('project-name',state.project.name);set('project-context',state.project.context);set('common-instructions',state.commonInstructions);
   for(const id of AGENT_IDS){
     const agent=state.agents[id];
-    set('role-name-'+id,agent.roleName);set('role-doc-'+id,agent.roleDocument);set('cli-'+id,agent.cli);set('model-'+id,agent.model);
+    set('role-name-'+id,agent.roleName);set('role-doc-'+id,agent.roleDocument);set('cli-'+id,agent.cli??'');set('model-'+id,agent.model);
   }
 }
 
@@ -221,33 +225,36 @@ function renderForm(){
   $('mode-template').checked=state.mode==='template';$('mode-custom').checked=state.mode==='custom';
   for(const count of [1,2,3,4])$('count-'+count).checked=state.agentCount===count;
   for(const radio of templateRadios)radio.checked=state.mode==='template'&&radio.value===state.templateId;
-  for(const id of AGENT_IDS){const cli=$('cli-'+id);if(cli.value!==state.agents[id].cli)cli.value=state.agents[id].cli;}
+  for(const id of AGENT_IDS){const cli=$('cli-'+id),value=state.agents[id].cli??'';if(cli.value!==value)cli.value=value;}
 
   const name=state.project.name;
   setText($('folder-preview-name'),(folderNameError(name)?'프로젝트 이름':name)+'/');
 
-  const template=state.mode==='template',custom=!template;
+  const template=state.mode==='template',custom=state.mode==='custom';
   $('template-pane').hidden=!template;$('custom-pane').hidden=!custom;
   $('template-empty').hidden=!template||templates.length>0;
   $('template-list').hidden=!template||templates.length===0;
   renderTemplateDetail();
-  AGENT_IDS.forEach((id,index)=>{$('role-card-'+id).hidden=!(custom&&index<state.agentCount);});
+  AGENT_IDS.forEach((id,index)=>{$('role-card-'+id).hidden=!(custom&&index<(state.agentCount??0));});
 
   const ids=agentIds();
   $('agents-empty').hidden=ids.length>0;
+  setText($('agents-empty'),template?'템플릿을 고르면 담당이 표시됩니다.':custom?'담당 수를 고르면 담당이 표시됩니다.':'작업 방식을 고르면 담당이 표시됩니다.');
   for(const id of AGENT_IDS){
     $('agent-card-'+id).hidden=!ids.includes(id);
     setText($('agent-role-'+id),roleName(id));
-    const claude=state.agents[id].cli==='claude',model=$('model-'+id);
+    const cli=state.agents[id].cli,claude=cli==='claude',model=$('model-'+id);
     // Only on a change: rewriting `list` while typing would close the browser's suggestion popup.
     if(claude&&model.getAttribute('list')!=='claude-model-aliases')model.setAttribute('list','claude-model-aliases');
     else if(!claude&&model.getAttribute('list')!==null)model.removeAttribute('list');
-    setText($('model-help-'+id),claude?'목록의 sonnet·opus·haiku나 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.':'Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.');
+    setText($('model-help-'+id),claude?'목록의 sonnet·opus·haiku나 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.'
+      :cli?'Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.':'CLI를 고른 뒤 그 CLI의 모델 ID를 적습니다. 비워 두면 CLI 기본 모델입니다.');
   }
 }
 
 function renderTree(){
-  const paths=listStage1Paths(state,{templates}),key=paths.join('\n');
+  // Without a work mode no agent is shown, whatever count an old save may hold.
+  const paths=listStage1Paths(state.mode?state:{...state,agentCount:null},{templates}),key=paths.join('\n');
   setText($('file-count'),paths.length+'개 파일');
   if(key===renderedTree)return;
   renderedTree=key;
@@ -301,6 +308,53 @@ function renderValidation(errors){
   invalidControls=invalid;
 }
 
+// 설정 진행: each validateStage1 field belongs to one of the four steps. A step is done when none of its fields
+// has an error (a missing choice is one) and, for 04, when there are agents to set; 4/4 is then exactly "no
+// error", so the ZIP can be made. The panel is not a live region: it is read where it is, never announced.
+const STEPS=[
+  {key:'os',owns:field=>field==='os'},
+  {key:'project',owns:field=>field.startsWith('project.')},
+  {key:'workflow',owns:field=>['mode','templateId','agentCount','commonInstructions'].includes(field)||/^agents\.[ABCD]\.role/.test(field)},
+  {key:'agents',owns:field=>/^agents\.[ABCD]\.(cli|model)$/.test(field)},
+];
+function stepValue(key,ids){
+  if(key==='os')return state.os?OS_LABELS[state.os]:'아직';
+  if(key==='project')return folderName()??'아직';
+  if(key==='workflow')return state.mode==='template'?String(selectedTemplate()?.name??'템플릿'):state.mode==='custom'?'직접 작성':'아직';
+  return ids.length?ids.length+'명':'아직';
+}
+function renderProgress(errors){
+  const ids=agentIds(),done=STEPS.map(step=>!errors.some(error=>step.owns(error.field))&&(step.key!=='agents'||ids.length>0));
+  const count=done.filter(Boolean).length;
+  STEPS.forEach((step,index)=>{
+    const flag=String(done[index]);
+    $('progress-'+step.key).dataset.done=flag;
+    $('ws-'+step.key).dataset.done=flag;
+    setText($(`progress-${step.key}-value`),stepValue(step.key,ids));
+    setText($(`progress-${step.key}-mark`),done[index]?'완료':'남음');
+  });
+  $('progress-panel').dataset.done=String(count);
+  $('progress-donut').dataset.done=String(count);
+  setText($('progress-count'),count+'/4');
+  setText($('progress-title'),count===4?'다운로드 준비 완료':`${4-count}단계 남음`);
+  setText($('progress-note'),count===4?'ZIP 다운로드를 누르면 받습니다.':'01~04를 모두 고르면 ZIP을 받을 수 있습니다.');
+  // Still pressable while incomplete: a press lists what is missing and moves to it.
+  const button=$('download-zip');
+  if(count===4)button.removeAttribute('aria-disabled');else button.setAttribute('aria-disabled','true');
+}
+/** The fetch-style summary under the OS cards (aria-hidden; it repeats what the page says elsewhere). */
+function renderFetch(){
+  const os=state.os,ids=agentIds();
+  $('fetch-empty').hidden=Boolean(os);$('fetch-body').hidden=!os;
+  if(!os)return;
+  setText($('fetch-host'),os);
+  setText($('fetch-os'),OS_LABELS[os]);
+  $('fetch-cmd').hidden=os!=='windows';
+  setText($('fetch-window'),os==='macos'?'./workflow를 실행한 앱 (Terminal · Ghostty)':'Windows 기본 터미널');
+  const clis=ids.map(id=>state.agents[id].cli);
+  setText($('fetch-agents'),!ids.length?'아직 안 고름':`${ids.length}명 · `+(clis.every(Boolean)?[...new Set(clis)].map(cli=>CLI_LABELS[cli]).join(', '):'CLI 아직 안 고름'));
+}
+
 /** What the ZIP holds for the current settings (null while they cannot be downloaded). */
 function downloadKey(){
   try{return JSON.stringify(resolveStage1(state,{templates}));}catch{return null;}
@@ -335,7 +389,10 @@ function renderNextSteps(){
 function render(){
   renderForm();
   renderTree();
-  renderValidation(errorsNow());
+  const errors=errorsNow();
+  renderValidation(errors);
+  renderProgress(errors);
+  renderFetch();
   renderNextSteps();
 }
 function changed(){save();render();}
@@ -440,10 +497,11 @@ function onChange(event){
   if(target?.id==='text-file'){importFile(target);return;}
   if(target?.type==='radio'&&!target.checked)return;
   if(target?.name==='target-os'&&OS_CHOICES.includes(target.value))state.os=target.value;
-  else if(target?.name==='workflow-mode')state.mode=target.value==='template'?'template':'custom';
+  else if(target?.name==='workflow-mode'&&['template','custom'].includes(target.value))state.mode=target.value;
   else if(target?.name==='agent-count'&&['1','2','3','4'].includes(target.value))state.agentCount=Number(target.value);
   else if(target?.name==='template-id'){state.mode='template';state.templateId=target.value;}
-  else if(/^cli-[ABCD]$/.test(target?.id??'')&&CLI_CHOICES.includes(target.value))state.agents[target.id.at(-1)].cli=target.value;
+  // The empty first option (CLI 고르기) takes the choice back.
+  else if(/^cli-[ABCD]$/.test(target?.id??'')&&(CLI_CHOICES.includes(target.value)||target.value===''))state.agents[target.id.at(-1)].cli=target.value||null;
   else return;
   changed();
 }
