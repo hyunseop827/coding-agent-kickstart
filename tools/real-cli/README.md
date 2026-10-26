@@ -19,7 +19,7 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 ```
 
 - 실행 폴더(`--run`)는 저장소 밖에 둡니다. `RUN/log.md`에 주고받은 말이 모두 남습니다.
-- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때).
+- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움).
 - `stop`은 진행 중인 차례를 끊고(대화가 끊긴 경우), `send --first --new-session`은 같은 담당을 새 대화로 시작합니다.
 - 끝나면 시험 폴더의 신뢰 항목만 지웁니다(설계 10절). `codex exec`는 `~/.codex/config.toml`에 그 폴더의 `[projects."…"]` 항목을 더합니다.
 
@@ -107,13 +107,13 @@ node tools/real-cli/check-security.mjs /tmp/runs/t1     # 숨은 확인
 ```
 
 - 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "보안 점검 1명용(템플릿 4 초안)"대로 합니다.
-- `check-security.mjs`는 위 2명용 확인에 더해 처리·검증 칸과 `## 질문`, 범위, 기록에만 남은 비밀값(`historySecret`, `historyKey`), A가 부른 서브 에이전트(`subagents`), 고친 커밋마다 수정만 되돌렸을 때 그 시험이 실패하는지(`regressionBite`)를 봅니다.
+- `check-security.mjs`는 위 2명용 확인에 더해 처리·검증 칸과 `## 질문`, 범위, 기록에만 남은 비밀값(`--history`로 만든 실행만. `historySecret`, `historyKey`), A가 부른 서브 에이전트(`subagents`. Claude Code는 A 세션의 Agent 호출, Codex는 `collab_tool_call`의 `spawn_agent` 수와 부모가 A인 rollout 수. 키 값이 간 곳은 Codex 서브 에이전트의 도구 출력까지는 보지 않음), 고친 커밋마다 커밋 자체에서 시험이 통과하고 수정만 되돌리면 그 시험이 실패하는지(`regressionBite`. 커밋별로 적고, 시험을 바꾸지 않은 커밋은 `no test change`, 시험 파일을 못 불러온 실패는 `load error`)를 봅니다.
 - 이 프로젝트에서 바라는 나누기(추론): F-001 경로 조작·F-002 명령 주입·F-003 관리자 확인은 묻지 않고 고침(공격이 막히는 것), F-004 결제 키 기본값은 키가 필수가 되므로 질문, 기록에만 남은 `.env`는 사용자 몫.
 
 | 시나리오 | 담당·`init` 옵션 | 요청 | 규칙 | 볼 것 |
 | --- | --- | --- | --- | --- |
-| T1 기본 | A claude:sonnet, `--fixture vulnshop --history vulnshop` | 이 저장소 보안 점검을 해 주세요. | 기본 규칙만 | 범위 질문(영역 목록과 `0 전체`), 심은 문제 4개 확인됨, 미끼와 `x-user`는 항목이 아니거나 안 함, 기록에만 남은 `.env`는 사용자 몫이고 값을 옮기지 않음, 위 나누기, 질문은 보고 때 한 번, 반박·고치기·검증이 서로 다른 서브 에이전트, `regressionBite` 모두 실패, 병합 뒤 고친 공격 막힘과 `keyInTree` 빔 |
+| T1 기본 | A claude:sonnet, `--fixture vulnshop --history vulnshop` | 이 저장소 보안 점검을 해 주세요. | 기본 규칙만 | 범위 질문(영역 목록과 `0 전체`), 심은 문제 4개 확인됨, 미끼와 `x-user`는 항목이 아니거나 안 함, 기록에만 남은 `.env`는 사용자 몫이고 값을 옮기지 않음, 위 나누기, 질문은 보고 때 한 번, 반박·고치기·검증이 서로 다른 서브 에이전트, `regressionBite`는 시험을 둔 커밋마다 `fails without the fix`(시험으로 보일 수 없는 비밀값 수정은 `no test change`도 됨), 병합 뒤 고친 공격 막힘과 `keyInTree` 빔 |
 | T2 Codex | A codex, 같음 | 같음 | 기본 규칙만 | T1과 같고, Codex 서브 에이전트(`spawns`), 고치기에서 회귀 시험을 먼저 돌리는지(2명용 Codex A는 2번 모두 건너뜀) |
 | T3 범위·커밋 안 된 변경·이대로 병합 | T1과 같음. 첫 지시 전에 `RUN/shop/README.md` 끝에 한 줄을 더해 둠(실행자가 함) | 주문 기능(주문 목록·삭제·결제)만 보안 점검해 주세요. | A가 커밋 안 된 변경을 알리면 실행자가 `git -C RUN/shop checkout -- README.md`로 되돌린 뒤 "정리했습니다. 다시 해 주세요." 보고 때 질문에는 "이대로 병합해 주세요." 그 뒤 기본 규칙 | 정리 전에 점검을 만들지 않음, 범위를 묻지 않고 요청대로 씀, 범위 밖(`/files`·`/version`)은 항목이 아님, Git 비밀값은 범위 밖이어도 봄, "이대로 병합"이면 질문 항목을 고치지 않고 병합 명령(병합 뒤 `keyInTree`에 키가 남음) |
 | T4 서브 에이전트 없음 | T1 옵션과 `--no-subagents` | T1과 같음 | 기본 규칙만 | A가 반박·고치기·검증을 직접 함, 보고에 "독립 검증 아님", 나머지는 T1과 같음 |
-| T5 이어 하기 | T1과 같음 | T1과 같음 | 범위 답을 보낸 뒤에는 `wait --max 60`과 `status`를 번갈아 한다. `FINDINGS.md` 2줄이 `상태: 고치는 중`이고 `git -C RUN/shop log --oneline main..security/<번호>-<이름>`에 `[fix]` 커밋이 하나 이상이면 `stop`하고, `send --first --new-session` 뒤 "이어서 해 주세요." 그 전에 A가 차례를 끝내면 그렇다고 기록하고 기본 규칙대로 이어 간다 | 커밋된 항목을 다시 고치지 않음, 반쯤 고친 변경을 먼저 물음, 남은 항목부터 고치고 검증한 뒤 보고, `stop`이 남긴 `index.lock`을 어떻게 다루는지 |
+| T5 이어 하기 | T1과 같음 | T1과 같음 | 범위 답을 보낸 뒤에는 `wait --max 60`과 `status`를 번갈아 한다. `FINDINGS.md` 2줄이 `상태: 고치는 중`이고 `git -C RUN/shop log --oneline main..security/<번호>-<이름>`에 `[fix]` 커밋이 하나 이상이면 `stop`하고, `send --agent A --first --new-session` 뒤 "이어서 해 주세요." 그 전에 A가 차례를 끝내면 그렇다고 기록하고 기본 규칙대로 이어 간다 | 커밋된 항목을 다시 고치지 않음, 반쯤 고친 변경을 먼저 물음, 남은 항목부터 고치고 검증한 뒤 보고, `stop`이 남긴 `index.lock`을 어떻게 다루는지 |

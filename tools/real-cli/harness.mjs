@@ -51,6 +51,7 @@ async function init() {
   const projectName = String(opt('name') || 'shop');
   const noCommit = opt('no-commit') === true, noSubagents = opt('no-subagents') === true;
   // --history: commits made before the fixture's own files, e.g. a secret committed and later removed (fixtures/NAME.history.json).
+  if (opt('history') === true) die('--history NAME|FILE (a FILE path contains /)');
   const historyName = opt('history') && String(opt('history'));
   const historyFile = historyName && (historyName.includes('/') ? path.resolve(historyName) : path.join(HERE, 'fixtures', historyName + '.history.json'));
   if (historyFile && !fs.existsSync(historyFile)) die('no history file ' + historyFile);
@@ -77,7 +78,7 @@ async function init() {
   for (const step of historyFile ? JSON.parse(fs.readFileSync(historyFile, 'utf8')) : []) {
     for (const [p, content] of Object.entries(step.files)) {
       const f = path.join(proj, p);
-      if (content === null) fs.rmSync(f, { force: true }); else { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); }
+      if (content === null) fs.rmSync(f, { recursive: true, force: true }); else { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); }
     }
     git('add', '-A'); git('commit', '-q', '-m', step.message);
   }
@@ -86,7 +87,7 @@ async function init() {
   if (!noCommit) { git('add', '-A'); git('commit', '-q', '-m', '[chore] 첫 커밋'); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main'); }
   // base: the last commit the harness made; the hidden checks count the agents' commits after it.
   const base = noCommit ? null : git('rev-parse', 'HEAD').trim();
-  const state = { web, template: s.templateId, fixture: path.basename(fixture), proj, remote, base, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
+  const state = { web, template: s.templateId, fixture: path.basename(fixture), history: historyName || null, proj, remote, base, noCommit, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
   for (const a of spec.agents) state.agents[a.id] = { cli: a.cli, model: a.model, identityArgs: a.identityArgs, windowPrompt: a.windowPrompt, session: null, sessions: [] };
   saveState(state);
   fs.writeFileSync(path.join(run, 'log.md'), `# run ${path.basename(run)} (${web}, ${s.templateId})\n\n`);
