@@ -392,13 +392,15 @@ for (const [label, options] of Object.entries(viewports)) {
         // At rest 설정 진행 starts on the same line as 01 개발 OS.
         assert.equal(await page.evaluate(() => document.querySelector('#progress-panel').getBoundingClientRect().top - document.querySelector('#os-section').getBoundingClientRect().top), 0, '설정 진행 and 01 개발 OS start on one line');
         await page.evaluate(() => scrollTo(0, 600));
-        // The three windows of the stuck column share one width: 설정 진행 keeps the same scrollbar gutter as the part
-        // that scrolls, so a scrollbar that takes space (Windows, macOS with a mouse) narrows all of them alike.
+        // The three windows of the stuck column end where the page does (the intro above, the top bar, the bottom bar):
+        // the scroll part hides its scrollbar and keeps no gutter, so a scrollbar that takes space (Windows, macOS with
+        // a mouse) does not make the column one scrollbar narrower than the page.
         assert.deepEqual(await page.evaluate(() => {
-          const gutter = selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.scrollbarGutter, style.scrollbarWidth]; };
+          const scrollbar = selector => { const style = getComputedStyle(document.querySelector(selector)); return [style.scrollbarGutter, style.scrollbarWidth]; };
+          const pageRight = document.querySelector('.workspace').getBoundingClientRect().right;
           const edges = ['#progress-panel', '.export-panel', '#next-steps'].map(selector => { const box = document.querySelector(selector).getBoundingClientRect(); return [box.left, box.right]; });
-          return {gutters:[gutter('.progress-wrap'), gutter('.export-scroll')], edges:edges.every(edge => edge[0] === edges[0][0] && edge[1] === edges[0][1])};
-        }), {gutters:[['stable', 'thin'], ['stable', 'thin']], edges:true});
+          return {scrollbars:[scrollbar('.progress-wrap')[0], scrollbar('.export-scroll')], sameWidth:edges.every(edge => edge[0] === edges[0][0] && edge[1] === edges[0][1]), pageEdge:Math.abs(edges[0][1] - pageRight) < 0.5};
+        }), {scrollbars:['auto', ['auto', 'none']], sameWidth:true, pageEdge:true});
         // In view: inside the screen, below the top bar, not under anything, and inside the column's visible box.
         const progressShown = () => page.evaluate(() => {
           const title = document.querySelector('#progress-title').getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect(), column = document.querySelector('.export-column').getBoundingClientRect();
