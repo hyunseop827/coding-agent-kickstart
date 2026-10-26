@@ -111,6 +111,7 @@
 
 한 줄에 한 건, 최신이 위입니다.
 
+- 2026-10-26 [docs] a0cd1f3(템플릿 4 사이트) push(사용자가 맡김)·배포 뒤 확인 통과: 보안 헤더 7개 값까지 같음·HSTS 없음, `_headers` 404, 공개 파일 17개가 로컬 빌드와 바이트까지 같음, 사이트가 `security-review`를 줌. CI 네 job 통과
 - 2026-10-26 [feature] 템플릿 4 "보안 점검"을 사이트에 넣음(사용자 결정: 하네스 확인 뒤, 창 확인 없이): 담당 1명 A 점검·수정, 범위 질문과 보고 때 질문 한 번, 반박·고치기·검증은 서브 에이전트. 시나리오 7, 설계 10절 27, 하네스 결과 표 27, 기본 권한 모드 실제 창과 Windows는 사용자가 할 확인 M6·W6(공개 전)
 - 2026-10-26 [chore] 실제 CLI 하네스: 템플릿 4를 담당 1명으로 다시 쓴 초안(저장소 밖) 확인용으로 `init --history`(Git 기록에만 남은 `.env`), 숨은 확인에 처리·검증 칸·질문·범위·기록 속 비밀값·서브 에이전트 수(Claude Agent 호출, Codex `collab_tool_call`·부모 rollout)·커밋별 regressionBite를 더함(검토 1회 반영). T1~T5와 Codex 재실행 6번 모두 병합까지 감(실제 CLI). 결과는 초안 폴더 README
 - 2026-10-26 [docs] UI 라이싱 시안 5개(Hyprland·Catppuccin, i3·Gruvbox, Nord, Tokyo Night, Rosé Pine)를 참고용으로 `docs/mockups/ricing-2026-10-26/`에 보관(사용자 요청). 사용자 선택: 1번 바탕에 4번 같은 설정 진행 대시보드
