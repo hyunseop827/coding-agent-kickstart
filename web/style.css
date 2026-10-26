@@ -226,12 +226,14 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
    when it does not fit, so focus, the mouse wheel or a long error list move the files and the start guide, not
    설정 진행. The column ends 72px above the screen's bottom so the footer at the end of the page does not push it
    under the top bar. The scroll part's padding keeps the title chips and focus rings inside it, its scroll-padding
-   stops a focused control clear of the faded edges, and its edges fade out only where content is cut (the top fade
-   is long enough to melt a scrolled-off panel bottom). The file tree gets shorter on short screens so ZIP 다운로드
-   fits under 설정 진행 without scrolling (from about 720px high). Screens too low for this do not stick (below). */
+   stops a focused control clear of the faded edges, and its edges fade out only where content is cut. The top fade
+   is longer than the empty bottom of 가져갈 파일, so a nearly scrolled-off panel still shows its last line above its
+   border instead of an empty bar. The file tree gets shorter on short screens so ZIP 다운로드 fits under 설정 진행
+   without scrolling (from about 720px high), and leaves room for the 시작 안내 title to show in the bottom fade (from
+   about 770px high), so the column does not look as if it ends there. Screens too low for this do not stick (below). */
 .export-column{position:sticky;top:calc(var(--bar-space) - 16px);align-self:start;display:flex;flex-direction:column;gap:0;min-width:0;max-height:calc(100vh - var(--bar-space) - 72px);margin:0 -14px;padding:16px 0 0}
 .export-column>.progress-panel{flex:none;margin:0 14px}
-.export-scroll{display:flex;flex-direction:column;gap:30px;flex:1 1 auto;min-height:0;overflow-y:auto;padding:40px 14px 24px;scroll-padding:34px 0 30px;-webkit-mask-image:linear-gradient(transparent,var(--bg) 24px,var(--bg) calc(100% - 18px),transparent);mask-image:linear-gradient(transparent,var(--bg) 24px,var(--bg) calc(100% - 18px),transparent)}
+.export-scroll{display:flex;flex-direction:column;gap:30px;flex:1 1 auto;min-height:0;overflow-y:auto;padding:56px 14px 24px;scroll-padding:50px 0 30px;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent;-webkit-mask-image:linear-gradient(transparent,var(--bg) 40px,var(--bg) calc(100% - 18px),transparent);mask-image:linear-gradient(transparent,var(--bg) 40px,var(--bg) calc(100% - 18px),transparent)}
 /* The scroll part has 14px at each side, so the column's panels get a shadow that fits in it (a wider one is cut
    into a hard vertical line at the edges). */
 .export-column .panel{box-shadow:0 6px 12px var(--shadow)}
@@ -264,10 +266,11 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .chip-button::before{content:"\f06e  ";content:"\f06e  "/"";color:var(--blue)}
 .chip-button:hover{border-color:var(--accent)}
 /* When the tree is cut short, its last visible row fades out over the bottom padding instead of ending in a hard cut;
-   when it fits, that padding is all the fade covers. */
-.file-tree{font-size:11px;line-height:1.9;overflow-wrap:anywhere;max-height:clamp(108px,calc(100vh - 624px),320px);overflow:auto;padding:6px 0 16px;scroll-padding:8px 0 16px;-webkit-mask-image:linear-gradient(var(--bg) calc(100% - 16px),transparent);mask-image:linear-gradient(var(--bg) calc(100% - 16px),transparent)}
+   when it fits, that padding is all the fade covers. The right padding and the bottom scroll-padding keep a focused
+   folder's ring (6px outside it) inside the tree and clear of the fade. */
+.file-tree{font-size:11px;line-height:1.9;overflow-wrap:anywhere;max-height:clamp(108px,calc(100vh - 680px),320px);overflow:auto;padding:6px 8px 24px 0;scroll-padding:8px 0 24px;-webkit-mask-image:linear-gradient(var(--bg) calc(100% - 16px),transparent);mask-image:linear-gradient(var(--bg) calc(100% - 16px),transparent)}
 /* While the list of missing items shows, the tree gives it room, so ZIP 다운로드 stays in view under 설정 진행 (with
-   7 items from about 820px high; below that the part under 설정 진행 scrolls). The list has no scroll box of its own:
+   7 items from about 840px high; below that the part under 설정 진행 scrolls). The list has no scroll box of its own:
    a scroll box without a focusable item cannot be scrolled by keyboard in every browser. */
 .export-panel:has(#validation-errors:not([hidden])) .file-tree{max-height:72px}
 .tree-root{font-weight:700;color:var(--magenta);margin-bottom:8px;font-size:12px}
@@ -324,7 +327,7 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 /* On a narrow screen a bottom toast (up to 90vw wide) covers the text and buttons under it, so it shows at the top.
    It has nothing to press, so clicks pass through it, and the skip link stays above it. */
 .toast{pointer-events:none}
-dialog{background:var(--surface);color:var(--ink);border:2px solid var(--line);border-radius:var(--radius);padding:26px;width:min(92vw,620px);max-height:85vh;overflow:auto}
+dialog{background:var(--surface);color:var(--ink);border:2px solid var(--line);border-radius:var(--radius);padding:26px;width:min(92vw,620px);max-height:85vh;overflow:auto;scroll-padding:12px 0}
 dialog::backdrop{background:var(--overlay)}
 .dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:24px}
 .dialog-heading h2{font-size:17px}
@@ -338,7 +341,7 @@ dialog::backdrop{background:var(--overlay)}
 .guide-steps pre{background:var(--input);border-radius:8px;padding:12px;color:var(--green);font-size:12px}
 .preview-dialog{width:min(94vw,1080px);padding:24px}
 .preview-layout{display:grid;grid-template-columns:minmax(180px,30%) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;height:65vh}
-#preview-files{padding:8px;overflow:auto;border-right:1px solid var(--line)}
+#preview-files{padding:8px;overflow:auto;scroll-padding:8px 0;border-right:1px solid var(--line)}
 .preview-file{display:block;max-width:100%;width:100%;background:none;border:0;border-radius:6px;text-align:left;font-size:11px;color:var(--muted);padding:9px 8px;overflow-wrap:anywhere}
 .preview-file.active{background:var(--select-bg);color:var(--accent)}
 .preview-content{min-width:0;overflow:auto;background:var(--input)}

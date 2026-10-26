@@ -392,6 +392,13 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.keyboard.press('Tab');
         assert.equal(await focusedId(page), 'copy-command');
         assert.equal(await progressShown(), true, 'focus on the start guide copy button');
+        // A nearly scrolled-off 가져갈 파일 does not leave an empty bar under 설정 진행: the top fade is longer than the
+        // panel's empty bottom, so where its bottom border is drawn clearly its last line shows too.
+        assert.deepEqual(await page.evaluate(() => {
+          const box = document.querySelector('.export-scroll'), top = box.getBoundingClientRect().top, fade = parseFloat(getComputedStyle(box).maskImage.match(/([\d.]+)px/)[1]);
+          const end = document.querySelector('.export-panel').getBoundingClientRect().bottom - top, line = document.querySelector('#save-state').getBoundingClientRect().bottom - top;
+          return {emptyBottomInFade:end - line <= fade - 12, lineShown:end < fade || line >= 12};
+        }), {emptyBottomInFade:true, lineShown:true});
         await page.keyboard.press('Shift+Tab');
         assert.equal(await focusedId(page), 'download-zip');
         assert.equal(await progressShown(), true, 'focus back on ZIP 다운로드');
@@ -402,6 +409,16 @@ for (const [label, options] of Object.entries(viewports)) {
         for (let tick = 0; tick < 8; tick++) await page.mouse.wheel(0, 250);
         await page.waitForFunction(() => { const box = document.querySelector('.export-scroll'); return box.scrollTop >= box.scrollHeight - box.clientHeight - 1; });
         assert.equal(await progressShown(), true, 'after the wheel scrolled the column to its end');
+        // A focused folder in the file tree keeps its whole focus ring inside the tree and clear of its bottom fade.
+        await page.locator('#file-tree summary').first().focus();
+        assert.equal(await page.evaluate(() => {
+          const tree = document.querySelector('#file-tree'), box = tree.getBoundingClientRect(), row = document.activeElement.getBoundingClientRect();
+          return row.left - 6 >= box.left + tree.clientLeft && row.right + 6 <= box.left + tree.clientLeft + tree.clientWidth && row.bottom + 6 <= box.top + tree.clientTop + tree.clientHeight - 16;
+        }), true, 'the focused folder ring is inside the tree');
+        // On a common laptop screen the stuck column shows that 시작 안내 follows: its title peeks into the bottom fade.
+        await page.setViewportSize({width:1280, height:800});
+        await page.evaluate(() => { scrollTo(0, 1500); document.querySelector('.export-scroll').scrollTop = 0; });
+        assert.ok(await page.evaluate(() => document.querySelector('.export-scroll').getBoundingClientRect().bottom - document.querySelector('#next-steps-heading').getBoundingClientRect().top) >= 20, '시작 안내 peeks in at 1280x800');
         // A low screen (a phone in landscape, or desktop zoom) has no room under 설정 진행, so nothing sticks there:
         // the focused ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
         await page.setViewportSize({width:844, height:390});
