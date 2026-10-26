@@ -323,7 +323,12 @@ test('설정 진행 follows the four steps to 4/4, the ZIP button becomes availa
   await page.type('project-name','a/b');
   assert.equal(progress(page).steps[1][1],'false','an unusable folder name is not done');
   assert.equal(progress(page).steps[1][2],'아직');
+  // A folder name with non-ASCII text opens Terminal even from Ghostty: the summary says so, as the start guide does.
+  await page.type('project-name','내 앱');
+  assert.equal(page.$('fetch-window').textContent,'Terminal (폴더 이름에 ASCII 밖 글자)');
+  assert.match(page.$('step-windows').textContent,/Ghostty에서 실행해도 Terminal 창/);
   await page.type('project-name','my-app');
+  assert.equal(page.$('fetch-window').textContent,'./workflow를 실행한 앱 (Terminal · Ghostty)');
   // A template sets 03 at once (its roles are fixed) and shows its agents in 04, which need their CLIs.
   await page.choose('mode-template');
   assert.equal(progress(page).steps[2][2],'템플릿');

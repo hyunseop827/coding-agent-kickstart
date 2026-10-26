@@ -377,6 +377,35 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
+    if (label === 'desktop') test('the right column: 설정 진행 stays in view while focus or the mouse wheel moves the files and the start guide', async t => {
+      await withPage(t, options, async ({page, observer}) => {
+        await openGenerator(page);
+        await page.evaluate(() => scrollTo(0, 600));
+        // In view: inside the screen, below the top bar, not under anything, and inside the column's visible box.
+        const progressShown = () => page.evaluate(() => {
+          const title = document.querySelector('#progress-title').getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect(), column = document.querySelector('.export-column').getBoundingClientRect();
+          const hit = document.elementFromPoint(title.left + 4, title.top + title.height / 2);
+          return title.top >= bar.bottom && title.bottom <= innerHeight && title.top >= column.top && title.bottom <= column.bottom && Boolean(hit && document.querySelector('#progress-panel').contains(hit));
+        });
+        assert.equal(await progressShown(), true, 'at the start');
+        await page.locator('#download-zip').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await focusedId(page), 'copy-command');
+        assert.equal(await progressShown(), true, 'focus on the start guide copy button');
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await focusedId(page), 'download-zip');
+        assert.equal(await progressShown(), true, 'focus back on ZIP 다운로드');
+        // The focused control stops clear of the faded edges of the scrolling part.
+        assert.equal(await page.evaluate(() => { const zip = document.querySelector('#download-zip').getBoundingClientRect(), box = document.querySelector('.export-scroll').getBoundingClientRect(); return zip.top - 6 >= box.top + 8 && zip.bottom + 6 <= box.bottom - 18; }), true, 'ZIP 다운로드 and its focus ring are clear of the fades');
+        const column = await page.locator('.export-scroll').boundingBox();
+        await page.mouse.move(column.x + column.width / 2, column.y + column.height / 2);
+        for (let tick = 0; tick < 8; tick++) await page.mouse.wheel(0, 250);
+        await page.waitForFunction(() => { const box = document.querySelector('.export-scroll'); return box.scrollTop >= box.scrollHeight - box.clientHeight - 1; });
+        assert.equal(await progressShown(), true, 'after the wheel scrolled the column to its end');
+        assertCleanRun(observer);
+      });
+    });
+
     test('the theme button cycles system, light and dark, keeps an explicit choice across reloads and tabs, and says the result', async t => {
       await withPage(t, {...options, colorScheme:'dark'}, async ({page, context, observer}) => {
         await openGenerator(page);

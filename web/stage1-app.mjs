@@ -342,6 +342,8 @@ function renderProgress(errors){
   const button=$('download-zip');
   if(count===4)button.removeAttribute('aria-disabled');else button.setAttribute('aria-disabled','true');
 }
+/** Whether the folder name has text outside printable ASCII (the launcher then opens Terminal, not Ghostty). */
+function nonAsciiFolder(){return /[^ -~]/.test(folderName()??'');}
 /** The fetch-style summary under the OS cards (aria-hidden; it repeats what the page says elsewhere). */
 function renderFetch(){
   const os=state.os,ids=agentIds();
@@ -350,7 +352,8 @@ function renderFetch(){
   setText($('fetch-host'),os);
   setText($('fetch-os'),OS_LABELS[os]);
   $('fetch-cmd').hidden=os!=='windows';
-  setText($('fetch-window'),os==='macos'?'./workflow를 실행한 앱 (Terminal · Ghostty)':'Windows 기본 터미널');
+  // The same rule as the start guide: a folder name with non-ASCII text opens Terminal even from Ghostty.
+  setText($('fetch-window'),os!=='macos'?'Windows 기본 터미널':nonAsciiFolder()?'Terminal (폴더 이름에 ASCII 밖 글자)':'./workflow를 실행한 앱 (Terminal · Ghostty)');
   const clis=ids.map(id=>state.agents[id].cli);
   setText($('fetch-agents'),!ids.length?'아직 안 고름':`${ids.length}명 · `+(clis.every(Boolean)?[...new Set(clis)].map(cli=>CLI_LABELS[cli]).join(', '):'CLI 아직 안 고름'));
 }
@@ -381,7 +384,7 @@ function renderNextSteps(){
   // macOS opens them in the app ./workflow runs in (Ghostty, otherwise Terminal); Ghostty asks before each one.
   // A path with non-ASCII text opens Terminal even from Ghostty, as the launcher does: known here for the
   // folder name, not for the folders it is unpacked under.
-  const app=!mac?'':/[^ -~]/.test(folderName()??'')?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
+  const app=!mac?'':nonAsciiFolder()?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
     :'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창)';
   setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
 }

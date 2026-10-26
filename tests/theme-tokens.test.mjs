@@ -17,12 +17,12 @@ const channel=(hex,index)=>parseInt(hex.slice(1+index*2,3+index*2),16)/255;
 const luminance=hex=>{const [r,g,b]=[0,1,2].map(index=>channel(hex,index)).map(value=>value<=.03928?value/12.92:((value+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
 const contrast=(a,b)=>{const [high,low]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (high+.05)/(low+.05);};
 
-// The seven ANSI colors and lavender, pink and teal are text (icons, step numbers, labels) on every page
+// The seven ANSI colors and lavender and teal are text (icons, step numbers, labels) on every page
 // background, cards included. --seg-ink is the letter on a colored segment: the powerline brand (magenta, blue),
 // the step chips (magenta, blue, orange, green), the agent badges (green, magenta, yellow, blue) and a done
 // workspace (green), the template document badge (teal). The toast's icon is cyan on --toast-bg. Colored icons never
 // sit on --select-bg: the copy button and the hovered top-bar buttons are on --input.
-const ANSI=['red','green','yellow','blue','magenta','cyan','orange','lavender','pink','teal'];
+const ANSI=['red','green','yellow','blue','magenta','cyan','orange','lavender','teal'];
 const TEXT_PAIRS=[
   ['ink','bg'],['ink','surface'],['ink','input'],['ink','toast-bg'],['ink','warn-bg'],['ink','select-bg'],
   ['muted','bg'],['muted','surface'],['muted','select-bg'],['subtle','bg'],['subtle','surface'],['subtle','input'],
