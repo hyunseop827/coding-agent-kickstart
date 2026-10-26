@@ -42,7 +42,7 @@ const FIXTURE_TEMPLATES = [
     ]},
   {id:'solo', name:'혼자 하기', agents:[{id:'A', roleName:'혼자', roleDocument:'혼자 하는 문서'}]},
 ];
-const LIST_LINE = 'export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY,DESIGN_BUILD_SELF_REVIEW,QUICK_MVP]);';
+const LIST_LINE = 'export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY,DESIGN_BUILD_SELF_REVIEW,QUICK_MVP,SECURITY_REVIEW]);';
 
 let server, browser;
 before(async () => {

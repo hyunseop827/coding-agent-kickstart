@@ -12,16 +12,16 @@ const valid=[
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
 
-test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증), template 2 (A 설계·구현·자체 리뷰) and template 3 (A 계획·통합)',()=>{
+test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증), template 2 (A 설계·구현·자체 리뷰), template 3 (A 계획·통합) and template 4 (A 점검·수정)',()=>{
   assert.ok(Array.isArray(STAGE1_TEMPLATES));
   assert.ok(Object.isFrozen(STAGE1_TEMPLATES));
   assert.deepEqual(validateTemplates(STAGE1_TEMPLATES),[]);
   // Only templates the user wrote ship; their text is not checked here beyond the shape.
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
     [['design-build-verify','설계·구현·검증',['A 설계·구현','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 설계·구현·자체 리뷰']],
-      ['quick-mvp','빠른 MVP',['A 계획·통합']]]);
+      ['quick-mvp','빠른 MVP',['A 계획·통합']],['security-review','보안 점검',['A 점검·수정']]]);
   // Templates 1 and 2 share common instructions from section 2 on, letter for letter (docs/STAGE1_DESIGN.md 2.1);
-  // template 3 has its own.
+  // templates 3 and 4 have their own.
   const from=text=>text.slice(text.indexOf('### 2.'));
   const [first,second]=STAGE1_TEMPLATES;
   assert.ok(first.commonInstructions.includes('### 2.')&&second.commonInstructions.includes('### 2.'));
@@ -101,5 +101,7 @@ test('the shipped templates fold to their first role sentences and their common 
     ['A는 설계·구현·리뷰를 모두 하고, 기록 문서와 최종 확인도 A가 쓴다.',sections.replace('1. 차례와 담당','1. 상태와 담당')],
     ['A는 MVP 계획을 사용자와 정하고, 단계 `00`을 직접 한 뒤 나머지 단계를 서브 에이전트에게 맡겨 병합과 통합 확인까지 끝낸다.',
       '1. 담당과 서브 에이전트 · 2. 차수와 이름 · 3. 계획 문서 · 4. Git과 병합'],
+    ['A는 범위를 묻고 보안 후보를 찾은 뒤, 서브 에이전트에게 반박·고치기·검증을 맡겨 끝까지 진행하고 결과와 남은 질문을 한 번에 보고한다.',
+      '1. 하는 일 · 2. 점검과 이름 · 3. 안전 규칙 · 4. 기록 문서 · 5. Git과 병합'],
   ]);
 });
