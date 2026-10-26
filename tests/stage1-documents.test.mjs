@@ -55,13 +55,14 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/\*\*Terminal·Ghostty가 폴더 접근 권한을 물을 때:\*\*/,'./workflow itself may still run in Ghostty');
   // A window CLI that ends with status 0 ends the window, also for an empty-input Ctrl+C (Codex: one press) or
   // Codex's trust-screen Quit; the agent's .command reopens it from a new terminal window as a new conversation.
-  const closed='- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남';
+  // Terminal keeps the ended window unless its profile setting (named as in its Korean UI) closes it.
+  const closed='- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다. Terminal은 설정에 따라 창이 닫히거나 `[프로세스 완료됨]`으로 남습니다(닫히게 하려면 Terminal 설정 → 프로필에서 `기본`으로 표시된 프로필을 고르고, 셸 탭의 `셸 종료 시:`에서 `셸이 완전히 종료된 경우에 닫기`를 고르세요. 영어 화면은 Profiles → Shell → When the shell exits → Close if the shell exited cleanly)';
   const closedRest=' CLI를 끝내는 명령(Claude Code는 `/exit`, Codex는 `/quit`) 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).\n';
   // A window CLI that ends with an error leaves a shell and the notice; its .command starts the agent again,
   // as a child of that shell, so the restarted CLI comes back to it and a second error adds a shell.
-  const restart='- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 닫으려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.\n';
-  assert.ok(mac.includes(closed+'습니다).'+closedRest+restart),'Terminal only for a Korean folder name');
-  assert.ok(ascii.includes(closed+'고, Ghostty는 키를 한 번 더 누르면 닫힙니다).'+closedRest+restart));
+  const restart='- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 끝내려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.\n';
+  assert.ok(mac.includes(closed+'.'+closedRest+restart),'Terminal only for a Korean folder name');
+  assert.ok(ascii.includes(closed+'. Ghostty는 키를 한 번 더 누르면 닫힙니다.'+closedRest+restart));
   for(const clis of [['claude'],['codex','codex']])assert.ok(readmeDocument(resolved({count:clis.length,clis})).includes(closedRest+restart),String(clis));
   assert.doesNotMatch(windows,/CLI가 끝났습니다|runtime\/start|담당 창이 닫히거나|Ctrl\+C/,'Windows windows stay PowerShell');
   // Codex's startup update screen: Update now ends Codex with 0 and so the macOS window (Windows windows stay PowerShell).
@@ -78,16 +79,9 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/셸 별칭\(alias\)으로만 등록된 경우입니다\. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로\(Claude Code는 `~\/\.local\/bin\/claude`, `~\/\.claude\/local\/claude`도 봅니다\)/);
   assert.doesNotMatch(mac,/workflow\.cmd`가 들어 있는|PowerShell|탐색기/);
   assert.match(windows,/\(Windows\)/);assert.match(windows,/cmd\(명령 프롬프트\)에서는 `workflow`/);
-  // The Codex shared-server note is there once when any agent runs Codex (one, several or mixed), never without one.
-  const serverNote=/`codex app-server daemon stop`으로 그 서버를 멈춘 뒤/g;
-  assert.match(mac,/Codex 창을 모두 닫고 터미널에서 `codex app-server daemon stop`으로 그 서버를 멈춘 뒤 다시 `\.\/workflow`를 실행하세요\./);
-  assert.match(windows,/Codex 창을 모두 닫고 cmd\(명령 프롬프트\)에서 `codex app-server daemon stop`으로 그 서버를 멈춘 뒤, 이 폴더에서 다시 실행하세요\(PowerShell은 `\.\/workflow`, cmd는 `workflow`\)\./);
-  for(const text of [mac,windows])assert.match(text,/이 폴더 밖에서 쓰던 Codex 작업\(다른 터미널·IDE\)도 함께 멈추니 먼저 끝내 두세요/);
+  // Launcher-started Codex runs embedded (its -c override), so no README note about Codex's shared server (docs/STAGE1_DESIGN.md 4).
+  for(const os of ['macos','windows'])for(const clis of [['claude','codex'],['codex','codex','codex','codex'],['codex']])assert.doesNotMatch(readmeDocument(resolved({os,count:clis.length,clis})),/app-server|백그라운드 서버|공용 서버/,`${os} ${clis}`);
   assert.match(windows,/cmd\(명령 프롬프트\)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다\(PowerShell에서는/);
-  for(const os of ['macos','windows']){
-    for(const clis of [['claude','codex'],['codex','codex','codex','codex'],['codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).match(serverNote)?.length,1,`${os} ${clis}`);
-    assert.doesNotMatch(readmeDocument(resolved({os,clis:['claude','claude']})),/codex app-server/);
-  }
   assert.match(windows,/PowerShell에서 `\.\/workflow`가 실행되지 않을 때:\*\* `\.\\workflow\.cmd`를 실행하세요/);
   assert.match(windows,/폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd\(명령 프롬프트\)에서 `workflow`를 실행하세요/);
   assert.match(windows,/탐색기의 "압축 풀기"는 `내 프로젝트\\내 프로젝트`처럼 바깥 폴더를 하나 더 만들 수 있습니다\. 그때는 `workflow\.cmd`가 들어 있는 안쪽 `내 프로젝트` 폴더에서 실행하세요/);

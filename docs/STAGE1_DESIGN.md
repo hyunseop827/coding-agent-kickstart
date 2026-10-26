@@ -139,7 +139,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 - `.mjs`와 Node 실행기는 없다.
 - **모든 항목에 Unix 권한**을 기록한다(made by `0x0314`; `workflow`는 0755, 나머지 0644). 이유: macOS `/usr/bin/unzip`은 made by가 FAT인 항목의 한글 이름을 풀지 못한다.
-- **Codex 공용 서버:** Codex(npm 설치 포함)는 백그라운드 서버(`~/.codex/packages/app-server-daemon/…/codex app-server`)를 하나 띄워 같이 쓰고, 그 서버가 뜰 때의 환경이 Codex 명령에 남을 수 있다. 실행기는 서버를 건드리지 않고(사용자의 다른 Codex 작업이 끊기므로), Codex 담당이 있으면 README 문제 해결에 `codex app-server daemon stop`으로 멈추고 다시 실행하는 방법을 둔다.
+- **Codex 공용 서버:** Codex(npm 설치 포함)는 백그라운드 서버(`~/.codex/packages/app-server-daemon/…/codex app-server`)를 하나 띄워 같이 쓰지만, 실행기처럼 `-c`로 설정을 넘기면 그 서버를 쓰지 않고 자기 안에서 돈다(Codex 0.163.0: 화면 경고 `Running without the shared background server: command-line configuration overrides (-c, …) requires embedded mode.`, 서버가 꺼져 있으면 띄우지도 않음). 그래서 담당 창과 정리 세션의 Codex에는 다른 프로그램에서 뜬 서버의 환경이 닿지 않고, 창을 닫으면 함께 끝나므로 README에 서버 안내를 두지 않는다. 실행기는 서버를 건드리지 않는다(사용자의 다른 Codex 작업이 끊기므로).
 - **사용자가 쓴 글은 sh·cmd·ps1 원문에 넣지 않는다.** 원문에는 검증된 토큰(담당 ID, CLI 종류, 모델 ID, 담당 수)과 고정 ASCII 첫 지시·담당 ID 지침만 들어간다.
 - `menu.txt`: 담당 순서대로 `A · <역할 이름> (Claude Code)`(Codex는 `(Codex)`), UTF-8, LF. 실행기는 해석하지 않고 출력만 한다.
 - **빈 설명 표식:** `<!-- workflow-studio:context-empty -->`. 실행기는 이 표식이 `PROJECT_CONTEXT.md` **어디에든** 있으면 비어 있다고 본다. 이유: "한 줄 전체" 규칙은 OS마다 공백·BOM 처리가 달라 판단이 어긋났다. 설명을 정리한 담당은 파일을 다시 쓰며 표식을 지운다.
@@ -207,7 +207,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - 이유:
   - **PATH:** Terminal·Ghostty 창은 `./workflow`의 환경을 물려받지 않는다(앱이 자기 환경으로 창을 연다). npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
   - **CLI를 자식으로 실행:** Terminal·Ghostty는 `.command` 뒤에 `; exit`을 붙여 셸에 입력한다(Ghostty는 파일이 있는 폴더에서 셸을 시작한다). `exec`로 실행하면 어떻게 끝나든 창이 닫히므로, 자식으로 실행하고 종료 코드를 본다.
-  - **0이면 창을 닫고, 아니면 안내와 셸:** 정상 종료는 그 창에서 담당의 일이 끝났다는 뜻이고, 오류는 그 창에서 원인을 보고 다시 시작하려면 셸이 필요하다(사용자 결정, 2026-10-25). 창은 앱 방식대로 끝난다(Terminal은 프로필의 셸 종료 설정에 따라 닫히거나 끝난 채로 남고, Ghostty는 `Process exited. Press any key to close the terminal.` 뒤 키를 누르면 닫힌다). 0: Claude Code `/exit`·빈 입력에서 Ctrl+C 두 번, Codex `/quit`·빈 입력에서 Ctrl+C 한 번·폴더 신뢰 화면의 `Quit`. 0이 아님: Claude Code 신뢰 화면의 `No, exit`(1), 모르는 옵션(Claude Code 1, Codex 2), 없어진 CLI(127). 실제 확인 2026-10-25, Claude Code 2.1.310(공식 설치)·Codex 0.163.0(npm), pty에서.
+  - **0이면 창을 닫고, 아니면 안내와 셸:** 정상 종료는 그 창에서 담당의 일이 끝났다는 뜻이고, 오류는 그 창에서 원인을 보고 다시 시작하려면 셸이 필요하다(사용자 결정, 2026-10-25). 창은 앱 방식대로 끝난다(Terminal은 프로필의 셸 종료 설정에 따라 닫히거나 끝난 채로 남고(설정이 없는 이 Mac 기본 프로필은 남는다. 그래서 macOS README가 `셸이 완전히 종료된 경우에 닫기`를 고르는 방법을 안내한다), Ghostty는 `Process exited. Press any key to close the terminal.` 뒤 키를 누르면 닫힌다). 0: Claude Code `/exit`·빈 입력에서 Ctrl+C 두 번, Codex `/quit`·빈 입력에서 Ctrl+C 한 번·폴더 신뢰 화면의 `Quit`. 0이 아님: Claude Code 신뢰 화면의 `No, exit`(1), 모르는 옵션(Claude Code 1, Codex 2), 없어진 CLI(127). 실제 확인 2026-10-25, Claude Code 2.1.310(공식 설치)·Codex 0.163.0(npm), pty에서.
   - **실수로 끝내도 창이 닫힌다:** Codex는 빈 입력에서 Ctrl+C 한 번에 0으로 끝나므로(신뢰 화면의 `Quit`도 0), 응답이 막 끝난 때 누른 Ctrl+C 한 번에도 창이 끝나고, Terminal이 창을 닫으면 화면의 대화와 CLI가 끝날 때 찍는 이어 하기 안내도 함께 사라진다(Ghostty는 키를 누를 때까지 화면이 남는다). 대화는 CLI 기록에 남지만 맨 `claude --resume`·`codex resume`에는 담당 ID 지침(`--append-system-prompt`·`-c developer_instructions`)과 웹에서 고른 `--model`이 빠지고(추론: 실행할 때마다 주는 플래그), 생성 문서는 resume을 안내하지 않는다(`tests/stage1-documents.test.mjs`가 그 낱말을 막음). 그래서 사용자에게 남는 복구는 그 담당의 `.command`로 새 대화를 시작하는 것이고, 이를 받아들인다. macOS ZIP README 문제 해결의 "담당 창이 닫히거나 끝났을 때"에 정상 종료가 되는 입력(빈 입력의 Ctrl+C, Codex 신뢰 화면의 `Quit`)과 새 터미널 창에서 그 `.command`를 실행하는 방법을 적는다. 이유: 창이 그냥 사라진 사용자가 찾을 항목이 있어야 하고, `./workflow`를 다시 실행하면 다른 담당 창까지 모두 새로 열린다.
   - **Codex 업데이트 화면:** Codex가 시작할 때 새 판을 알리는 화면에서 `Update now`를 고르면 업데이트가 성공한 뒤 첫 지시 전에 0으로 끝나므로 창도 끝난다(추론: Codex 0.163.0 실행 파일에 `Update now (runs …)`·`Update ran successfully! Please restart Codex.` 문구가 있음. 실제로 업데이트해 보지는 않음). 그래서 macOS ZIP README(Codex 담당이 있을 때)에 담당 창에서는 `Skip`을 고르고, 이미 끝났으면 그 담당의 `.command`나 `./workflow`로 다시 열라고 적는다.
   - **안내에 그 담당의 `.command`:** 남은 셸에서 `claude`·`codex`만 입력하면 담당 ID 지침·모델·첫 지시 없이 시작한다. 그 파일은 셸이 있는 프로젝트 폴더에서 상대 경로로 실행되고, 경로에는 검증된 담당 ID만 들어간다. ZIP README 문제 해결에도 같은 방법을 적는다.
@@ -220,7 +220,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - `stage1-config.mjs`의 `AGENT_SESSION_ENV_VARS`에 적힌 에이전트 세션 표식 36개 이름만 지운다(접두어로 지우지 않음. 예: `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_AGENT_SDK_VERSION`, `AI_AGENT`, `CODEX_THREAD_ID`). 사용자 설정·로그인 변수(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_HOME` 등)는 지우지 않는다.
 - `TERM=dumb`이면 `TERM`을, `GIT_EDITOR=true`이면 `GIT_EDITOR`를 지운다. 이유: 둘 다 에이전트 세션이 넣는 값이고 창의 셸을 망가뜨린다.
 - `open`은 두 앱 모두 `env -i PATH=…`로 실행한다. 이유: 아직 떠 있지 않은 앱(Ghostty 밖에서 실행해 Terminal을 띄울 때)은 `open`을 부른 쪽의 환경으로 뜨고, 이후 모든 창이 그것을 물려받는다.
-- ChatGPT 앱에 든 Codex는 공용 백그라운드 서버에서 명령을 실행하는 것으로 보여, 이 정리가 그 명령에는 닿지 않을 수 있다.
+- 실행기는 Codex를 `-c`로 켜므로 Codex는 공용 백그라운드 서버를 쓰지 않고 자기 안에서 명령을 실행해, 이 정리가 그 명령에도 닿는다(4절. ChatGPT 앱에 든 Codex도 같은 Codex라 같다고 본다, 추론).
 
 **`--dry-run`**
 - 파일을 쓰지 않고 Git·CLI·창도 실행하지 않은 채 판단 결과를 `key=value` 줄로 출력한다(시험용).
@@ -362,7 +362,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 **이 Mac에서 확인할 때**
 - 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
 - 확인 중 Claude Code가 스스로 업데이트하지 않게 `DISABLE_AUTOUPDATER=1`로 실행한다.
-- 확인이 끝나면 시험이 띄운 Codex 공용 서버를 멈춘다(4절).
+- 확인에서 `-c` 없이 `codex`를 켜 Codex 공용 서버가 새로 떴으면 끝난 뒤 그 서버를 멈춘다(4절). 확인 전부터 떠 있던 서버는 사용자의 다른 Codex 작업이 쓰므로 그대로 둔다.
 - 확인을 시작하기 전에 Terminal을 종료한다(사용자가 연 창이 있으면 먼저 묻는다). 이유: 이미 떠 있는 Terminal은 처음 뜰 때의 환경을 모든 창에 넘긴다. Ghostty 확인(25)은 떠 있는 Ghostty의 창에서 하고, 그 Ghostty가 에이전트 세션에서 뜨지 않았는지 먼저 본다.
 - 템플릿 흐름(23·24·26)은 창 대신 [tools/real-cli](../tools/real-cli/README.md) 하네스로 같은 대화를 이어 부를 수 있다(권한 질문 화면·창은 못 본다). 입력을 대신 넣는 pty 드라이버는 저장소에 없다.
 - 확인이 끝나면 시험 폴더의 신뢰 항목만 지운다(`~/.claude.json`의 그 폴더 항목, `~/.codex/config.toml`의 그 폴더 `[projects]` 항목). 파일 자체는 지우지 않는다.
