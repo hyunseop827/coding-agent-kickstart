@@ -12,14 +12,16 @@ const valid=[
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
 
-test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증) and template 2 (A 설계·구현·자체 리뷰)',()=>{
+test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증), template 2 (A 설계·구현·자체 리뷰) and template 3 (A 계획·통합)',()=>{
   assert.ok(Array.isArray(STAGE1_TEMPLATES));
   assert.ok(Object.isFrozen(STAGE1_TEMPLATES));
   assert.deepEqual(validateTemplates(STAGE1_TEMPLATES),[]);
   // Only templates the user wrote ship; their text is not checked here beyond the shape.
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
-    [['design-build-verify','설계·구현·검증',['A 설계·구현','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 설계·구현·자체 리뷰']]]);
-  // The two templates share common instructions from section 2 on, letter for letter (docs/STAGE1_DESIGN.md 3.4).
+    [['design-build-verify','설계·구현·검증',['A 설계·구현','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 설계·구현·자체 리뷰']],
+      ['quick-mvp','빠른 MVP',['A 계획·통합']]]);
+  // Templates 1 and 2 share common instructions from section 2 on, letter for letter (docs/STAGE1_DESIGN.md 2.1);
+  // template 3 has its own.
   const from=text=>text.slice(text.indexOf('### 2.'));
   const [first,second]=STAGE1_TEMPLATES;
   assert.ok(first.commonInstructions.includes('### 2.')&&second.commonInstructions.includes('### 2.'));
@@ -92,10 +94,12 @@ test('a folded document shows one line: the first sentence, or the top-level sec
   assert.equal([...headings(Array.from({length:40},(_,i)=>'### 아주 긴 절 제목 '+i).join('\n'))].length,SUMMARY_MAX);
 });
 
-test('the shipped templates fold to their first role sentences and the six common sections',()=>{
+test('the shipped templates fold to their first role sentences and their common sections',()=>{
   const sections='1. 차례와 담당 · 2. 작업 만들기 · 3. 트랙 · 4. 문서 형식 · 5. 병합과 Git · 6. 넘길 말';
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[...template.agents.map(agent=>documentSummary(agent.roleDocument)),documentSummary(template.commonInstructions,{headings:true})]),[
     ['A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.','B는 정식 트랙 작업을 직접 검증한다.',sections],
     ['A는 설계·구현·리뷰를 모두 하고, 기록 문서와 최종 확인도 A가 쓴다.',sections.replace('1. 차례와 담당','1. 상태와 담당')],
+    ['A는 MVP 계획을 사용자와 정하고, 단계 `00`을 직접 한 뒤 나머지 단계를 서브 에이전트에게 맡겨 병합과 통합 확인까지 끝낸다.',
+      '1. 담당과 서브 에이전트 · 2. 차수와 이름 · 3. 계획 문서 · 4. Git과 병합'],
   ]);
 });
