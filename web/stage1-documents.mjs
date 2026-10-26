@@ -19,11 +19,6 @@ const snapshotAgent=(config,agent)=>config.os==='windows'&&agent.cli==='codex';
 const hasSnapshot=config=>config.agents.some(agent=>snapshotAgent(config,agent));
 const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const hasCodex=config=>config.agents.some(agent=>agent.cli==='codex');
-// Codex keeps one shared background server; one that started inside another program keeps that program's
-// environment, which the launcher's clean environment then cannot reach (docs/STAGE1_DESIGN.md 4). On Windows
-// the command goes to cmd: PowerShell runs npm's codex.ps1 first, which the default Restricted policy blocks
-// (the launcher avoids .ps1 shims for the same reason, docs/STAGE1_DESIGN.md 7).
-const codexServer=mac=>`- **Codex 담당이 예상과 다르게 동작하거나, Codex 창을 모두 닫은 뒤에도 파일이 계속 바뀔 때:** Codex는 백그라운드 서버를 하나 띄워 두고 같이 씁니다. 그 서버가 다른 프로그램 안에서 먼저 떴다면 \`./workflow\`가 정리한 환경이 Codex에 닿지 않을 수 있습니다. 이 폴더 밖에서 쓰던 Codex 작업(다른 터미널·IDE)도 함께 멈추니 먼저 끝내 두세요. Codex 창을 모두 닫고 ${mac?'터미널에서 \`codex app-server daemon stop\`으로 그 서버를 멈춘 뒤 다시 \`./workflow\`를 실행하세요.':'cmd(명령 프롬프트)에서 \`codex app-server daemon stop\`으로 그 서버를 멈춘 뒤, 이 폴더에서 다시 실행하세요(PowerShell은 \`./workflow\`, cmd는 \`workflow\`).'} 이 명령이 없다는 오류가 나면 Codex를 업데이트하거나 컴퓨터를 다시 시작한 뒤 실행하세요.`;
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
 // macOS: Codex's startup update screen ends Codex with status 0 after Update now, so the window ends with it
 // (docs/STAGE1_DESIGN.md 6). Windows windows stay PowerShell, so only the macOS README says this.
@@ -150,12 +145,13 @@ export function readmeDocument(config){
     '- **Terminal·Ghostty가 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱(Terminal 또는 Ghostty)이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 그 앱을 허용한 뒤 다시 실행하세요.',
     // Status 0 ends the window script, also for an unintended Ctrl+C on empty input (Codex: one press) or Codex's
     // trust-screen Quit; a closed agent comes back only as a new conversation from its .command (docs/STAGE1_DESIGN.md 6).
-    '- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남'+(ghostty?'고, Ghostty는 키를 한 번 더 누르면 닫힙니다).':'습니다).')+' CLI를 끝내는 명령('+QUIT+') 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).',
+    // Terminal keeps an ended window unless its profile closes on a clean shell exit (labels as in Terminal's Korean UI).
+    '- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다. Terminal은 설정에 따라 창이 닫히거나 `[프로세스 완료됨]`으로 남습니다(닫히게 하려면 Terminal 설정 → 프로필 → 셸의 `셸 종료 시:`에서 `셸이 완전히 종료된 경우에 닫기`를 고르세요)'+(ghostty?'. Ghostty는 키를 한 번 더 누르면 닫힙니다.':'.')+' CLI를 끝내는 명령('+QUIT+') 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).',
     // The window script leaves a shell only when the CLI ends with an error; its notice names the agent's .command.
     // That file run from the shell is the shell's child, so the restarted CLI comes back to the shell (docs/STAGE1_DESIGN.md 6).
     '- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 닫으려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.',
     ...(ghostty?['- **Ghostty가 실행해도 되는지 물을 때:** Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"?`를 묻습니다. Allow를 누르세요. Cancel을 누르면 그 담당의 창은 열리지 않습니다. 그때는 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요. 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).']:[]),
-    ...(hasCodex(config)?[codexServer(mac),CODEX_UPDATE]:[]),
+    ...(hasCodex(config)?[CODEX_UPDATE]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ]:[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. cmd(명령 프롬프트)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다(PowerShell에서는 설치 방법에 따라 CLI가 스크립트 실행 정책 때문에 실행되지 않을 수 있습니다).',
@@ -164,7 +160,6 @@ export function readmeDocument(config){
     '- **폴더 경로에 `[` 또는 `]`가 있다고 멈출 때:** Windows PowerShell 5.1은 실행기 경로의 `[ ]`를 와일드카드로 읽어 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있어서, `workflow`가 PowerShell을 부르기 전에 멈춥니다. 바깥 폴더까지 포함한 경로에 `[ ]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요.',
     '- **폴더 경로가 `\\\\`로 시작한다고 멈출 때:** 네트워크 공유(`\\\\서버\\공유\\…`, 회사에서 문서 폴더를 공유로 옮겨 둔 경우 포함)나 WSL 폴더(`\\\\wsl.localhost\\…`)는 cmd가 현재 폴더로 쓸 수 없어 실행할 수 없습니다. `C:\\work`처럼 드라이브 문자로 시작하는 폴더로 이 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: `Z:`)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.',
     '- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.',
-    ...(hasCodex(config)?[codexServer(mac)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ];
   const files=[
