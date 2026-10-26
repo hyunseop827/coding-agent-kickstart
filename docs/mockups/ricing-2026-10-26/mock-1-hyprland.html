@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Hyprland Mocha Mock</title>
+<style>
+@font-face{font-family:"JBM Nerd";src:url("../../../web/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"JBM Nerd";src:url("../../../web/fonts/JetBrainsMonoNLNerdFontMono-Bold.ttf") format("truetype");font-weight:600 800;font-style:normal;font-display:swap}
+@property --ang{syntax:"<angle>";inherits:false;initial-value:0deg}
+
+/* ── Catppuccin Mocha (dark, main) ───────────────────────────── */
+:root{
+  color-scheme:dark;
+  --crust:#11111b;--mantle:#181825;--base:#1e1e2e;--s0:#313244;--s1:#45475a;--s2:#585b70;--o0:#6c7086;--o2:#9399b2;--sub0:#a6adc8;--sub1:#bac2de;--text:#cdd6f4;
+  --rosewater:#f5e0dc;--flamingo:#f2cdcd;--pink:#f5c2e7;--mauve:#cba6f7;--red:#f38ba8;--maroon:#eba0ac;--peach:#fab387;--yellow:#f9e2af;--green:#a6e3a1;--teal:#94e2d5;--sky:#89dceb;--sapphire:#74c7ec;--blue:#89b4fa;--lavender:#b4befe;
+  --ink:var(--text);--muted:var(--sub0);--subtle:var(--o2);
+  --win:rgba(30,30,46,.86);--bar:rgba(17,17,27,.80);--card:rgba(24,24,37,.78);--chip:#181825;--field:#181825;--field-line:#6c7086;--line:#313244;--line-2:#45475a;
+  --on-accent:#11111b;--shadow:rgba(6,6,12,.55);--overlay:rgba(9,9,15,.72);
+  --ring-idle:#45475a;
+  --wall-a:rgba(203,166,247,.26);--wall-b:rgba(137,180,250,.20);--wall-c:rgba(245,194,231,.15);--wall-d:rgba(148,226,213,.13);--wall-dot:rgba(205,214,244,.06);
+  --tile:#151521;--halo:#7f849c;
+  /* pixel-art inks */
+  --px-g:#a6e3a1;--px-y:#f9e2af;--px-o:#fab387;--px-r:#f38ba8;--px-p:#cba6f7;--px-b:#89b4fa;
+  --px-wr:#f38ba8;--px-wg:#a6e3a1;--px-wb:#89b4fa;--px-wy:#f9e2af;
+  --px-k:#11111b;--px-line:#7f849c;--px-w:#eef0fa;--px-beak:#f9e2af;--px-beak2:#fab387;
+  --font:"JBM Nerd","JetBrainsMono Nerd Font Mono",Menlo,Consolas,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",monospace;
+}
+/* ── Catppuccin Latte (light, optional) — accents darkened so text stays ≥ 4.5:1 ── */
+:root[data-theme=light]{
+  color-scheme:light;
+  --crust:#dce0e8;--mantle:#e6e9ef;--base:#eff1f5;--s0:#ccd0da;--s1:#bcc0cc;--s2:#acb0be;--o0:#8c8fa1;--o2:#5f6279;--sub0:#5c5f77;--sub1:#4c4f69;--text:#4c4f69;
+  --rosewater:#9a4a3c;--flamingo:#a04545;--pink:#a8358f;--mauve:#7629d6;--red:#c11034;--maroon:#b3263a;--peach:#b2470a;--yellow:#8a5a0f;--green:#2e7a1f;--teal:#0f716e;--sky:#04679b;--sapphire:#13708a;--blue:#1a56d6;--lavender:#4a5bd6;
+  --ink:#4c4f69;--muted:#5c5f77;--subtle:#5f6279;
+  --win:rgba(239,241,245,.90);--bar:rgba(239,241,245,.86);--card:rgba(255,255,255,.62);--chip:#ffffff;--field:#ffffff;--field-line:#8c8fa1;--line:#ccd0da;--line-2:#bcc0cc;
+  --on-accent:#ffffff;--shadow:rgba(76,79,105,.18);--overlay:rgba(76,79,105,.45);
+  --ring-idle:#bcc0cc;
+  --wall-a:rgba(136,57,239,.16);--wall-b:rgba(30,102,245,.14);--wall-c:rgba(234,118,203,.14);--wall-d:rgba(23,146,153,.12);--wall-dot:rgba(76,79,105,.08);
+  --tile:#e6e9ef;--halo:#8c8fa1;
+  --px-g:#40a02b;--px-y:#df8e1d;--px-o:#fe640b;--px-r:#d20f39;--px-p:#8839ef;--px-b:#1e66f5;
+  --px-wr:#d20f39;--px-wg:#40a02b;--px-wb:#1e66f5;--px-wy:#df8e1d;
+  --px-k:#232634;--px-line:#8c8fa1;--px-w:#ffffff;--px-beak:#f2b33d;--px-beak2:#fe640b;
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-width:thin;scrollbar-color:var(--s2) transparent;scroll-behavior:smooth;scroll-padding-top:110px}
+body{margin:0;min-height:100vh;color:var(--ink);background:var(--crust);font-family:var(--font);font-size:13px;line-height:1.7;-webkit-font-smoothing:antialiased;font-synthesis:none;font-variant-ligatures:none;padding:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,p{margin:0}
+code{font-family:var(--font)}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+:focus-visible{outline:2px solid var(--mauve);outline-offset:3px;border-radius:6px}
+.ico{font-style:normal}
+
+/* mock name tag */
+.mock-label{position:fixed;top:7px;left:50%;transform:translateX(-50%);z-index:200;font-size:11px;line-height:1.5;padding:2px 12px;border-radius:999px;background:var(--crust);color:var(--ink);border:1px solid var(--mauve);white-space:nowrap;box-shadow:0 2px 10px var(--shadow)}
+.mock-label b{color:var(--mauve);font-weight:700}
+
+/* ── wallpaper: pure CSS ── */
+.wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(55vw 55vh at 8% 0%,var(--wall-a),transparent 62%),
+  radial-gradient(45vw 50vh at 100% 12%,var(--wall-b),transparent 60%),
+  radial-gradient(70vw 55vh at 78% 105%,var(--wall-c),transparent 62%),
+  radial-gradient(45vw 45vh at -5% 92%,var(--wall-d),transparent 60%),
+  var(--crust)}
+.wallpaper::before{content:"";position:absolute;inset:0;background-image:radial-gradient(var(--wall-dot) 1px,transparent 1.5px);background-size:22px 22px}
+.wallpaper::after{content:"";position:absolute;left:0;right:0;bottom:0;height:38vh;background:
+  repeating-linear-gradient(0deg,transparent 0 11px,var(--wall-dot) 11px 12px);
+  -webkit-mask:linear-gradient(to top,#000,transparent);mask:linear-gradient(to top,#000,transparent)}
+
+/* ── waybar ── */
+.waybar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:10px;padding:34px 14px 8px;justify-content:space-between}
+/* frosted strip behind the bar, so windows scroll under it blurred (like a layer-shell bar with blur) */
+.waybar::before{content:"";position:absolute;inset:0 0 -18px;z-index:-1;pointer-events:none;background:color-mix(in srgb,var(--crust) 50%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);-webkit-mask:linear-gradient(#000 calc(100% - 30px),transparent);mask:linear-gradient(#000 calc(100% - 30px),transparent)}
+.island{display:flex;align-items:center;gap:6px;height:42px;padding:0 7px;border-radius:999px;background:var(--bar);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 6px 18px var(--shadow);min-width:0}
+.wb-left{flex:0 1 auto}
+.wb-center{flex:0 1 auto;padding:0 16px;font-size:12px;color:var(--muted);overflow:hidden}
+.wb-center .ico{color:var(--lavender);margin-right:8px}
+.wb-center span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-right{flex:0 0 auto}
+
+/* powerline brand: rounded segments, glyph caps */
+.brand{display:inline-flex;align-items:center;height:28px;font-size:12px;font-weight:700;white-space:nowrap}
+.pl{display:inline-flex;align-items:center;height:28px;padding:0 9px;color:var(--on-accent)}
+.pl-glyph{font-size:21.2px;line-height:normal;height:28px;display:inline-flex;align-items:center;font-weight:400}
+.pl-cap{color:var(--mauve)}
+.pl-1{background:var(--mauve);padding-left:3px}
+.pl-12{color:var(--mauve);background:var(--blue)}
+.pl-2{background:var(--blue)}
+.pl-23{color:var(--blue);background:var(--s0)}
+.pl-3{background:var(--s0);color:var(--ink);font-weight:600}
+.pl-3 .ico{color:var(--green)}
+.pl-end{color:var(--s0)}
+.draft-chip{font-size:11px;color:var(--yellow);border:1px dashed var(--yellow);border-radius:999px;padding:0 8px;line-height:20px;margin:0 4px 0 2px;white-space:nowrap}
+
+.workspaces{display:flex;align-items:center;gap:4px;padding:0 2px 0 6px;border-left:1px solid var(--line);margin-left:4px}
+.ws{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;height:26px;min-width:30px;justify-content:center;padding:0 9px;border-radius:999px;font-size:12px;font-weight:600;color:var(--muted);transition:background .25s,color .25s,padding .25s}
+.ws:hover{background:var(--s0);color:var(--ink)}
+.ws-name{display:none;font-weight:600}
+.ws.is-active{background:var(--mauve);color:var(--on-accent);padding:0 13px}
+.ws.is-active .ws-name{display:inline}
+.ws.is-done:not(.is-active)::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--green);margin-left:-2px}
+
+.mod{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:999px;font-size:12px;white-space:nowrap;background:transparent;border:0;color:var(--ink)}
+.mod .ico{font-size:13px}
+button.mod:hover{background:var(--s0)}
+.mod-agents .ico{color:var(--green)}
+.mod-zip .ico{color:var(--yellow)}
+.mod-theme .ico{color:var(--lavender)}
+.mod-help .ico{color:var(--sky)}
+.mod-clock{background:var(--s0);font-weight:600}
+.mod-clock .ico{color:var(--peach)}
+.meter{display:inline-flex;gap:2px}
+.meter i{width:5px;height:11px;border-radius:2px;background:var(--s1)}
+.meter i.on{background:var(--green)}
+.wb-sep{width:1px;height:18px;background:var(--line)}
+
+/* ── tiling layout ── */
+.tiles{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:18px;max-width:1260px;margin:16px auto 0;padding:0 14px;align-items:start}
+.col-left{display:grid;gap:30px;min-width:0}
+.col-right{position:sticky;top:104px;display:grid;gap:30px;min-width:0}
+
+/* floating window with ring border (gradient on the focused one) */
+.win{position:relative;border-radius:14px;background:var(--win);-webkit-backdrop-filter:blur(16px) saturate(1.25);backdrop-filter:blur(16px) saturate(1.25);padding:32px 26px 24px;box-shadow:0 14px 34px var(--shadow);min-width:0}
+.win::before{content:"";position:absolute;inset:0;padding:2px;border-radius:inherit;background:linear-gradient(var(--ring-idle),var(--ring-idle));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;transition:opacity .3s}
+.export::before{background:linear-gradient(140deg,var(--lavender),var(--ring-idle) 38%,var(--ring-idle) 70%,var(--blue))}
+.win.is-focus::before{background:conic-gradient(from var(--ang),var(--mauve),var(--blue),var(--teal),var(--pink),var(--mauve));animation:ring 9s linear infinite}
+.win.is-focus{box-shadow:0 18px 44px var(--shadow),0 0 0 1px transparent,0 0 38px -12px var(--mauve)}
+@keyframes ring{to{--ang:360deg}}
+
+/* title embedded in the border (btop / tmux style) */
+.win-title{position:absolute;top:0;left:20px;transform:translateY(-50%);display:inline-flex;align-items:center;height:26px;border-radius:999px;background:var(--chip);border:1px solid var(--line-2);font-size:12px;font-weight:700;line-height:1;overflow:hidden;max-width:calc(100% - 40px);z-index:2}
+.win.is-focus .win-title{border-color:var(--mauve)}
+.win-title .num{display:inline-flex;align-items:center;height:100%;padding:0 9px 0 11px;color:var(--on-accent);background:var(--step,var(--mauve))}
+.win-title .ttl{display:inline-flex;align-items:center;gap:8px;padding:0 13px 0 10px;white-space:nowrap}
+.win-title .ttl .ico{color:var(--step,var(--mauve));font-weight:400}
+.win-note{position:absolute;top:0;right:20px;transform:translateY(-50%);height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:999px;background:var(--chip);border:1px solid var(--line);font-size:11px;color:var(--subtle);white-space:nowrap;z-index:2}
+.win-foot{position:absolute;bottom:0;right:22px;transform:translateY(50%);height:20px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;border-radius:999px;background:var(--chip);border:1px solid var(--line);font-size:11px;color:var(--subtle);z-index:2}
+.win-foot .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+#os-section{--step:var(--mauve)}
+#project-section{--step:var(--blue)}
+#workflow-section{--step:var(--peach)}
+#agents-section{--step:var(--green)}
+.hero{--step:var(--pink)}
+.export{--step:var(--lavender)}
+.guide{--step:var(--sky)}
+
+/* ── hero ── */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end;padding-top:30px}
+.prompt-line{font-size:12px;color:var(--subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px}
+.c-blue{color:var(--blue)}.c-mauve{color:var(--mauve)}.c-yellow{color:var(--yellow)}.c-green{color:var(--green)}.c-peach{color:var(--peach)}.c-teal{color:var(--teal)}.c-pink{color:var(--pink)}.c-sky{color:var(--sky)}.c-sub{color:var(--subtle)}.c-lav{color:var(--lavender)}.c-red{color:var(--red)}.c-sap{color:var(--sapphire)}
+.hero h1{font-size:23px;font-weight:700;line-height:1.5;word-break:keep-all;padding-left:4ch;text-indent:-4ch}
+.hero h1 .pre{color:var(--green);font-weight:400}
+.hero h1::after{content:"▌";color:var(--mauve);margin-left:4px;font-weight:400;animation:blink 1.1s steps(1) 4}
+@keyframes blink{50%{opacity:0}}
+.hero p.lead{color:var(--muted);margin-top:6px;font-size:13px}
+.hero p.lead::before{content:"# ";color:var(--subtle)}
+.cava{display:flex;align-items:flex-end;gap:3px;height:46px;padding:0 4px 2px}
+.cava i{width:6px;border-radius:3px 3px 1px 1px;background:var(--c);height:calc(var(--h) * 1%);transform-origin:bottom;animation:cava var(--t) ease-in-out infinite alternate;opacity:.9}
+@keyframes cava{0%{transform:scaleY(.25)}100%{transform:scaleY(1)}}
+
+/* ── form bits ── */
+.field{display:block;margin-bottom:18px;font-size:12px}
+.field:last-child{margin-bottom:0}
+.lbl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;font-size:12px}
+.lbl::before{content:"❯";color:var(--green);font-weight:400}
+.opt{font-size:11px;color:var(--yellow);font-weight:400}
+.opt::before{content:"~"}
+.btn-ghost{margin-left:auto;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);background:transparent;border-radius:999px;padding:1px 10px;font-size:11px;color:var(--muted);font-weight:400}
+.btn-ghost .ico{color:var(--blue)}
+.btn-ghost:hover{border-color:var(--mauve);color:var(--ink)}
+.input{display:block;width:100%;margin-top:8px;background:var(--field);border:1px solid var(--field-line);border-radius:10px;padding:10px 13px;font-size:13px;line-height:1.6;caret-color:var(--mauve);min-width:0}
+.input::placeholder{color:var(--subtle);opacity:1;font-size:12px}
+.input:focus{outline:none;border-color:var(--mauve);box-shadow:0 0 0 3px color-mix(in srgb,var(--mauve) 22%,transparent)}
+textarea.input{resize:vertical;min-height:88px}
+.help{display:block;margin-top:9px;font-size:11px;line-height:1.8;color:var(--muted)}
+.help::before{content:"# ";color:var(--subtle)}
+.help code,.code-pill{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent);border-radius:6px;padding:1px 6px}
+
+/* ── 01 OS cards ── */
+.os-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;border:0;padding:0;margin:0;min-width:0}
+.os-card{position:relative;display:flex;flex-direction:column;gap:0;padding:9px;border-radius:13px;background:var(--card);border:1.5px solid var(--line-2);cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s;min-width:0}
+.os-card:hover:not(.is-disabled){border-color:var(--o0);transform:translateY(-2px)}
+.os-card input{position:absolute;opacity:0;pointer-events:none}
+.os-card:has(input:focus-visible){outline:2px solid var(--mauve);outline-offset:3px}
+.os-card.is-selected{border-color:var(--mauve);box-shadow:0 0 0 3px color-mix(in srgb,var(--mauve) 20%,transparent),0 12px 26px -12px var(--mauve)}
+.os-card.is-disabled{cursor:not-allowed;border-style:dashed}
+.tile{position:relative;height:156px;border-radius:9px;display:grid;place-items:center;overflow:hidden;background:
+  radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--glow) 24%,transparent),transparent 62%),
+  repeating-linear-gradient(0deg,transparent 0 3px,color-mix(in srgb,var(--ink) 3%,transparent) 3px 4px),
+  var(--tile)}
+.os-card[data-os=macos]{--glow:var(--pink)}
+.os-card[data-os=windows]{--glow:var(--blue)}
+.os-card[data-os=linux]{--glow:var(--yellow)}
+.tile-corner{position:absolute;top:7px;left:9px;font-size:11px;color:var(--subtle)}
+/* Pixel art: rows take the font's own rounded line box (line-height:normal), so the half-block glyph (which is a
+   little taller) overlaps the next row instead of leaving a hairline; a hairline stroke hides anti-aliased seams. */
+.px{display:block;font-size:11px;line-height:normal;white-space:pre;letter-spacing:0;font-weight:400;font-kerning:none;-webkit-text-stroke:.6px currentColor;filter:drop-shadow(0 8px 10px rgba(0,0,0,.35))}
+.px-row{display:block;line-height:normal}
+.os-meta{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:9px;padding:10px 5px 3px}
+.os-icon{font-size:17px;line-height:1}
+.os-card[data-os=macos] .os-icon{color:var(--ink)}
+.os-card[data-os=windows] .os-icon{color:var(--blue)}
+.os-card[data-os=linux] .os-icon{color:var(--yellow)}
+.os-name{font-size:14px;font-weight:700;line-height:1.3}
+.os-sub{grid-column:2/4;font-size:11px;color:var(--muted);line-height:1.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radio{width:18px;height:18px;border-radius:50%;border:2px solid var(--field-line);display:grid;place-items:center}
+.os-card.is-selected .radio{border-color:var(--mauve)}
+.os-card.is-selected .radio::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--mauve)}
+.soon{font-size:11px;color:var(--peach);border:1px dashed var(--peach);border-radius:999px;padding:0 7px;line-height:18px;white-space:nowrap}
+.os-card.is-disabled .os-name{color:var(--muted)}
+
+/* fetch block */
+.fetch{position:relative;margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 26px;align-items:center;padding:16px 18px 16px 20px;border-radius:12px;background:var(--field);border:1px solid var(--line-2);font-size:12px}
+.fetch-notch{position:absolute;top:-8px;width:14px;height:14px;background:var(--field);border-left:1px solid var(--line-2);border-top:1px solid var(--line-2);transform:rotate(45deg);left:calc((100% - 28px) / 6 - 7px + (100% + 14px) / 3 * var(--i,0));transition:left .3s cubic-bezier(.3,1.4,.5,1)}
+.fetch-head{font-weight:700;font-size:13px}
+.fetch-rule{color:var(--s2);line-height:1;margin:2px 0 8px;overflow:hidden;white-space:nowrap}
+.fetch dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:14px;row-gap:3px}
+.fetch dt{font-weight:700;white-space:nowrap}
+.fetch dt .ico{display:inline-block;width:1.4em;font-weight:400}
+.fetch dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.fetch dd code{color:var(--green)}
+.fetch dd .dim{color:var(--muted)}
+.swatch-box{display:grid;gap:6px;align-self:end}
+.swatches{display:grid;grid-template-columns:repeat(8,22px);gap:6px}
+.swatches i{height:22px;border-radius:6px;background:var(--c);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
+.swatch-cap{font-size:11px;color:var(--subtle);text-align:right}
+
+/* segmented control */
+.seg{display:inline-flex;padding:4px;gap:4px;border-radius:999px;background:var(--field);border:1px solid var(--line-2);margin-bottom:18px}
+.seg label{display:inline-flex;align-items:center;gap:7px;padding:4px 16px;border-radius:999px;font-size:12px;cursor:pointer;color:var(--muted)}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--peach);color:var(--on-accent);font-weight:700}
+.seg label:has(input:focus-visible){outline:2px solid var(--mauve);outline-offset:2px}
+.legend{font-size:12px;font-weight:600;margin:0 0 10px;padding:0}
+.tpl-list{display:grid;gap:10px;border:0;padding:0;margin:0 0 18px;min-width:0}
+.tpl{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;row-gap:2px;align-items:start;padding:12px 14px;border-radius:12px;background:var(--card);border:1.5px solid var(--line-2);cursor:pointer;min-width:0}
+.tpl input{position:absolute;opacity:0;pointer-events:none}
+.tpl .radio{margin-top:2px}
+.tpl:has(input:checked){border-color:var(--peach);background:color-mix(in srgb,var(--peach) 7%,var(--card))}
+.tpl:has(input:checked) .radio{border-color:var(--peach)}
+.tpl:has(input:checked) .radio::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--peach)}
+.tpl-name{font-weight:700;font-size:13px}
+.tpl-name .ico{color:var(--mauve);font-weight:400;margin-right:6px}
+.tpl-meta{font-size:11px;color:var(--ink);white-space:nowrap;background:var(--s0);border-radius:999px;padding:0 8px;line-height:20px}
+.tpl-meta .ico{color:var(--teal);margin-right:4px}
+.tpl-desc{grid-column:2/4;font-size:11px;color:var(--muted);line-height:1.75}
+.tpl-detail{border-top:1px dashed var(--line-2);padding-top:16px;display:grid;gap:10px}
+.role{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c)}
+.avatar{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:12px;background:var(--c);color:var(--on-accent)}
+.role-name{font-weight:700;font-size:12px}
+.role-sum{grid-column:2/4;font-size:11px;color:var(--muted);line-height:1.75}
+.role-sum::before{content:"~ ";color:var(--subtle)}
+.more{font-size:11px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;white-space:nowrap}
+.more .ico{color:var(--c,var(--mauve));font-size:11px}
+.more:hover{color:var(--ink)}
+
+/* agents */
+.agents{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.agent{padding:14px 16px 16px;border-radius:12px;background:var(--card);border:1px solid var(--line-2);border-top:3px solid var(--c);min-width:0}
+.agent h3{display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:12px}
+.agent h3 .role-tag{font-weight:400;color:var(--muted)}
+.select{position:relative;display:flex;align-items:center;gap:9px;margin-top:8px;width:100%;background:var(--field);border:1px solid var(--field-line);border-radius:10px;padding:9px 13px;font-size:13px;text-align:left}
+.select .ico{color:var(--c)}
+.select .chev{margin-left:auto;color:var(--muted);font-size:11px}
+.agent .field{margin-bottom:12px}
+.agent .help{margin-top:4px}
+
+/* ── export / file tree ── */
+.export{padding-top:30px}
+.export .btn-ghost{position:absolute;top:0;right:18px;transform:translateY(-50%);background:var(--chip);z-index:2;height:24px}
+.tree{font-size:12px;line-height:1.85;white-space:pre;overflow-x:auto;padding:2px 0 6px}
+.tree .br{color:var(--s2)}
+.tree .root{color:var(--mauve);font-weight:700}
+.tree .d{color:var(--blue);font-weight:600}
+.tree .new{color:var(--green);font-size:11px}
+.zip-meta{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 14px;padding-top:14px;border-top:1px dashed var(--line-2)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--ink);background:var(--s0);border-radius:999px;padding:0 10px;line-height:22px;white-space:nowrap}
+.pill .ico{color:var(--c,var(--yellow))}
+.gauge{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;font-size:11px;color:var(--muted);margin-bottom:14px}
+.gauge-bar{height:8px;border-radius:999px;background:repeating-linear-gradient(90deg,var(--green) 0 10px,transparent 10px 13px);-webkit-mask:linear-gradient(#000 0 0);opacity:.95}
+.gauge b{color:var(--green);font-weight:700}
+.primary{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:999px;padding:13px 18px;font-size:14px;font-weight:800;letter-spacing:.3px;color:var(--on-accent);background:linear-gradient(100deg,var(--mauve),var(--blue));box-shadow:0 10px 24px -10px var(--mauve);transition:transform .15s,filter .15s}
+.primary:hover{filter:brightness(1.07);transform:translateY(-1px)}
+.save-state{text-align:center;font-size:11px;color:var(--muted);margin-top:10px}
+.save-state .ico{color:var(--green);margin-right:6px}
+
+/* start guide */
+.guide{padding-top:30px}
+.guide-os{font-size:12px;color:var(--muted);margin-bottom:12px}
+.guide-os .ico{color:var(--ink);margin-right:6px}
+@counter-style shell{system:extends decimal;prefix:"[";suffix:"] "}
+.steps{list-style:shell;padding-left:30px;margin:0 0 10px;font-size:12px;line-height:1.75}
+.steps>li{margin-bottom:10px}
+.steps>li::marker{color:var(--sky);font-weight:700}
+.steps code{color:var(--green)}
+.cmd{display:flex;align-items:center;gap:9px;margin-top:8px;background:var(--field);border:1px solid var(--line-2);border-radius:10px;padding:9px 12px;font-size:12px}
+.cmd .pr{color:var(--mauve)}
+.cmd code{color:var(--ink);font-weight:700}
+.cmd button{margin-left:auto;display:inline-flex;align-items:center;gap:6px;background:var(--s0);border:0;border-radius:999px;padding:1px 10px;font-size:11px;color:var(--ink)}
+.cmd button .ico{color:var(--blue)}
+.note{display:block;font-size:11px;color:var(--muted);margin-top:6px}
+
+/* bottom bar */
+.dock{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:1232px;margin:40px auto 18px;padding:7px;border-radius:999px;background:var(--bar);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);font-size:11px;color:var(--muted)}
+.dock .pill{background:var(--s0)}
+.dock .fill{flex:1}
+.dock .seg-b{background:var(--mauve);color:var(--on-accent);font-weight:700}
+.dock .seg-b .ico{color:var(--on-accent)}
+.mini-sw{display:inline-flex;gap:3px;padding:0 6px}
+.mini-sw i{width:9px;height:9px;border-radius:3px;background:var(--c)}
+
+/* notification (mako-ish) */
+.notify{position:fixed;top:92px;right:18px;z-index:80;width:300px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;padding:12px 14px;border-radius:12px;background:var(--base);border:2px solid var(--mauve);box-shadow:0 14px 34px var(--shadow);font-size:12px;opacity:0;transform:translateX(16px);transition:opacity .25s,transform .25s;pointer-events:none}
+.notify.show{opacity:1;transform:none}
+.notify .ico{grid-row:1/3;font-size:20px;color:var(--mauve);align-self:center}
+.notify b{font-size:12px}
+.notify span{color:var(--muted);font-size:11px}
+
+/* dialog = floating window */
+dialog{border:0;padding:16px 6px 8px;background:transparent;color:var(--ink);width:min(92vw,632px);max-height:88vh;overflow:auto}
+dialog::backdrop{background:var(--overlay);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog .win{padding-top:34px}
+dialog .close{position:absolute;top:0;right:18px;transform:translateY(-50%);z-index:3;background:var(--chip);border:1px solid var(--line-2);border-radius:999px;font-size:11px;padding:2px 10px;color:var(--ink)}
+.gsteps{padding-left:22px;margin:0;font-size:12px}
+.gsteps li{margin-bottom:16px}
+.gsteps li::marker{color:var(--sky);font-weight:700}
+.gsteps p{color:var(--muted);margin-top:4px;font-size:12px}
+.gsteps pre{background:var(--field);border-radius:8px;padding:8px 12px;color:var(--green);margin:6px 0}
+
+/* ── responsive ── */
+@media(max-width:1440px){.wb-center{display:none}}
+@media(max-width:1360px){.mod-zip{display:none}}
+@media(max-width:1180px){.tiles{grid-template-columns:minmax(0,1fr) 340px}.clock-date,.tile-corner{display:none}}
+@media(max-width:1040px){.pl-2,.pl-12,.mod-agents,.wb-sep{display:none}.pl-23{color:var(--mauve)}}
+@media(max-width:860px){.draft-chip{display:none}.ws.is-active .ws-name{display:none}.ws.is-active{padding:0 11px}}
+@media(max-width:900px){
+  .tiles{grid-template-columns:minmax(0,1fr)}
+  .col-right{position:static}
+  .os-cards{gap:10px}
+  .tile{height:146px}
+}
+@media(max-width:700px){
+  .mock-label{top:5px}
+  .waybar{padding:30px 8px 6px;gap:6px}
+  .island{height:38px;padding:0 5px}
+  .pl-3,.pl-23,.pl-end,.draft-chip,.mod-agents,.mod-clock,.wb-sep{display:none}
+  .brand-txt{display:none}
+  .pl-12{display:inline-flex;color:var(--mauve);background:transparent}
+  .brand .pl-1{padding:0 2px 0 3px}
+  .workspaces{margin-left:2px;padding-left:4px}
+  .ws{padding:0 7px;min-width:26px}
+  .ws.is-active{padding:0 9px}
+  .ws.is-active .ws-name{display:none}
+  .mod{padding:0 8px}
+  .mod .txt{display:none}
+  .tiles{padding:0 10px;margin-top:18px}
+  .col-left,.col-right{gap:26px}
+  .win{padding:30px 16px 20px}
+  .win-title{left:14px}
+  .win-note{display:none}
+  .hero{grid-template-columns:minmax(0,1fr)}
+  .hero h1{font-size:19px}
+  .cava{display:none}
+  .os-cards{grid-template-columns:minmax(0,1fr)}
+  .os-card{display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;column-gap:10px}
+  .tile{height:150px}
+  .tile-corner{display:none}
+  .px{font-size:11px}
+  .os-meta{padding:0 4px}
+  .os-sub{white-space:normal}
+  .fetch{grid-template-columns:minmax(0,1fr)}
+  .fetch-notch{display:none}
+  .swatches{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .swatch-cap{text-align:left}
+  .agents{grid-template-columns:minmax(0,1fr)}
+  .tpl{grid-template-columns:20px minmax(0,1fr)}
+  .tpl-meta{grid-column:2;justify-self:start;margin-top:4px}
+  .dock{border-radius:16px;margin:30px 10px 14px}
+  .dock .fill{display:none}
+  .notify{top:84px;right:10px;left:10px;width:auto}
+}
+@media(max-width:400px){.os-card{grid-template-columns:124px minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="mock-label" aria-hidden="true"><b>MOCK 1</b> · Hyprland + Waybar · Catppuccin Mocha</div>
+<div class="wallpaper" aria-hidden="true"></div>
+
+<!-- ───────────── waybar ───────────── -->
+<header class="waybar">
+  <div class="island wb-left">
+    <a class="brand" href="#top" aria-label="Workflow Studio (가제) 홈">
+      <span class="pl-glyph pl-cap" aria-hidden="true">&#xE0B6;</span><span class="pl pl-1"><span class="ico" aria-hidden="true">&#xF0E8;</span><span class="brand-txt">&nbsp;Workflow Studio</span></span><span class="pl-glyph pl-12" aria-hidden="true">&#xE0B4;</span><span class="pl pl-2" aria-hidden="true"><span class="ico">&#xF07C;&nbsp;</span>~/workflow-studio</span><span class="pl-glyph pl-23" aria-hidden="true">&#xE0B4;</span><span class="pl pl-3" aria-hidden="true"><span class="ico">&#xE0A0;&nbsp;</span>main</span><span class="pl-glyph pl-end" aria-hidden="true">&#xE0B4;</span>
+    </a>
+    <span class="draft-chip">가제</span>
+    <nav class="workspaces" aria-label="설정 단계">
+      <a class="ws is-active is-done" href="#os-section" data-target="os-section"><span>01</span><span class="ws-name">개발 OS</span></a>
+      <a class="ws is-done" href="#project-section" data-target="project-section"><span>02</span><span class="ws-name">프로젝트</span></a>
+      <a class="ws is-done" href="#workflow-section" data-target="workflow-section"><span>03</span><span class="ws-name">작업 방식</span></a>
+      <a class="ws is-done" href="#agents-section" data-target="agents-section"><span>04</span><span class="ws-name">담당 설정</span></a>
+    </nav>
+  </div>
+  <div class="island wb-center" aria-hidden="true"><span><i class="ico">&#xF2D0;</i><b id="wb-title">01 · 개발 OS</b></span></div>
+  <div class="island wb-right">
+    <span class="mod mod-agents" title="담당 수"><i class="ico" aria-hidden="true">&#xF0C0;</i><span class="txt">담당 2/4</span><span class="meter" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span></span>
+    <span class="mod mod-zip"><i class="ico" aria-hidden="true">&#xF1C6;</i><span class="txt" id="wb-files">10개 파일</span></span>
+    <span class="wb-sep" aria-hidden="true"></span>
+    <button type="button" class="mod mod-theme" id="theme-button"><i class="ico" aria-hidden="true">&#xF186;</i><span class="txt" id="theme-label">테마: 다크</span></button>
+    <button type="button" class="mod mod-help" id="guide-button"><i class="ico" aria-hidden="true">&#xF059;</i><span class="txt">사용법</span></button>
+    <span class="mod mod-clock" aria-hidden="true"><i class="ico">&#xF017;</i><span id="clock">14:37</span><span class="clock-date" id="clock-date">· 10/26 (월)</span></span>
+  </div>
+</header>
+
+<main class="tiles" id="top">
+  <div class="col-left">
+
+    <!-- hero -->
+    <section class="win hero" aria-labelledby="hero-title">
+      <div class="win-title" aria-hidden="true"><span class="num">&#xF120;</span><span class="ttl">~/new-project</span></div>
+      <div>
+        <p class="prompt-line" aria-hidden="true">╭─ <span class="c-blue">&#xF07C; ~/new-project</span> on <span class="c-mauve">&#xE0A0; main</span> <span class="c-yellow">[?]</span> took <span class="c-yellow">0s</span></p>
+        <h1 id="hero-title"><span class="pre" aria-hidden="true">╰─❯ </span>프로젝트의 시작을 정리하세요.</h1>
+        <p class="lead">개발 OS와 담당의 역할을 정하면, 명령 하나로 담당마다 창이 열리는 프로젝트 폴더를 ZIP으로 만듭니다.</p>
+      </div>
+      <div class="cava" id="cava" aria-hidden="true"></div>
+    </section>
+
+    <!-- 01 OS -->
+    <section class="win is-focus" id="os-section" aria-labelledby="os-heading">
+      <h2 class="win-title" id="os-heading"><span class="num">01</span><span class="ttl"><i class="ico" aria-hidden="true">&#xF108;</i>개발 OS</span></h2>
+      <span class="win-note" aria-hidden="true"># ZIP을 풀 컴퓨터</span>
+      <fieldset class="os-cards" aria-describedby="os-help"><legend class="sr-only">개발 OS</legend>
+        <label class="os-card is-selected" data-os="macos">
+          <input type="radio" name="target-os" value="macos" checked>
+          <span class="tile"><span class="tile-corner" aria-hidden="true">~/macos</span><span class="px" data-art="apple" aria-hidden="true"></span></span>
+          <span class="os-meta"><i class="ico os-icon" aria-hidden="true">&#xF179;</i><span class="os-name">macOS</span><span class="radio" aria-hidden="true"></span><span class="os-sub">Terminal · Ghostty</span></span>
+        </label>
+        <label class="os-card" data-os="windows">
+          <input type="radio" name="target-os" value="windows">
+          <span class="tile"><span class="tile-corner" aria-hidden="true">~/windows</span><span class="px" data-art="windows" aria-hidden="true"></span></span>
+          <span class="os-meta"><i class="ico os-icon" aria-hidden="true">&#xF17A;</i><span class="os-name">Windows</span><span class="radio" aria-hidden="true"></span><span class="os-sub">PowerShell · 터미널</span></span>
+        </label>
+        <label class="os-card is-disabled" data-os="linux">
+          <input type="radio" name="target-os" value="linux" disabled>
+          <span class="tile"><span class="tile-corner" aria-hidden="true">~/linux</span><span class="px" data-art="tux" aria-hidden="true"></span></span>
+          <span class="os-meta"><i class="ico os-icon" aria-hidden="true">&#xF17C;</i><span class="os-name">Linux</span><span class="soon">준비 중</span><span class="os-sub">곧 지원</span></span>
+        </label>
+      </fieldset>
+
+      <div class="fetch" id="fetch" style="--i:0">
+        <span class="fetch-notch" aria-hidden="true"></span>
+        <div>
+          <div class="fetch-head" aria-hidden="true"><span class="c-mauve">workflow</span><span class="c-sub">@</span><span class="c-blue" id="f-host">macos</span></div>
+          <div class="fetch-rule" aria-hidden="true">────────────────</div>
+          <dl>
+            <dt class="c-mauve"><i class="ico" aria-hidden="true" id="f-os-ico">&#xF179;</i>OS</dt><dd id="f-os">macOS</dd>
+            <dt class="c-blue"><i class="ico" aria-hidden="true">&#xF120;</i>실행</dt><dd id="f-run"><code>./workflow</code></dd>
+            <dt class="c-sap"><i class="ico" aria-hidden="true">&#xF2D0;</i>창</dt><dd id="f-win">./workflow를 실행한 앱 <span class="dim">(Terminal · Ghostty)</span></dd>
+            <dt class="c-green"><i class="ico" aria-hidden="true">&#xF0C0;</i>담당</dt><dd>2명 · Claude Code, Codex</dd>
+            <dt class="c-peach"><i class="ico" aria-hidden="true">&#xF07C;</i>폴더</dt><dd>my-app/</dd>
+            <dt class="c-yellow"><i class="ico" aria-hidden="true">&#xF1C6;</i>ZIP</dt><dd id="f-zip">10개 파일 <span class="dim">· 다운로드 준비 완료</span></dd>
+          </dl>
+        </div>
+        <div class="swatch-box" aria-hidden="true">
+          <div class="swatches">
+            <i style="--c:var(--s1)"></i><i style="--c:var(--red)"></i><i style="--c:var(--green)"></i><i style="--c:var(--yellow)"></i><i style="--c:var(--blue)"></i><i style="--c:var(--pink)"></i><i style="--c:var(--teal)"></i><i style="--c:var(--sub1)"></i>
+            <i style="--c:var(--s2)"></i><i style="--c:var(--maroon)"></i><i style="--c:var(--peach)"></i><i style="--c:var(--rosewater)"></i><i style="--c:var(--lavender)"></i><i style="--c:var(--mauve)"></i><i style="--c:var(--sky)"></i><i style="--c:var(--flamingo)"></i>
+          </div>
+          <span class="swatch-cap">catppuccin · mocha</span>
+        </div>
+      </div>
+      <p class="help" id="os-help">ZIP을 풀고 실행할 컴퓨터의 OS입니다. 받은 ZIP은 고른 OS에서만 실행됩니다.</p>
+    </section>
+
+    <!-- 02 project -->
+    <section class="win" id="project-section" aria-labelledby="project-heading">
+      <h2 class="win-title" id="project-heading"><span class="num">02</span><span class="ttl"><i class="ico" aria-hidden="true">&#xF07C;</i>프로젝트</span></h2>
+      <span class="win-note" aria-hidden="true"># 폴더 이름이 됨</span>
+      <div class="field">
+        <label class="lbl" for="project-name">프로젝트 이름</label>
+        <input class="input" id="project-name" value="my-app" autocomplete="off" spellcheck="false" placeholder="예: my-app">
+        <span class="help">압축을 풀면 <code>my-app/</code> 폴더가 생깁니다.</span>
+      </div>
+      <div class="field">
+        <span class="lbl"><label for="project-context">프로젝트 설명</label><span class="opt">선택</span><button type="button" class="btn-ghost"><i class="ico" aria-hidden="true">&#xF0C6;</i>파일 불러오기</button></span>
+        <textarea class="input" id="project-context" rows="4" placeholder="무엇을 만드는지, 목적과 현재 상태를 적어 주세요."></textarea>
+        <span class="help">비워 두면 처음 실행할 때 담당과 함께 정리합니다.</span>
+      </div>
+    </section>
+
+    <!-- 03 workflow -->
+    <section class="win" id="workflow-section" aria-labelledby="workflow-heading">
+      <h2 class="win-title" id="workflow-heading"><span class="num">03</span><span class="ttl"><i class="ico" aria-hidden="true">&#xF0E8;</i>작업 방식</span></h2>
+      <span class="win-note" aria-hidden="true"># 템플릿 또는 직접</span>
+      <fieldset class="seg" style="border:1px solid var(--line-2)"><legend class="sr-only">작업 방식을 정하는 방법</legend>
+        <label><input type="radio" name="mode" checked><i class="ico" aria-hidden="true">&#xF0E8;</i>템플릿</label>
+        <label><input type="radio" name="mode"><i class="ico" aria-hidden="true">&#xF044;</i>직접 작성</label>
+      </fieldset>
+      <fieldset class="tpl-list"><legend class="legend">템플릿</legend>
+        <label class="tpl"><input type="radio" name="tpl" checked><span class="radio" aria-hidden="true"></span><span class="tpl-name"><i class="ico" aria-hidden="true">&#xF0E8;</i>설계·구현·검증</span><span class="tpl-meta"><i class="ico" aria-hidden="true">&#xF0C0;</i>담당 2명</span><span class="tpl-desc">작업마다 번호를 붙인 브랜치와 기록 폴더를 만듭니다. A가 설계·구현·자체 리뷰를 하고, 코드가 바뀐 작업은 B가 직접 검증해 A·B가 둘 다 허가해야 병합 가능이 됩니다. 설정·문서 변경은 A 혼자 끝냅니다.</span></label>
+        <label class="tpl"><input type="radio" name="tpl"><span class="radio" aria-hidden="true"></span><span class="tpl-name"><i class="ico" aria-hidden="true">&#xF0E8;</i>설계·구현·자체 리뷰</span><span class="tpl-meta"><i class="ico" aria-hidden="true">&#xF0C0;</i>담당 1명</span><span class="tpl-desc">작업마다 번호를 붙인 브랜치와 기록 폴더를 만듭니다. 담당 A 한 명이 설계·구현·리뷰를 하고, 코드가 바뀐 작업은 서브 에이전트를 쓸 수 있으면 서브 에이전트가 리뷰합니다.</span></label>
+        <label class="tpl"><input type="radio" name="tpl"><span class="radio" aria-hidden="true"></span><span class="tpl-name"><i class="ico" aria-hidden="true">&#xF0E8;</i>빠른 MVP</span><span class="tpl-meta"><i class="ico" aria-hidden="true">&#xF0C0;</i>담당 1명</span><span class="tpl-desc">아이디어를 빠르게 MVP로 만듭니다. 담당 A 한 명이 MVP 계획을 질의응답으로 정하고, 승인을 받으면 뼈대를 만든 뒤 나머지 단계를 서브 에이전트들에게 나눠 맡깁니다.</span></label>
+      </fieldset>
+      <div class="tpl-detail">
+        <div class="role" style="--c:var(--green)"><span class="avatar" aria-hidden="true">A</span><h3 class="role-name">A 담당 · 설계·구현</h3><button type="button" class="more"><i class="ico" aria-hidden="true">&#xF054;</i>역할 문서 전체</button><p class="role-sum">A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.</p></div>
+        <div class="role" style="--c:var(--mauve)"><span class="avatar" aria-hidden="true">B</span><h3 class="role-name">B 담당 · 검증</h3><button type="button" class="more"><i class="ico" aria-hidden="true">&#xF054;</i>역할 문서 전체</button><p class="role-sum">B는 정식 트랙 작업을 직접 검증한다. 서브 에이전트는 쓰지 않는다.</p></div>
+        <div class="role" style="--c:var(--teal)"><span class="avatar" aria-hidden="true">&#xF15C;</span><h3 class="role-name">공통 지침</h3><button type="button" class="more"><i class="ico" aria-hidden="true">&#xF054;</i>전체 보기</button><p class="role-sum">브랜치·기록 폴더·병합 규칙을 모든 담당이 함께 지킵니다.</p></div>
+      </div>
+    </section>
+
+    <!-- 04 agents -->
+    <section class="win" id="agents-section" aria-labelledby="agents-heading">
+      <h2 class="win-title" id="agents-heading"><span class="num">04</span><span class="ttl"><i class="ico" aria-hidden="true">&#xF0C0;</i>담당 설정</span></h2>
+      <span class="win-note" aria-hidden="true"># CLI·모델</span>
+      <div class="agents">
+        <section class="agent" style="--c:var(--green)" aria-labelledby="agent-a">
+          <h3 id="agent-a"><span class="avatar" aria-hidden="true">A</span>A · 설계·구현</h3>
+          <div class="field"><span class="lbl">CLI</span><button type="button" class="select" aria-label="A 담당 CLI: Claude Code"><i class="ico" aria-hidden="true">&#xF06A9;</i>Claude Code<i class="ico chev" aria-hidden="true">&#xF078;</i></button></div>
+          <div class="field"><span class="lbl"><label for="model-a">모델</label><span class="opt">선택</span></span><input class="input" id="model-a" placeholder="비워 두면 CLI 기본 모델" autocomplete="off" spellcheck="false"></div>
+          <span class="help">목록의 sonnet·opus·haiku나 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.</span>
+        </section>
+        <section class="agent" style="--c:var(--mauve)" aria-labelledby="agent-b">
+          <h3 id="agent-b"><span class="avatar" aria-hidden="true">B</span>B · 검증</h3>
+          <div class="field"><span class="lbl">CLI</span><button type="button" class="select" aria-label="B 담당 CLI: Codex"><i class="ico" aria-hidden="true">&#xF120;</i>Codex<i class="ico chev" aria-hidden="true">&#xF078;</i></button></div>
+          <div class="field"><span class="lbl"><label for="model-b">모델</label><span class="opt">선택</span></span><input class="input" id="model-b" placeholder="비워 두면 CLI 기본 모델" autocomplete="off" spellcheck="false"></div>
+          <span class="help">Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.</span>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <!-- ───────────── right column ───────────── -->
+  <aside class="col-right" aria-label="ZIP 미리보기와 시작 안내">
+    <section class="win export" aria-labelledby="package-heading">
+      <h2 class="win-title" id="package-heading"><span class="num">&#xF1C6;</span><span class="ttl">가져갈 파일</span></h2>
+      <button type="button" class="btn-ghost"><i class="ico" aria-hidden="true">&#xF06E;</i>내용 보기</button>
+      <div class="tree" id="tree" role="group" aria-label="ZIP에 들어갈 파일"></div>
+      <div class="zip-meta">
+        <span class="pill" style="--c:var(--yellow)"><i class="ico" aria-hidden="true">&#xF1C6;</i><span id="file-count">10개 파일</span></span>
+        <span class="pill" style="--c:var(--green)"><i class="ico" aria-hidden="true">&#xF00C;</i>다운로드 준비 완료</span>
+      </div>
+      <div class="gauge" aria-hidden="true"><span>설정</span><span class="gauge-bar"></span><b>4/4</b></div>
+      <button type="button" class="primary" id="download"><i class="ico" aria-hidden="true">&#xF019;</i>ZIP 다운로드</button>
+      <p class="save-state" role="status"><i class="ico" aria-hidden="true">&#xF00C;</i>이 브라우저에 자동 저장</p>
+    </section>
+
+    <section class="win guide" aria-labelledby="next-steps-heading">
+      <h2 class="win-title" id="next-steps-heading"><span class="num">&#xF135;</span><span class="ttl">시작 안내</span></h2>
+      <p class="guide-os"><i class="ico" aria-hidden="true" id="g-os-ico">&#xF179;</i><span id="g-os">macOS에서 이렇게 시작합니다.</span></p>
+      <ol class="steps">
+        <li id="step-unzip">받은 <code>my-app.zip</code>을 Finder에서 더블클릭해 압축을 풉니다.</li>
+        <li id="step-open">Terminal이나 Ghostty를 열고 압축을 풀면 생긴 <code>my-app</code> 폴더로 이동합니다. <code>cd </code>(끝에 공백)를 입력하고 폴더를 그 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.</li>
+        <li><span>명령 하나를 실행합니다.</span>
+          <div class="cmd"><span class="pr" aria-hidden="true">❯</span><code>./workflow</code><button type="button" id="copy" aria-label="실행 명령 ./workflow 복사"><i class="ico" aria-hidden="true">&#xF0C5;</i>복사</button></div>
+          <span class="note" id="step-run-cmd" hidden>cmd(명령 프롬프트)에서는 <code>workflow</code>를 입력합니다.</span>
+        </li>
+        <li>처음에는 Git 저장소로 만들지(<code>git init</code>) 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.</li>
+        <li id="step-windows">새 Terminal 창이 2개 열리고(Ghostty에서 실행하면 Ghostty 창이나 탭), 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요.</li>
+      </ol>
+      <span class="note">설정한 CLI(Claude Code·Codex)의 설치와 로그인만 미리 해 두세요.</span>
+    </section>
+  </aside>
+</main>
+
+<footer class="dock">
+  <span class="pill seg-b"><i class="ico" aria-hidden="true">&#xE0A0;</i>stage-1</span>
+  <span class="pill" style="--c:var(--mauve)"><i class="ico" aria-hidden="true">&#xF05A;</i>Workflow Studio는 가제입니다.</span>
+  <span class="fill"></span>
+  <span class="mini-sw" aria-hidden="true"><i style="--c:var(--red)"></i><i style="--c:var(--peach)"></i><i style="--c:var(--yellow)"></i><i style="--c:var(--green)"></i><i style="--c:var(--teal)"></i><i style="--c:var(--blue)"></i><i style="--c:var(--mauve)"></i><i style="--c:var(--pink)"></i></span>
+  <span class="pill" style="--c:var(--green)"><i class="ico" aria-hidden="true">&#xF023;</i>설정은 브라우저에, 파일은 프로젝트에.</span>
+  <span class="pill" aria-hidden="true" style="--c:var(--blue)"><i class="ico">&#xF15B;</i>utf-8</span>
+</footer>
+
+<div class="notify" id="notify" aria-hidden="true"><i class="ico">&#xF0F3;</i><b id="notify-title">개발 OS</b><span id="notify-body"></span></div>
+<p class="sr-only" role="status" id="announcer"></p>
+
+<dialog id="guide-dialog" aria-labelledby="guide-title">
+  <div class="win is-focus guide">
+    <h2 class="win-title" id="guide-title"><span class="num">&#xF059;</span><span class="ttl">시작하기</span></h2>
+    <button type="button" class="close" id="guide-close">닫기</button>
+    <ol class="gsteps">
+      <li><strong>개발 OS를 고릅니다.</strong><p>macOS 또는 Windows입니다. 받은 ZIP은 고른 OS에서만 실행됩니다.</p></li>
+      <li><strong>프로젝트 이름과 설명을 적습니다.</strong><p>이름은 압축을 풀면 생기는 폴더 이름입니다. 설명은 비워 두면 처음 실행할 때 담당과 함께 정리합니다.</p></li>
+      <li><strong>작업 방식과 담당을 정합니다.</strong><p>템플릿을 고르거나 직접 작성합니다. 담당 설정에서 담당마다 CLI(Claude Code·Codex)와 모델을 고릅니다.</p></li>
+      <li><strong>ZIP을 받아 압축을 풀고, 그 폴더의 터미널에서 실행합니다.</strong><pre>./workflow</pre><p>각 담당은 자기 문서를 읽고 요청을 기다립니다. 담당끼리 넘길 내용은 직접 옮겨 주세요.</p></li>
+    </ol>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  /* ── pixel art: two pixel rows per text row, ▀ fg = top, bg = bottom ── */
+  const ART = {
+    apple: { pal: {g:'--px-g', y:'--px-y', o:'--px-o', r:'--px-r', p:'--px-p', b:'--px-b'}, rows: [
+      '..........gg...',
+      '........gggg...',
+      '.......ggg.....',
+      '...............',
+      '..ggggg.ggggg..',
+      '.ggggggggggggg.',
+      'yyyyyyyyyyyyy..',
+      'yyyyyyyyyyy....',
+      'ooooooooooo....',
+      'ooooooooooo....',
+      'rrrrrrrrrrrr...',
+      'rrrrrrrrrrrrrr.',
+      'ppppppppppppppp',
+      '.ppppppppppppp.',
+      '..bbbbbbbbbbb..',
+      '...bbbb.bbbb...']},
+    windows: { pal: {r:'--px-wr', g:'--px-wg', b:'--px-wb', y:'--px-wy'}, rows: [
+      'rrrrrrr.ggggggg',
+      'rrrrrrr.ggggggg',
+      'rrrrrrr.ggggggg',
+      'rrrrrrr.ggggggg',
+      'rrrrrrr.ggggggg',
+      'rrrrrrr.ggggggg',
+      'rrrrrrr.ggggggg',
+      '...............',
+      'bbbbbbb.yyyyyyy',
+      'bbbbbbb.yyyyyyy',
+      'bbbbbbb.yyyyyyy',
+      'bbbbbbb.yyyyyyy',
+      'bbbbbbb.yyyyyyy',
+      'bbbbbbb.yyyyyyy',
+      'bbbbbbb.yyyyyyy']},
+    tux: { outline: 'L', pal: {K:'--px-k', L:'--px-line', W:'--px-w', Y:'--px-beak', O:'--px-beak2'}, rows: [
+      '.....KKKKKK.....',
+      '....KKKKKKKK....',
+      '...KKWWKKWWKK...',
+      '...KKWKKKKWKK...',
+      '...KKKYYYYKKK...',
+      '...KKYYYYYYKK...',
+      '..KKKWOOOOWKKK..',
+      '..KKWWWWWWWWKK..',
+      '.KKKWWWWWWWWKKK.',
+      '.KKWWWWWWWWWWKK.',
+      'KKKWWWWWWWWWWKKK',
+      'KKKWWWWWWWWWWKKK',
+      'KKKWWWWWWWWWWKKK',
+      '.KKWWWWWWWWWWKK.',
+      'YYYYKWWWWWWKYYYY',
+      'YYYYYYKKKKYYYYYY',
+      '.OOOOO....OOOOO.']}
+  };
+  /* a 1-px sprite outline around the silhouette (Tux is dark on a dark tile) */
+  function outlined(rows, ch) {
+    const w = rows[0].length + 2, pad = '.'.repeat(w);
+    const g = [pad, ...rows.map(r => '.' + r + '.'), pad].map(r => r.split(''));
+    const at = (x, y) => (g[y] && g[y][x]) || '.';
+    return g.map((r, y) => r.map((c, x) => c !== '.' ? c :
+      [[1,0],[-1,0],[0,1],[0,-1]].some(([dx, dy]) => at(x + dx, y + dy) !== '.' && at(x + dx, y + dy) !== ch) ? ch : '.').join(''));
+  }
+  function drawArt(el, art) {
+    if (art.outline) art = { ...art, rows: outlined(art.rows, art.outline) };
+    const v = c => art.pal[c] ? `var(${art.pal[c]})` : null;
+    let html = '';
+    for (let y = 0; y < art.rows.length; y += 2) {
+      const top = art.rows[y], bot = art.rows[y + 1] || '.'.repeat(top.length);
+      let row = '';
+      for (let x = 0; x < top.length; x++) {
+        const t = v(top[x]), b = v(bot[x]);
+        if (!t && !b) row += ' ';
+        else if (t && !b) row += `<span style="color:${t}">▀</span>`;
+        else if (!t && b) row += `<span style="color:${b}">▄</span>`;
+        else row += `<span style="color:${t};background:${b}">▀</span>`;
+      }
+      html += `<span class="px-row">${row}</span>`;
+    }
+    el.innerHTML = html;
+  }
+  document.querySelectorAll('[data-art]').forEach(el => drawArt(el, ART[el.dataset.art]));
+
+  /* ── cava bars ── */
+  const cava = document.getElementById('cava');
+  const cols = ['--mauve','--mauve','--pink','--pink','--red','--peach','--yellow','--green','--teal','--sky','--sapphire','--blue','--lavender','--mauve'];
+  cava.innerHTML = cols.map((c, i) => `<i style="--c:var(${c});--h:${[55,80,100,70,90,60,85,100,65,75,95,58,80,50][i]};--t:${(0.55 + (i * 37 % 9) / 10).toFixed(2)}s;animation-delay:-${(i * 0.13).toFixed(2)}s"></i>`).join('');
+
+  /* ── file tree ── */
+  const I = { md:'<span class="c-blue"></span>', sh:'<span class="c-green"></span>', cmd:'<span class="c-sky"></span>', git:'<span class="c-peach"></span>', txt:'<span class="c-sub"></span>', ps:'<span class="c-sap"></span>', dir:'<span class="c-blue"></span>', open:'<span class="c-blue"></span>' };
+  function tree(os) {
+    const b = s => `<span class="br">${s}</span>`;
+    const lines = [
+      `<span class="root">${''}  my-app/</span>`,
+      `${b('├── ')}${I.md}  AGENTS.md`,
+      `${b('├── ')}${I.md}  CLAUDE.md`,
+      `${b('├── ')}${I.md}  README-workflow.md`,
+      `${b('├── ')}${I.sh}  workflow`,
+      `${b('├── ')}${I.cmd}  workflow.cmd`,
+      `${b('└── ')}${I.open}  <span class="d">.workflow/</span>`,
+      `${b('    ├── ')}${I.git}  .gitignore`,
+      `${b('    ├── ')}${I.md}  PROJECT_CONTEXT.md`,
+      `${b('    ├── ')}${I.open}  <span class="d">agents/</span>`,
+      `${b('    │   ├── ')}${I.md}  A.md`,
+      `${b('    │   └── ')}${I.md}  B.md`,
+      `${b('    └── ')}${I.open}  <span class="d">start/</span>`
+    ];
+    if (os === 'windows') {
+      lines.push(`${b('        ├── ')}${I.ps}  launch.ps1  <span class="new">+ Windows</span>`);
+      lines.push(`${b('        └── ')}${I.txt}  menu.txt`);
+    } else {
+      lines.push(`${b('        └── ')}${I.txt}  menu.txt`);
+    }
+    document.getElementById('tree').innerHTML = lines.join('\n');
+  }
+
+  /* ── OS switching ── */
+  const OS = {
+    macos: { i:0, host:'macos', icon:'', os:'macOS', run:'<code>./workflow</code>', win:'./workflow를 실행한 앱 <span class="dim">(Terminal · Ghostty)</span>', files:10,
+      guide:'macOS에서 이렇게 시작합니다.',
+      unzip:'받은 <code>my-app.zip</code>을 Finder에서 더블클릭해 압축을 풉니다.',
+      open:'Terminal이나 Ghostty를 열고 압축을 풀면 생긴 <code>my-app</code> 폴더로 이동합니다. <code>cd </code>(끝에 공백)를 입력하고 폴더를 그 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.',
+      windows:'새 Terminal 창이 2개 열리고(Ghostty에서 실행하면 Ghostty 창이나 탭), 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요.' },
+    windows: { i:1, host:'windows', icon:'', os:'Windows', run:'<code>./workflow</code> <span class="dim">· cmd에서는</span> <code>workflow</code>', win:'Windows 기본 터미널', files:11,
+      guide:'Windows에서 이렇게 시작합니다.',
+      unzip:'받은 <code>my-app.zip</code>을 탐색기에서 "압축 풀기"로 풉니다.',
+      open:'압축을 풀면 생긴 <code>my-app</code> 폴더(<code>workflow.cmd</code>가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 <code>powershell</code>을 입력하고 Enter를 누릅니다.',
+      windows:'새 터미널 창이 2개 열리고, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요.' }
+  };
+  const $ = id => document.getElementById(id);
+  let notifyTimer;
+  function notify(title, body) {
+    $('notify-title').textContent = title; $('notify-body').textContent = body;
+    $('notify').classList.add('show'); clearTimeout(notifyTimer);
+    notifyTimer = setTimeout(() => $('notify').classList.remove('show'), 2600);
+  }
+  function setOS(key, quiet) {
+    const o = OS[key]; if (!o) return;
+    document.querySelectorAll('.os-card').forEach(c => c.classList.toggle('is-selected', c.dataset.os === key));
+    $('fetch').style.setProperty('--i', o.i);
+    $('f-host').textContent = o.host; $('f-os').textContent = o.os; $('f-os-ico').textContent = o.icon;
+    $('f-run').innerHTML = o.run; $('f-win').innerHTML = o.win;
+    $('f-zip').innerHTML = `${o.files}개 파일 <span class="dim">· 다운로드 준비 완료</span>`;
+    $('file-count').textContent = `${o.files}개 파일`; $('wb-files').textContent = `${o.files}개 파일`;
+    $('g-os').textContent = o.guide; $('g-os-ico').textContent = o.icon;
+    $('step-unzip').innerHTML = o.unzip; $('step-open').innerHTML = o.open; $('step-windows').textContent = o.windows;
+    $('step-run-cmd').hidden = key !== 'windows';
+    tree(key);
+    if (!quiet) { notify('개발 OS · ' + o.os, '받은 ZIP은 ' + o.os + '에서만 실행됩니다.'); $('announcer').textContent = '개발 OS: ' + o.os; }
+  }
+  document.querySelectorAll('input[name=target-os]').forEach(r => r.addEventListener('change', () => setOS(r.value)));
+  setOS('macos', true);
+
+  /* ── workspaces follow scroll; the focused window gets the animated ring ── */
+  const names = { 'os-section':'01 · 개발 OS', 'project-section':'02 · 프로젝트', 'workflow-section':'03 · 작업 방식', 'agents-section':'04 · 담당 설정' };
+  function focus(id) {
+    document.querySelectorAll('.ws').forEach(w => w.classList.toggle('is-active', w.dataset.target === id));
+    document.querySelectorAll('.col-left > .win[id]').forEach(w => w.classList.toggle('is-focus', w.id === id));
+    $('wb-title').textContent = names[id];
+  }
+  const io = new IntersectionObserver(es => { es.forEach(e => { if (e.isIntersecting) focus(e.target.id); }); }, { rootMargin: '-38% 0px -55% 0px' });
+  Object.keys(names).forEach(id => io.observe($(id)));
+
+  /* ── clock ── */
+  const days = ['일','월','화','수','목','금','토'];
+  function tick() { const d = new Date(); $('clock').textContent = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; $('clock-date').textContent = `· ${d.getMonth()+1}/${d.getDate()} (${days[d.getDay()]})`; }
+  tick(); setInterval(tick, 20000);
+
+  /* ── theme: 시스템 → 라이트 → 다크 (mock starts on 다크) ── */
+  const modes = ['system','light','dark'], labels = { system:'시스템', light:'라이트', dark:'다크' };
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  let mode = 'dark';
+  function applyTheme() {
+    const t = mode === 'system' ? (mq.matches ? 'dark' : 'light') : mode;
+    document.documentElement.dataset.theme = t;
+    $('theme-label').textContent = '테마: ' + labels[mode] + (mode === 'system' ? '(' + labels[t] + ')' : '');
+    $('theme-button').querySelector('.ico').textContent = t === 'dark' ? '' : '';
+  }
+  $('theme-button').addEventListener('click', () => { mode = modes[(modes.indexOf(mode) + 1) % 3]; applyTheme(); $('announcer').textContent = $('theme-label').textContent; });
+  mq.addEventListener('change', applyTheme); applyTheme();
+
+  /* ── misc ── */
+  $('guide-button').addEventListener('click', () => $('guide-dialog').showModal());
+  $('guide-close').addEventListener('click', () => $('guide-dialog').close());
+  $('copy').addEventListener('click', () => notify('복사함', './workflow 를 클립보드에 복사했습니다.'));
+  $('download').addEventListener('click', () => notify('ZIP 다운로드', '시안이라 실제 파일은 만들지 않습니다.'));
+})();
+</script>
+</body>
+</html>
