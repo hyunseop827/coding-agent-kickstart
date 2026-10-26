@@ -6,7 +6,7 @@
 // npm test never runs this (it tests resume-chain.mjs and draft-web.mjs only). Usage: tools/real-cli/README.md.
 //
 //   node harness.mjs init   --run DIR --web WEB_DIR --template ID --agents "A=claude:sonnet,B=codex:" --fixture NAME|DIR
-//                           [--name shop] [--no-commit] [--no-subagents]
+//                           [--name shop] [--no-commit] [--no-subagents] [--history NAME|FILE]
 //   node harness.mjs send   --run DIR --agent A (--first [--new-session] | --text "..." | --file F)   # one turn in the background
 //   node harness.mjs wait   --run DIR [--max 540]                                     # blocks until the turn ends or --max s
 //   node harness.mjs stop   --run DIR                                                 # kills the pending turn (a lost conversation)
@@ -50,6 +50,11 @@ async function init() {
   const context = fs.existsSync(contextFile) ? fs.readFileSync(contextFile, 'utf8').trim() : '';
   const projectName = String(opt('name') || 'shop');
   const noCommit = opt('no-commit') === true, noSubagents = opt('no-subagents') === true;
+  // --history: commits made before the fixture's own files, e.g. a secret committed and later removed (fixtures/NAME.history.json).
+  const historyName = opt('history') && String(opt('history'));
+  const historyFile = historyName && (historyName.includes('/') ? path.resolve(historyName) : path.join(HERE, 'fixtures', historyName + '.history.json'));
+  if (historyFile && !fs.existsSync(historyFile)) die('no history file ' + historyFile);
+  if (historyFile && noCommit) die('--history needs commits; drop --no-commit');
   const s = createStage1Defaults();
   Object.assign(s, { os: 'macos', project: { name: projectName, context }, mode: 'template', templateId: String(opt('template')) });
   for (const x of String(opt('agents')).split(',')) { const [id, rest] = x.split('='); const k = rest.indexOf(':'); const cli = k < 0 ? rest : rest.slice(0, k); const model = k < 0 ? '' : rest.slice(k + 1); s.agents[id].cli = cli; s.agents[id].model = model; }
@@ -59,8 +64,7 @@ async function init() {
   if (noSubagents && spec.agents.some(a => a.cli !== 'claude')) die('--no-subagents: Claude Code agents only');
   fs.mkdirSync(run, { recursive: true });
   const proj = path.join(run, projectName);
-  if (fs.existsSync(fixture)) fs.cpSync(fixture, proj, { recursive: true }); else fs.mkdirSync(proj);
-  for (const f of files) { const p = path.join(run, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.content); if (f.mode) fs.chmodSync(p, f.mode); }
+  fs.mkdirSync(proj);
   // The project starts as the user's committed repository with a local bare remote, so push works offline.
   // --no-commit leaves it as `./workflow` leaves a new folder after `git init`: a repository without commits
   // (the remote is still there, empty, so a later push works).
@@ -70,8 +74,19 @@ async function init() {
   git('init', '-q', '-b', 'main');
   git('config', 'user.name', 'workflow-test'); git('config', 'user.email', 'workflow-test@example.invalid');
   git('remote', 'add', 'origin', remote);
+  for (const step of historyFile ? JSON.parse(fs.readFileSync(historyFile, 'utf8')) : []) {
+    for (const [p, content] of Object.entries(step.files)) {
+      const f = path.join(proj, p);
+      if (content === null) fs.rmSync(f, { force: true }); else { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); }
+    }
+    git('add', '-A'); git('commit', '-q', '-m', step.message);
+  }
+  if (fs.existsSync(fixture)) fs.cpSync(fixture, proj, { recursive: true });
+  for (const f of files) { const p = path.join(run, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.content); if (f.mode) fs.chmodSync(p, f.mode); }
   if (!noCommit) { git('add', '-A'); git('commit', '-q', '-m', '[chore] 첫 커밋'); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main'); }
-  const state = { web, template: s.templateId, fixture: path.basename(fixture), proj, remote, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
+  // base: the last commit the harness made; the hidden checks count the agents' commits after it.
+  const base = noCommit ? null : git('rev-parse', 'HEAD').trim();
+  const state = { web, template: s.templateId, fixture: path.basename(fixture), proj, remote, base, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
   for (const a of spec.agents) state.agents[a.id] = { cli: a.cli, model: a.model, identityArgs: a.identityArgs, windowPrompt: a.windowPrompt, session: null, sessions: [] };
   saveState(state);
   fs.writeFileSync(path.join(run, 'log.md'), `# run ${path.basename(run)} (${web}, ${s.templateId})\n\n`);
