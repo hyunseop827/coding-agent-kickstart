@@ -74,7 +74,7 @@
 
 | 번호 | 할 것 | 언제까지 |
 | --- | --- | --- |
-| W1 | 설계 10절의 Windows 항목(1·2, 10~24. 24는 사용자 결정으로 넣었고 Windows 범위는 설계 10절 24). 2·10·11·18은 일부만 사용자가 확인했다(위 표). 템플릿 1 B(Codex)의 사본 밖 파일 읽기·쓰기(설계 7절 "사본 밖의 파일")와, B가 프로젝트 설명의 "실행·검증 명령" 절을 사본으로 확인하는지도 18·23에서 본다. Codex 담당 창 첫 화면에 `Running without the shared background server` 경고가 뜨는지(실행기로 연 Codex가 공용 서버를 쓰지 않는지, 설계 4절) 본다 | 공개 전 |
+| W1 | 설계 10절의 Windows 항목(1·2, 10~24. 24는 사용자 결정으로 넣었고 Windows 범위는 설계 10절 24). 2·10·11·18은 일부만 사용자가 확인했다(위 표). 템플릿 1 B(Codex)의 사본 밖 파일 읽기·쓰기(설계 7절 "사본 밖의 파일")와, B가 프로젝트 설명의 "실행·검증 명령" 절을 사본으로 확인하는지도 18·23에서 본다. Codex 담당 창 첫 화면에 `Running without the shared background server` 경고가 뜨는지(실행기로 연 Codex가 공용 서버를 쓰지 않는지, 설계 4절) 본다. 경고가 없으면 담당 창을 연 채로 cmd에서 `codex app-server daemon version`을 실행해 결과를 적는다(서버가 떠 있고 담당 창이 그 서버를 쓰면 Windows README에 서버 안내를 되살린다) | 공개 전 |
 | W2 | 설계 10절 3(Smart App Control·그룹 정책·AppLocker), 4(`[ ]`·UNC 안내, 네트워크 드라이브, `%` 경로), 5(창의 Process 범위 실행 정책), 8(nvm으로만 쓰는 node) | 공개 전 |
 | W3 | Windows Codex가 사본 없이 `Get-Content -Encoding UTF8`로 문서를 읽을 수 있는지 조사(되면 사본을 없앨 수 있다) | 공개 전 |
 | W4 | 템플릿 3을 Windows PowerShell 5.1 창에서 Claude Code·Codex로 MVP 1차까지. 볼 것: 서브 에이전트가 셸 명령마다 작업 폴더를 지정하는지(5.1에는 `&&`가 없음), `git worktree add`·`remove`가 되는지, Windows Codex 서브 에이전트가 작업 폴더의 한국어 계획 문서·`.workflow/PROJECT_CONTEXT.md`를 사본 없이 UTF-8로 읽는지 | 공개 전 |
@@ -86,6 +86,7 @@
 
 - **Windows 실제 PC 확인:** 위 "사용자가 할 확인"의 Windows 항목.
 - **후속: Windows 담당 창 끝 동작을 macOS와 맞추기.** 출처: 2026-10-25 사용자 결정(창의 CLI가 0으로 끝나면 창을 닫고, 아니면 고정 안내 한 줄과 셸을 남김)에 대한 답 "1. 미루기 2. 다"에서 Windows는 미룸. macOS 쪽 작업은 브랜치 `cli-exit-close`(82ca48c와 검토 반영): `.command`가 CLI를 자식으로 실행하고 `s=$?`가 0이면 `exit 0`, 아니면 `CLI가 끝났습니다(종료 코드 <N>). 이 담당을 다시 시작하려면 .workflow/runtime/start/<X>.command 를, 창을 닫으려면 exit 를 입력하세요.` 뒤 셸(설계 6절, 시나리오 3 표, ZIP README 문제 해결, `tests/stage1-launcher-posix.test.mjs`). 지금 Windows 창은 `-NoExit`라 어떻게 끝나든 PowerShell로 남는다(설계 7절). 할 일: 창 스크립트(`web/stage1-launcher-windows.mjs`의 `-NoExit -EncodedCommand` 고정 스크립트)가 CLI 뒤 `$LASTEXITCODE`가 0이면 창을 끝내고, 아니면 같은 뜻의 안내와 PowerShell을 남기게 한다. 먼저 정할 것: `-NoExit`에서 스크립트의 `exit`가 창을 닫는지(아니면 `-NoExit`를 빼고 오류일 때만 대화형 PowerShell을 띄울지), npm `.ps1`·`.cmd` 래퍼를 거쳐도 종료 코드가 그대로 오는지, 실제 종료 코드(사용자가 할 확인 W5), 안내에 쓸 다시 시작 방법(Windows에는 담당별 시작 파일이 없어 지금은 `./workflow`로 모든 창을 다시 여는 것뿐), Codex 업데이트 화면의 `Update now`처럼 0으로 끝나 창이 닫히는 경우의 안내(macOS README는 담당 창에서 `Skip`). 함께 고칠 것: 설계 7·10절, 시나리오 3 표의 Windows 쪽, ZIP README Windows 문제 해결, `tests/stage1-launcher-windows.test.mjs`(pwsh 7 시험과 `windows` CI의 PowerShell 5.1)
+- **후속: macOS 창 안내 글.** 오류 뒤 창 안내의 "창을 닫으려면 exit 를 입력하세요"(`web/stage1-launcher-posix.mjs`)를 README처럼 "창을 끝내려면"으로 맞춘다(Terminal은 셸 종료 설정이 없으면 `exit` 뒤에도 창이 남음). 실행기를 다음에 고칠 때 함께 한다. 이유: 이것만으로 실행기 실제 확인을 다시 할 만하지 않음(2026-10-26 검토)
 - 배포를 막는 시험은 [DEPLOYMENT](DEPLOYMENT.md)에서 공개 전에 다시 정한다(HSTS는 사용자 도메인을 붙일 때 정한다).
 - UI 2차(다국어)·3차(배포 준비)는 [UI_THEME](UI_THEME.md)의 "아직 정하지 않았거나 하지 않은 것"에 있다.
 

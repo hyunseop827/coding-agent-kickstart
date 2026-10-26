@@ -220,7 +220,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - `stage1-config.mjs`의 `AGENT_SESSION_ENV_VARS`에 적힌 에이전트 세션 표식 36개 이름만 지운다(접두어로 지우지 않음. 예: `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_AGENT_SDK_VERSION`, `AI_AGENT`, `CODEX_THREAD_ID`). 사용자 설정·로그인 변수(`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_HOME` 등)는 지우지 않는다.
 - `TERM=dumb`이면 `TERM`을, `GIT_EDITOR=true`이면 `GIT_EDITOR`를 지운다. 이유: 둘 다 에이전트 세션이 넣는 값이고 창의 셸을 망가뜨린다.
 - `open`은 두 앱 모두 `env -i PATH=…`로 실행한다. 이유: 아직 떠 있지 않은 앱(Ghostty 밖에서 실행해 Terminal을 띄울 때)은 `open`을 부른 쪽의 환경으로 뜨고, 이후 모든 창이 그것을 물려받는다.
-- ChatGPT 앱에 든 Codex는 공용 백그라운드 서버에서 명령을 실행하는 것으로 보여, 이 정리가 그 명령에는 닿지 않을 수 있다.
+- 실행기는 Codex를 `-c`로 켜므로 Codex는 공용 백그라운드 서버를 쓰지 않고 자기 안에서 명령을 실행해, 이 정리가 그 명령에도 닿는다(4절. ChatGPT 앱에 든 Codex도 같은 Codex라 같다고 본다, 추론).
 
 **`--dry-run`**
 - 파일을 쓰지 않고 Git·CLI·창도 실행하지 않은 채 판단 결과를 `key=value` 줄로 출력한다(시험용).
@@ -362,7 +362,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 **이 Mac에서 확인할 때**
 - 공식 설치 Claude Code(`~/.local/bin/claude`, PATH 밖)와 npm 설치 Codex(`/opt/homebrew/bin/codex`)가 있다(2026-10-18). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`에서 찾는다. 앱 안의 CLI는 쓰지 않는다.
 - 확인 중 Claude Code가 스스로 업데이트하지 않게 `DISABLE_AUTOUPDATER=1`로 실행한다.
-- 확인이 끝나면 시험이 띄운 Codex 공용 서버를 멈춘다(4절).
+- 확인에서 `-c` 없이 `codex`를 켜 Codex 공용 서버가 새로 떴으면 끝난 뒤 그 서버를 멈춘다(4절). 확인 전부터 떠 있던 서버는 사용자의 다른 Codex 작업이 쓰므로 그대로 둔다.
 - 확인을 시작하기 전에 Terminal을 종료한다(사용자가 연 창이 있으면 먼저 묻는다). 이유: 이미 떠 있는 Terminal은 처음 뜰 때의 환경을 모든 창에 넘긴다. Ghostty 확인(25)은 떠 있는 Ghostty의 창에서 하고, 그 Ghostty가 에이전트 세션에서 뜨지 않았는지 먼저 본다.
 - 템플릿 흐름(23·24·26)은 창 대신 [tools/real-cli](../tools/real-cli/README.md) 하네스로 같은 대화를 이어 부를 수 있다(권한 질문 화면·창은 못 본다). 입력을 대신 넣는 pty 드라이버는 저장소에 없다.
 - 확인이 끝나면 시험 폴더의 신뢰 항목만 지운다(`~/.claude.json`의 그 폴더 항목, `~/.codex/config.toml`의 그 폴더 `[projects]` 항목). 파일 자체는 지우지 않는다.
