@@ -162,6 +162,13 @@ async function emulateScheme(page, scheme) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))));
 }
 
+/** Runs `check` with the viewport narrowed to `width` (same height), then restores the viewport. */
+async function atWidth(page, width, check) {
+  const size = page.viewportSize();
+  await page.setViewportSize({width, height:size.height});
+  try { await check(); } finally { await page.setViewportSize(size); }
+}
+
 // Measured against the configured width: with mobile emulation Chromium widens the layout
 // viewport (innerWidth) to fit content that overflows, so innerWidth alone hides the problem.
 async function assertNoHorizontalOverflow(page, label) {
@@ -310,6 +317,7 @@ for (const [label, options] of Object.entries(viewports)) {
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'first view', reviewed);
         await assertNoHorizontalOverflow(page, 'first view');
+        if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
         await assertNoStageTwoText(page);
 
         // OS: nothing chosen, Linux shown but disabled; arrow keys move between macOS and Windows only.
@@ -577,6 +585,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'count-4');
         assert.deepEqual(await visibleIds(page, roleCards), roleCards, 'four agents: every role card');
         await assertNoHorizontalOverflow(page, 'four agents');
+        if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
         const reviewed = [];
         await assertAccessibleInBothThemes(page, 'four agents', reviewed);
         assertCleanRun(observer);
@@ -721,6 +730,15 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
         assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await assertNoHorizontalOverflow(page, 'filled form');
+        // Desktop: the right column sticks under the top bar, so while the last field has focus 설정 진행 (4/4)
+        // and ZIP 다운로드 are both in view and are what a pointer there would hit.
+        if (label === 'desktop') {
+          await page.locator('#model-C').focus();
+          assert.deepEqual(await page.evaluate(() => ['#progress-count', '#download-zip'].map(selector => {
+            const item = document.querySelector(selector), box = item.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return [selector, box.top >= 0 && box.bottom <= innerHeight && (found === item || item.contains(found))];
+          })), [['#progress-count', true], ['#download-zip', true]]);
+        }
         await page.evaluate(() => {
           window.e2eAnnouncements = [];
           new MutationObserver(() => window.e2eAnnouncements.push(document.querySelector('#announcer').textContent)).observe(document.querySelector('#announcer'), {childList:true, subtree:true, characterData:true});

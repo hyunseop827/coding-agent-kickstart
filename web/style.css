@@ -4,7 +4,7 @@
    Dark is the default (also when JavaScript is off and data-theme is never set); theme.js sets data-theme to
    "light" or "dark". Only these two blocks hold raw colors. */
 :root{color-scheme:dark;--bg:#11111b;--surface:#1e1e2e;--card:#181825;--input:#11111b;--ink:#cdd6f4;--muted:#a6adc8;--subtle:#9399b2;--line:#45475a;--field-line:#7f849c;--scroll:#7f849c;--accent:#cba6f7;--accent-dark:#b4befe;--on-accent:#11111b;--danger:#f38ba8;--danger-bg:#2d1d29;--danger-line:#74405a;--warn:#f9e2af;--warn-bg:#29261f;--file:#cdd6f4;--select-bg:#313244;--toast-bg:#181825;--overlay:#11111bcc;--shadow:#0000008c;--red:#f38ba8;--green:#a6e3a1;--yellow:#f9e2af;--blue:#89b4fa;--magenta:#cba6f7;--cyan:#89dceb;--orange:#fab387;--seg-ink:#11111b;--lavender:#b4befe;--pink:#f5c2e7;--teal:#94e2d5;--track:#45475a;--tile:#151521;--wall-mauve:#cba6f742;--wall-blue:#89b4fa33;--wall-pink:#f5c2e726;--wall-teal:#94e2d521;--wall-dot:#cdd6f40f;--pixel-green:#a6e3a1;--pixel-yellow:#f9e2af;--pixel-orange:#fab387;--pixel-red:#f38ba8;--pixel-mauve:#cba6f7;--pixel-blue:#89b4fa;--tux-body:#11111b;--tux-belly:#eef0fa;--tux-line:#7f849c;--tux-beak:#f9e2af;--tux-feet:#fab387}
-:root[data-theme=light]{color-scheme:light;--bg:#dce0e8;--surface:#eff1f5;--card:#e6e9ef;--input:#ffffff;--ink:#4c4f69;--muted:#595c73;--subtle:#5e6174;--line:#bcc0cc;--field-line:#797c91;--scroll:#797c91;--accent:#7629d6;--accent-dark:#5c1fae;--on-accent:#ffffff;--danger:#c10e34;--danger-bg:#f9e2e7;--danger-line:#e2a0ae;--warn:#895712;--warn-bg:#f6ecd9;--file:#4c4f69;--select-bg:#d5d9e3;--toast-bg:#e6e9ef;--overlay:#4c4f6980;--shadow:#4c4f6930;--red:#c10e34;--green:#2d701e;--yellow:#895712;--blue:#0a54e8;--magenta:#7629d6;--cyan:#036992;--orange:#aa3f01;--seg-ink:#ffffff;--lavender:#2747fc;--pink:#b31b8b;--teal:#116c71;--track:#ccd0da;--tile:#f8f9fb;--wall-mauve:#8839ef29;--wall-blue:#1e66f524;--wall-pink:#ea76cb24;--wall-teal:#1792991f;--wall-dot:#4c4f6914;--pixel-green:#40a02b;--pixel-yellow:#df8e1d;--pixel-orange:#fe640b;--pixel-red:#d20f39;--pixel-mauve:#8839ef;--pixel-blue:#1e66f5;--tux-body:#232634;--tux-belly:#ffffff;--tux-line:#f8f9fb;--tux-beak:#f2b33d;--tux-feet:#fe640b}
+:root[data-theme=light]{color-scheme:light;--bg:#dce0e8;--surface:#eff1f5;--card:#e6e9ef;--input:#ffffff;--ink:#4c4f69;--muted:#595c73;--subtle:#5e6174;--line:#bcc0cc;--field-line:#797c91;--scroll:#797c91;--accent:#7629d6;--accent-dark:#5c1fae;--on-accent:#ffffff;--danger:#c10e34;--danger-bg:#f9e2e7;--danger-line:#e2a0ae;--warn:#895712;--warn-bg:#f6ecd9;--file:#4c4f69;--select-bg:#d5d9e3;--toast-bg:#e6e9ef;--overlay:#4c4f6980;--shadow:#4c4f6930;--red:#c10e34;--green:#2d701e;--yellow:#895712;--blue:#0a54e8;--magenta:#7629d6;--cyan:#036992;--orange:#aa3f01;--seg-ink:#ffffff;--lavender:#2747fc;--pink:#b31b8b;--teal:#116c71;--track:#ccd0da;--tile:#f8f9fb;--wall-mauve:#8839ef29;--wall-blue:#1e66f524;--wall-pink:#ea76cb24;--wall-teal:#1792991f;--wall-dot:#4c4f6914;--pixel-green:#40a02b;--pixel-yellow:#df8e1d;--pixel-orange:#fe640b;--pixel-red:#d20f39;--pixel-mauve:#8839ef;--pixel-blue:#1e66f5;--tux-body:#232634;--tux-belly:#ffffff;--tux-line:#8c8fa1;--tux-beak:#f2b33d;--tux-feet:#fe640b}
 /* One stack for the whole page: the bundled Latin face first, then fixed per-OS fallbacks (Hangul has no bundled face yet). */
 :root{--font:"JetBrains Mono Nerd","JetBrainsMono Nerd Font Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",monospace;--radius:14px;--bar-space:84px}
 *{box-sizing:border-box}
@@ -39,13 +39,17 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 
 /* Top bar (a Waybar): two pill islands. Left, the powerline brand and the four steps as workspaces (filled
    when done); right, the theme and usage buttons. Sticky on wide screens. */
-.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:10px 14px;padding:14px max(16px,calc((100% - 1232px) / 2)) 12px;background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:10px 14px;padding:14px max(16px,calc((100% - 1232px) / 2)) 12px}
+/* Behind the islands a tinted, blurred band hides what scrolls under the bar; it fades out at its bottom edge so the
+   islands still read as floating on the wallpaper (the mask uses only the alpha of the token). */
+.topbar::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask-image:linear-gradient(var(--bg) calc(100% - 22px),transparent);mask-image:linear-gradient(var(--bg) calc(100% - 22px),transparent)}
 .bar-island{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 18px var(--shadow);min-width:0}
 .brand{display:inline-flex;align-items:center;font-weight:600;font-size:12px;white-space:nowrap;border-radius:999px}
 .pl{display:inline-flex;align-items:center;height:28px;padding:0 9px;color:var(--seg-ink);line-height:1}
 .pl-cap,.pl-sep{display:inline-flex;align-items:center;height:28px;font-size:21px;line-height:1;font-weight:400}
 .pl-cap{color:var(--magenta)}
 .pl-name{background:var(--magenta);padding-left:2px}
+.pl-name>span{margin-right:.7ch}
 .pl-sep-name{color:var(--magenta);background:var(--blue)}
 .pl-dir{background:var(--blue)}
 .pl-sep-dir{color:var(--blue);background:var(--select-bg)}
@@ -60,7 +64,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .text-button,.inline-button{border:0;background:transparent;padding:3px 0;color:var(--muted);font-size:12px}
 .top-actions .text-button{height:30px;padding:0 12px;border-radius:999px;color:var(--ink)}
 .text-button:hover,.inline-button:hover{color:var(--accent)}
-.top-actions .text-button:hover{background:var(--select-bg);color:var(--ink)}
+.top-actions .text-button:hover{background:var(--input);color:var(--ink)}
 :root:not([data-theme]) #theme-button{display:none}
 #theme-button::before{content:"\f186  ";content:"\f186  "/"";color:var(--lavender)}
 #guide-button::before{content:"\f059  ";content:"\f059  "/"";color:var(--cyan)}
@@ -68,6 +72,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 /* Floating panels (windows): rounded, with a gap between them and the title as a chip on the top border. */
 main{max-width:1264px;margin:0 auto;padding:22px 16px 0}
 .panel{position:relative;background:var(--surface);border:2px solid var(--line);border-radius:var(--radius);padding:32px 26px 24px;box-shadow:0 14px 34px var(--shadow);min-width:0}
+.form-section:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent),0 14px 34px var(--shadow)}
 .panel-title{position:absolute;top:0;left:20px;transform:translateY(-50%);display:inline-flex;align-items:center;gap:10px;height:28px;max-width:calc(100% - 40px);padding:0 14px 0 0;border-radius:999px;background:var(--input);border:1px solid var(--line);font-size:13px;font-weight:600;line-height:1;white-space:nowrap;overflow:hidden;z-index:2}
 .panel-title:not(:has(.step-number)){padding-left:14px}
 .step-number{display:inline-flex;align-items:center;height:100%;padding:0 10px 0 12px;background:var(--step,var(--magenta));color:var(--seg-ink);font-size:12px;font-weight:700}
@@ -118,6 +123,7 @@ main{max-width:1264px;margin:0 auto;padding:22px 16px 0}
 .field-help:not(:empty)::before{content:"# ";content:"# "/"";color:var(--subtle)}
 .folder-preview code{color:var(--blue);overflow-wrap:anywhere}
 .inline-error{display:block;margin:8px 0 0;color:var(--danger);font-size:11px;line-height:1.8;overflow-wrap:anywhere}
+#count-error{margin:-8px 0 18px}
 .field input[aria-invalid=true],.field textarea[aria-invalid=true],.field select[aria-invalid=true],.field input[aria-invalid=true]:focus,.field textarea[aria-invalid=true]:focus,.field select[aria-invalid=true]:focus{border-color:var(--danger)}
 .field input[aria-invalid=true]:focus,.field textarea[aria-invalid=true]:focus,.field select[aria-invalid=true]:focus{box-shadow:0 0 0 1px var(--danger)}
 .field input[aria-invalid=true]:focus-visible,.field textarea[aria-invalid=true]:focus-visible,.field select[aria-invalid=true]:focus-visible{outline-color:var(--danger)}
@@ -138,7 +144,8 @@ summary:hover{color:var(--accent)}
 .os-card:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 .os-card.option-disabled{border-style:dashed;color:var(--muted);cursor:not-allowed}
 .os-card.option-disabled input{cursor:not-allowed}
-.os-card.option-disabled::before,.os-card.option-disabled::after{opacity:.65}
+.os-card.option-disabled::after{opacity:.85}
+label:has(#os-linux)::before{background:radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--glow) 22%,transparent),transparent 62%),var(--select-bg)}
 label:has(#os-macos){--glow:var(--pixel-mauve);--art-w:75px;--art-h:80px}
 label:has(#os-windows){--glow:var(--pixel-blue);--art-w:75px;--art-h:75px}
 label:has(#os-linux){--glow:var(--pixel-yellow);--art-w:90px;--art-h:95px}
@@ -207,14 +214,14 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .agent-card>.field-help{margin-top:10px}
 #agent-cards>.agent-card:last-child,#role-cards>.role-card:last-child{margin-bottom:14px}
 
-/* The right column: 설정 진행, the files to take, the start guide. The column is as tall as the steps and only
-   설정 진행 sticks (under the top bar), so it stays in view while the rest of the column scrolls with the page and
-   stays reachable however long it is. A control scrolled into view lands below 설정 진행, not behind it. */
-.export-column{align-self:stretch;display:flex;flex-direction:column;gap:30px;min-width:0}
-.progress-panel{position:sticky;top:var(--bar-space);z-index:3;padding:26px 20px 18px}
-/* The strip between the top bar and the stuck panel's border, tinted like the bar, so text scrolling by does not show there. */
-.progress-panel::before{content:"";position:absolute;left:-8px;right:-8px;bottom:100%;height:16px;margin-bottom:2px;background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-.export-column :is(button,summary,a,[tabindex]){scroll-margin-top:calc(var(--bar-space) + 290px)}
+/* The right column: 설정 진행 on top, then the files to take with ZIP 다운로드, then the start guide. On wide screens
+   the whole column sticks under the top bar, so 설정 진행 and ZIP 다운로드 stay in view together while the steps scroll.
+   It is never taller than the screen minus the bottom bar (so the end of the page does not push it under the top
+   bar): when its content is taller, the column scrolls on its own, so everything in it stays reachable. Its padding
+   keeps the title chips and the focus rings inside that scroll box, and its bottom edge fades out where content is cut. The file tree gets shorter on short screens so
+   ZIP 다운로드 still fits under 설정 진행 (from about 768px high). */
+.export-column{position:sticky;top:calc(var(--bar-space) - 16px);align-self:start;display:flex;flex-direction:column;gap:30px;min-width:0;max-height:calc(100vh - var(--bar-space) - 72px);overflow-y:auto;margin:0 -14px;padding:16px 14px 18px;-webkit-mask-image:linear-gradient(var(--bg) calc(100% - 18px),transparent);mask-image:linear-gradient(var(--bg) calc(100% - 18px),transparent)}
+.progress-panel{padding:26px 20px 18px}
 .progress-summary{display:flex;align-items:center;gap:14px;margin-bottom:12px}
 .donut{--p:0;display:grid;place-items:center;flex:none;width:60px;height:60px;border-radius:50%;background:conic-gradient(var(--green) calc(var(--p) * 1%),var(--track) 0)}
 .donut[data-done="1"]{--p:25}
@@ -222,7 +229,7 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .donut[data-done="3"]{--p:75}
 .donut[data-done="4"]{--p:100}
 .donut span{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--surface);font-size:12px;font-weight:700}
-.progress-status{margin:0;font-size:11px;color:var(--muted);line-height:1.6;min-width:0}
+.progress-status{margin:0;font-size:11px;color:var(--muted);line-height:1.6;min-width:0;word-break:keep-all}
 .progress-status strong{display:block;font-size:13px;color:var(--ink)}
 .progress-panel[data-done="4"] .progress-status strong{color:var(--green)}
 .progress-list{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12px}
@@ -242,7 +249,7 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .chip-button{height:24px;padding:0 11px;border-radius:999px;background:var(--input);border:1px solid var(--line);color:var(--ink);font-size:11px;white-space:nowrap}
 .chip-button::before{content:"\f06e  ";content:"\f06e  "/"";color:var(--blue)}
 .chip-button:hover{border-color:var(--accent)}
-.file-tree{font-size:11px;line-height:1.9;overflow-wrap:anywhere;max-height:320px;overflow:auto;padding:0 0 8px}
+.file-tree{font-size:11px;line-height:1.9;overflow-wrap:anywhere;max-height:clamp(120px,calc(100vh - 560px),320px);overflow:auto;padding:0 0 8px}
 .tree-root{font-weight:700;color:var(--magenta);margin-bottom:8px;font-size:12px}
 .tree-root::before{content:"\f07c  ";content:"\f07c  "/"";font-weight:400}
 .tree-list{list-style:none;margin:0;padding-left:15px;border-left:1px solid var(--line)}
@@ -282,7 +289,7 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .command{display:flex;align-items:center;gap:8px;background:var(--input);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:11px}
 .command>span{color:var(--magenta);font-size:13px}
 .command code{font-size:12px;white-space:nowrap}
-.command button{margin-left:auto;padding:0 10px;background:var(--select-bg);border:0;border-radius:999px;font-size:11px;color:var(--ink)}
+.command button{margin-left:auto;padding:0 10px;background:var(--input);border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--ink)}
 .command button::before{content:"\f0c5  ";content:"\f0c5  "/"";color:var(--blue)}
 .next-steps .command{margin:8px 0 0}
 .next-steps .command code{color:var(--ink);font-weight:700}
@@ -319,9 +326,12 @@ dialog::backdrop{background:var(--overlay)}
 #preview-text{padding:16px;margin:0;font-size:11px;line-height:1.8}
 
 @media(max-width:1180px){.workspace{grid-template-columns:minmax(0,1fr) 340px}.pl-dir,.pl-sep-dir{display:none}.pl-sep-name{background:var(--select-bg)}}
-@media(max-width:980px){.workspace{grid-template-columns:minmax(0,1fr) 300px;gap:20px}.pl-git,.pl-sep-git{display:none}.pl-sep-name{background:transparent;margin-right:8px}.os-cards{gap:10px}.panel{padding:30px 18px 20px}.command{gap:5px;padding:10px}}
+@media(max-width:980px){.workspace{grid-template-columns:minmax(0,1fr) 300px;gap:20px}.pl-git,.pl-sep-git{display:none}.pl-sep-name{background:transparent;margin-right:8px}.os-cards{gap:10px}.panel:not(.intro){padding:30px 18px 20px}.command{gap:5px;padding:10px}}
 /* Narrow: one column, the bars and the right column scroll with the page. */
-@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);gap:34px}.progress-panel{position:relative}.progress-panel::before{display:none}.export-column :is(button,summary,a,[tabindex]){scroll-margin-top:16px}.file-tree{max-height:none}.panel-note{display:none}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
+@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);gap:34px}.export-column{position:static;max-height:none;overflow:visible;margin:0;padding:0;-webkit-mask-image:none;mask-image:none}.file-tree{max-height:none}.panel-note{display:none}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
 /* Phone: the OS cards stack, the logo tile on the left of each. */
 @media(max-width:560px){.draft-label{display:none}.os-cards{grid-template-columns:minmax(0,1fr)}.os-card{grid-template-columns:112px auto minmax(0,1fr) auto;grid-template-rows:112px;padding:8px 14px 8px 8px}.os-card::before{grid-column:1;grid-row:1;margin:0}.os-card::after{left:calc(64px - var(--art-w) / 2 - 5px);top:calc(50% - var(--art-h) / 2 - 5px)}label:has(#os-windows)::after{left:26.5px;top:calc(50% - 37.5px)}.fetch{grid-template-columns:minmax(0,1fr)}.swatches{grid-template-columns:repeat(8,minmax(0,1fr))}}
-@media(max-width:420px){.ws{min-width:0;padding:0 7px}.ws[data-done=true]::after{display:none}.workspaces{gap:3px;margin-left:0;padding-left:8px}.intro h1{font-size:19px}.agent-form-row{grid-template-columns:minmax(0,1fr);gap:18px}.role-card,.agent-card,.readonly-role{padding:14px}.template-option{padding:12px}.panel{padding:30px 14px 18px}.panel-title{left:12px;max-width:calc(100% - 24px)}.package-heading{left:12px;right:10px}.segmented label{padding:0 11px}}
+@media(max-width:420px){.ws{min-width:0;padding:0 7px}.ws[data-done=true]::after{display:none}.workspaces{gap:3px;margin-left:0;padding-left:8px}.intro h1{font-size:19px}.agent-form-row{grid-template-columns:minmax(0,1fr);gap:18px}.role-card,.agent-card,.readonly-role{padding:14px}.template-option{padding:12px}.panel:not(.intro){padding:30px 14px 18px}.intro{padding:20px 14px}.panel-title{left:12px;max-width:calc(100% - 24px)}.package-heading{left:12px;right:10px}.segmented label{padding:0 11px}}
+/* Smallest phones (320px): the workspaces are left out (설정 진행 says the same), and on the Linux card 준비 중 moves
+   under the name so the two do not touch. */
+@media(max-width:359px){.workspaces{display:none}.os-card:has(.soon-badge){grid-template-columns:112px auto minmax(0,1fr);grid-template-rows:51px 51px}.os-card:has(.soon-badge)::before{grid-row:1/-1}.os-card:has(.soon-badge) input{grid-column:2;grid-row:1/-1}.os-card:has(.soon-badge) .soon-badge{grid-column:3;grid-row:2;justify-self:start;align-self:start}}

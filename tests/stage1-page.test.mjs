@@ -73,8 +73,9 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.ok(at('progress-panel')>at('agents-section')&&at('progress-panel')<at('file-tree'));
   assert.match(html,/<h2 class="panel-title" id="progress-heading">설정 진행<\/h2>/);
   const progress=/<section class="progress-panel[\s\S]*?<\/section>/.exec(html)[0];
-  assert.doesNotMatch(progress,/role="|aria-live/);
-  assert.match(progress,/<ul class="progress-list">/);
+  assert.doesNotMatch(progress,/role="(?!list")|aria-live/);
+  // An explicit list role: WebKit drops the list role of a <ul> drawn without markers, and VoiceOver would not say "list".
+  assert.match(progress,/<ul class="progress-list" role="list">/);
   assert.match(html,/<button type="button" id="download-zip" class="primary-button" aria-disabled="true">ZIP 다운로드<\/button>/);
   assert.match(html,/<fieldset id="template-list"[^>]*aria-describedby="template-error"/);
   assert.match(html,/<datalist id="claude-model-aliases"><option value="sonnet"><\/option><option value="opus"><\/option><option value="haiku"><\/option><\/datalist>/);
@@ -93,8 +94,9 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   // The old terminal chrome is gone; the two footer sentences stay readable.
   assert.doesNotMatch(html,/term-titlebar|term-dots|class="tildes"|sl-mode|sl-enc|NORMAL/);
   assert.match(html,/<footer class="bottom-bar"><span>Workflow Studio는 가제입니다\.<\/span><span>설정은 브라우저에, 파일은 프로젝트에\.<\/span><\/footer>/);
-  // The fetch summary never names Windows Terminal (it is "Windows 기본 터미널").
-  assert.ok(html.indexOf('id="skip-link"')<0&&html.indexOf('class="skip-link"')<html.indexOf('<header'),'the skip link is the first focusable element');
+  // The skip link is the first focusable element of the body, before the top bar.
+  const firstFocusable=/<(?:a|button|input|select|textarea|summary)\b[^>]*>/.exec(html.slice(html.indexOf('<body')))?.[0];
+  assert.equal(firstFocusable,'<a class="skip-link" href="#builder-workspace">','the skip link is the first focusable element');
   // A plain content value is the fallback for browsers without alternative text; the next declaration repeats it with "/""".
   const contents=[...css.matchAll(/[{;]content:([^;}]+)/g)].map(match=>match[1]);
   contents.forEach((value,index)=>{
@@ -119,7 +121,10 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   assert.deepEqual([...new Set(rows.map(y=>apple.find(pixel=>pixel.y===y).token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
   assert.deepEqual([...rule('label:has(#os-windows)').matchAll(/linear-gradient\(var\(--([a-z-]+)\)/g)].map(match=>match[1]),['pixel-red','pixel-green','pixel-blue','pixel-yellow']);
   assert.deepEqual([...new Set(pixels(rule('label:has(#os-linux)')).map(pixel=>pixel.token))].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
-  assert.match(css,/\.os-card\.option-disabled::before,\.os-card\.option-disabled::after\{opacity:\.65\}/,'the Linux logo is dimmed');
+  // Linux is 준비 중: the Tux is only lightly dimmed and sits on a lighter tile, so its dark body, light belly and
+  // yellow beak and feet still read; the outline differs from the tile.
+  assert.match(css,/\.os-card\.option-disabled::after\{opacity:\.85\}/,'the Linux logo is dimmed');
+  assert.match(css,/label:has\(#os-linux\)::before\{background:[^}]*var\(--select-bg\)\}/,'the Tux sits on a lighter tile');
 });
 
 test('the page controls follow the order of validateStage1, so the missing-input list and focus move in screen order',()=>{
