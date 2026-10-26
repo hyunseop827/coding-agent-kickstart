@@ -65,12 +65,13 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.ok(ascii.includes(closed+'. Ghostty는 키를 한 번 더 누르면 닫힙니다.'+closedRest+restart));
   for(const clis of [['claude'],['codex','codex']])assert.ok(readmeDocument(resolved({count:clis.length,clis})).includes(closedRest+restart),String(clis));
   assert.doesNotMatch(windows,/CLI가 끝났습니다|runtime\/start|담당 창이 닫히거나|Ctrl\+C/,'Windows windows stay PowerShell');
-  // Codex's startup update screen: Update now ends Codex with 0 and so the macOS window (Windows windows stay PowerShell).
-  const update='- **Codex 담당 창이 시작할 때 업데이트할지 물을 때:** 담당 창에서는 `Skip`(또는 `Skip until next version`)을 고르세요. `Update now`를 고르면 업데이트가 끝난 뒤 Codex가 정상 종료해 그 담당 창도 첫 지시를 받기 전에 끝납니다(Terminal 설정에 따라 업데이트 결과와 함께 창이 바로 닫힐 수 있습니다). 업데이트는 담당 작업을 마친 뒤 담당 창이 아닌 터미널에서 하세요. 이미 창이 끝났다면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하거나, 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행하세요.\n';
-  for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({count:clis.length,clis})).split(update).length-1,1,String(clis));
-  assert.ok(ascii.includes(update));
-  assert.doesNotMatch(readmeDocument(resolved({clis:['claude','claude']})),/Update now/);
-  assert.doesNotMatch(windows,/Update now/);
+  // Codex started with a first prompt only prints an update notice (no Update now/Skip screen); both READMEs say so once
+  // when any agent runs Codex, and the update runs outside the agent windows (cmd on Windows).
+  const update=where=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+where+'에서 알림에 나온 명령을 실행하세요.\n';
+  for(const [os,where] of [['macos','새 터미널 창'],['windows','cmd(명령 프롬프트)']])for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).split(update(where)).length-1,1,`${os} ${clis}`);
+  assert.ok(ascii.includes(update('새 터미널 창')));
+  for(const os of ['macos','windows'])assert.doesNotMatch(readmeDocument(resolved({os,clis:['claude','claude']})),/Update available/,os);
+  assert.doesNotMatch(mac+windows,/Update now|Skip/,'no update screen in agent windows');
   assert.match(readmeDocument(resolved({name:'앱 1'})),/Terminal에서 엽니다/,'any non-ASCII letter');
   assert.match(readmeDocument(resolved({name:'café'})),/Terminal에서 엽니다/);
   for(const name of ['my app','App_1 (copy)','a~b'])assert.match(readmeDocument(resolved({name})),/Ghostty에서 실행하면 Ghostty 창이나 탭/,name);

@@ -20,9 +20,10 @@ const hasSnapshot=config=>config.agents.some(agent=>snapshotAgent(config,agent))
 const hasClaude=config=>config.agents.some(agent=>agent.cli==='claude');
 const hasCodex=config=>config.agents.some(agent=>agent.cli==='codex');
 const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
-// macOS: Codex's startup update screen ends Codex with status 0 after Update now, so the window ends with it
-// (docs/STAGE1_DESIGN.md 6). Windows windows stay PowerShell, so only the macOS README says this.
-const CODEX_UPDATE='- **Codex 담당 창이 시작할 때 업데이트할지 물을 때:** 담당 창에서는 `Skip`(또는 `Skip until next version`)을 고르세요. `Update now`를 고르면 업데이트가 끝난 뒤 Codex가 정상 종료해 그 담당 창도 첫 지시를 받기 전에 끝납니다(Terminal 설정에 따라 업데이트 결과와 함께 창이 바로 닫힐 수 있습니다). 업데이트는 담당 작업을 마친 뒤 담당 창이 아닌 터미널에서 하세요. 이미 창이 끝났다면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하거나, 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행하세요.';
+// Codex started with a first prompt (agent windows and the setup session) only prints an update notice and goes on;
+// its Update now/Skip screen comes only without a prompt (docs/STAGE1_DESIGN.md 6). On Windows the update command goes
+// to cmd, as PowerShell's default policy may block npm's .ps1 shim (docs/STAGE1_DESIGN.md 7).
+const codexUpdate=mac=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+(mac?'새 터미널 창':'cmd(명령 프롬프트)')+'에서 알림에 나온 명령을 실행하세요.';
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령';
 const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
@@ -151,7 +152,7 @@ export function readmeDocument(config){
     // That file run from the shell is the shell's child, so the restarted CLI comes back to the shell (docs/STAGE1_DESIGN.md 6).
     '- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 끝내려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.',
     ...(ghostty?['- **Ghostty가 실행해도 되는지 물을 때:** Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"?`를 묻습니다. Allow를 누르세요. Cancel을 누르면 그 담당의 창은 열리지 않습니다. 그때는 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요. 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).']:[]),
-    ...(hasCodex(config)?[CODEX_UPDATE]:[]),
+    ...(hasCodex(config)?[codexUpdate(mac)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ]:[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. cmd(명령 프롬프트)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다(PowerShell에서는 설치 방법에 따라 CLI가 스크립트 실행 정책 때문에 실행되지 않을 수 있습니다).',
@@ -160,6 +161,7 @@ export function readmeDocument(config){
     '- **폴더 경로에 `[` 또는 `]`가 있다고 멈출 때:** Windows PowerShell 5.1은 실행기 경로의 `[ ]`를 와일드카드로 읽어 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있어서, `workflow`가 PowerShell을 부르기 전에 멈춥니다. 바깥 폴더까지 포함한 경로에 `[ ]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요.',
     '- **폴더 경로가 `\\\\`로 시작한다고 멈출 때:** 네트워크 공유(`\\\\서버\\공유\\…`, 회사에서 문서 폴더를 공유로 옮겨 둔 경우 포함)나 WSL 폴더(`\\\\wsl.localhost\\…`)는 cmd가 현재 폴더로 쓸 수 없어 실행할 수 없습니다. `C:\\work`처럼 드라이브 문자로 시작하는 폴더로 이 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: `Z:`)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.',
     '- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.',
+    ...(hasCodex(config)?[codexUpdate(mac)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ];
   const files=[
