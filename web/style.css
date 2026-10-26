@@ -275,7 +275,8 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .chip-button:hover{border-color:var(--accent)}
 /* When the tree is cut short, its last visible row fades out over the bottom padding instead of ending in a hard cut;
    when it fits, that padding is all the fade covers. The right padding and the bottom scroll-padding keep a focused
-   folder's ring (6px outside it) inside the tree and clear of the fade. */
+   folder's ring (6px outside it) inside the tree and clear of the fade. The right 16px (the tree's own thin scrollbar,
+   where scrollbars take space) stays unfaded so the thumb does not fade out at the end. */
 .file-tree{font-size:11px;line-height:1.9;overflow-wrap:anywhere;max-height:clamp(108px,calc(100vh - 680px),320px);overflow:auto;padding:6px 8px 24px 0;scroll-padding:8px 0 24px;scrollbar-width:thin;-webkit-mask-image:linear-gradient(var(--bg),var(--bg)),linear-gradient(var(--bg) calc(100% - 16px),transparent);mask-image:linear-gradient(var(--bg),var(--bg)),linear-gradient(var(--bg) calc(100% - 16px),transparent);-webkit-mask-size:16px 100%,100% 100%;mask-size:16px 100%,100% 100%;-webkit-mask-position:right top,0 0;mask-position:right top,0 0;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 /* While the list of missing items shows, the tree gives it room, so ZIP 다운로드 stays in view under 설정 진행 (with
    7 items from about 840px high; below that the part under 설정 진행 scrolls). The list has no scroll box of its own:
