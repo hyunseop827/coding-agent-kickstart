@@ -121,10 +121,16 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   assert.deepEqual([...new Set(rows.map(y=>apple.find(pixel=>pixel.y===y).token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
   assert.deepEqual([...rule('label:has(#os-windows)').matchAll(/linear-gradient\(var\(--([a-z-]+)\)/g)].map(match=>match[1]),['pixel-red','pixel-green','pixel-blue','pixel-yellow']);
   assert.deepEqual([...new Set(pixels(rule('label:has(#os-linux)')).map(pixel=>pixel.token))].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
-  // Linux is 준비 중: the Tux is only lightly dimmed and sits on a lighter tile, so its dark body, light belly and
-  // yellow beak and feet still read; the outline differs from the tile.
-  assert.match(css,/\.os-card\.option-disabled::after\{opacity:\.85\}/,'the Linux logo is dimmed');
-  assert.match(css,/label:has\(#os-linux\)::before\{background:[^}]*var\(--select-bg\)\}/,'the Tux sits on a lighter tile');
+  // Linux is 준비 중: the Tux is dimmed and sits on the same tile as the other logos, without a glow, so the card you
+  // cannot pick never stands out (in either theme); its outline and body differ from the tile.
+  assert.match(css,/\.os-card\.option-disabled::after\{opacity:\.6\}/,'the Linux logo is dimmed');
+  assert.match(css,/label:has\(#os-linux\)\{--glow:transparent;/,'the Tux has no glow');
+  assert.doesNotMatch(css,/label:has\(#os-linux\)::before/,'the Tux tile is the tile of the other cards');
+  for (const block of css.match(/^:root(?:\[data-theme=light\])?\{color-scheme:[^}]*\}/gm)) {
+    const token = name => block.match(new RegExp(`--${name}:(#[0-9a-f]+)`))[1];
+    assert.notEqual(token('tux-body'), token('tile'), 'the Tux body differs from the tile');
+    assert.notEqual(token('tux-line'), token('tile'), 'the Tux outline differs from the tile');
+  }
 });
 
 test('the page controls follow the order of validateStage1, so the missing-input list and focus move in screen order',()=>{

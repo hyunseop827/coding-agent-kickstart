@@ -396,12 +396,23 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'download-zip');
         assert.equal(await progressShown(), true, 'focus back on ZIP 다운로드');
         // The focused control stops clear of the faded edges of the scrolling part.
-        assert.equal(await page.evaluate(() => { const zip = document.querySelector('#download-zip').getBoundingClientRect(), box = document.querySelector('.export-scroll').getBoundingClientRect(); return zip.top - 6 >= box.top + 8 && zip.bottom + 6 <= box.bottom - 18; }), true, 'ZIP 다운로드 and its focus ring are clear of the fades');
+        assert.equal(await page.evaluate(() => { const zip = document.querySelector('#download-zip').getBoundingClientRect(), box = document.querySelector('.export-scroll').getBoundingClientRect(); return zip.top - 6 >= box.top + 24 && zip.bottom + 6 <= box.bottom - 18; }), true, 'ZIP 다운로드 and its focus ring are clear of the fades');
         const column = await page.locator('.export-scroll').boundingBox();
         await page.mouse.move(column.x + column.width / 2, column.y + column.height / 2);
         for (let tick = 0; tick < 8; tick++) await page.mouse.wheel(0, 250);
         await page.waitForFunction(() => { const box = document.querySelector('.export-scroll'); return box.scrollTop >= box.scrollHeight - box.clientHeight - 1; });
         assert.equal(await progressShown(), true, 'after the wheel scrolled the column to its end');
+        // A low screen (a phone in landscape, or desktop zoom) has no room under 설정 진행, so nothing sticks there:
+        // the focused ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
+        await page.setViewportSize({width:844, height:390});
+        await page.locator('#preview-package').focus();
+        await page.keyboard.press('Tab');
+        for (let step = 0; step < 40 && await focusedId(page) !== 'download-zip'; step++) await page.keyboard.press('Tab');
+        assert.equal(await focusedId(page), 'download-zip');
+        assert.deepEqual(await page.evaluate(() => {
+          const zip = document.querySelector('#download-zip'), box = zip.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return {column:getComputedStyle(document.querySelector('.export-column')).position, bar:getComputedStyle(document.querySelector('.topbar')).position, shown:box.top - 6 >= 0 && box.bottom + 6 <= innerHeight && found === zip};
+        }), {column:'static', bar:'static', shown:true});
         assertCleanRun(observer);
       });
     });
@@ -759,6 +770,11 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
         assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await assertNoHorizontalOverflow(page, 'filled form');
+        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island.
+        if (label === 'mobile') for (const width of [421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
+          const island = document.querySelector('.bar-left').getBoundingClientRect();
+          return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
+        }), true, `the workspaces fit their island at ${width}px`));
         // Desktop: the right column sticks under the top bar, so while the last field has focus 설정 진행 (4/4)
         // and ZIP 다운로드 are both in view and are what a pointer there would hit.
         if (label === 'desktop') {
