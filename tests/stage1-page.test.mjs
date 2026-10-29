@@ -27,17 +27,17 @@ function controlId(field){
 test('the page has the stage-1 sections in order and every control the controller uses',()=>{
   assert.match(html,/^<!doctype html>\r?\n<html lang="ko">/);
   const sections=['os-section','project-section','workflow-section','agents-section','file-tree','download-zip','next-steps'].map(at);
-  assert.deepEqual(sections,[...sections].sort((a,b)=>a-b),'01 OS → 02 프로젝트 → 03 작업 방식 → 04 담당 설정 → 파일·다운로드 → 시작 안내');
-  for(const [id,heading] of [['os-heading','01</span>개발 OS'],['project-heading','02</span>프로젝트'],['workflow-heading','03</span>작업 방식'],['agents-heading','04</span>담당 설정']])
+  assert.deepEqual(sections,[...sections].sort((a,b)=>a-b),'01 OS → 02 프로젝트 → 03 작업 방식 → 04 담당 에이전트 → ZIP 미리보기·다운로드 → 시작 안내');
+  for(const [id,heading] of [['os-heading','01</span>개발 OS'],['project-heading','02</span>프로젝트'],['workflow-heading','03</span>작업 방식'],['agents-heading','04</span>담당 에이전트']])
     assert.ok(html.slice(at(id),at(id)+80).includes(heading),id);
-  for(const id of ['guide-button','builder-workspace','os-macos','os-windows','os-linux','project-name','folder-preview','folder-preview-name','project-name-error','project-context',
+  for(const id of ['theme-button','theme-menu','guide-button','builder-workspace','os-macos','os-windows','os-linux','project-name','folder-preview','folder-preview-name','project-name-error','project-context',
     'mode-template','mode-custom','template-pane','template-empty','template-list','template-options','template-detail','custom-pane','count-1','count-2','count-3','common-instructions',
-    ...AGENT_IDS.flatMap(id=>['role-card-'+id,'role-name-'+id,'role-doc-'+id,'agent-card-'+id,'agent-role-'+id,'cli-'+id,'model-'+id,'model-help-'+id]),
-    'agents-empty','claude-model-aliases','preview-package','file-count','draft-state','validation-errors','validation-alert','save-state','next-steps-done','next-steps-os',
+    ...AGENT_IDS.flatMap(id=>['role-card-'+id,'role-name-'+id,'role-doc-'+id,'agent-card-'+id,'agent-role-'+id,'cli-'+id,'model-choice-'+id,'model-custom-'+id,'model-'+id,'model-help-'+id]),
+    'agents-empty','preview-package','file-count','draft-state','validation-errors','validation-alert','save-state','next-steps-done','next-steps-os',
     'os-error','project-context-error','mode-error','template-error','count-error','common-instructions-error',...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`,`cli-${id}-error`,`model-${id}-error`]),
     'progress-panel','progress-donut','progress-count','progress-title','progress-note',...['os','project','workflow','agents'].flatMap(step=>['progress-'+step,`progress-${step}-value`,`progress-${step}-mark`,'ws-'+step]),
     'fetch-empty','fetch-body','fetch-host','fetch-os','fetch-cmd','fetch-window','fetch-agents',
-    'step-unzip','step-open','step-run','step-run-cmd','step-checks','step-windows','copy-command','toast','announcer','guide-dialog','preview-dialog','preview-files','preview-filename','preview-text','text-file'])at(id);
+    'next-steps-badge','step-unzip','step-open','step-run','step-run-cmd','step-checks','step-windows','copy-command','toast','announcer','guide-dialog','preview-dialog','preview-files','preview-filename','preview-text','text-file'])at(id);
   // OS: macOS and Windows to choose from, Linux shown but disabled, and nothing chosen by default.
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);
@@ -49,9 +49,12 @@ test('the page has the stage-1 sections in order and every control the controlle
     assert.match(html,new RegExp(`<input id="role-name-${id}" autocomplete="off" placeholder="[^"]+" aria-describedby="role-name-${id}-error">`));
     // No CLI is chosen at first: the empty first option is what the select shows until the user picks one.
     assert.match(html,new RegExp(`<select id="cli-${id}" autocomplete="off" aria-describedby="cli-${id}-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-${id}-error" hidden></span>`));
-    // 선택 (optional) sits outside the label, like 프로젝트 설명 and 공통 지침: the field is named "A 담당 모델".
-    assert.ok(html.includes(`<label for="model-${id}"><span class="sr-only">${id} 담당 </span>모델</label><span class="optional">선택</span>`),'model label '+id);
-    assert.match(html,new RegExp(`<input id="model-${id}"[^>]*placeholder="비워 두면 CLI 기본 모델"`));
+    // 선택 (optional) sits outside the label, like 프로젝트 설명 and 공통 지침: the select is named "A 담당 모델". Until a CLI is
+    // chosen it is disabled and offers CLI 기본값 and 직접 입력… only; the model ID field under it waits, hidden, for 직접 입력….
+    assert.ok(html.includes(`<label for="model-choice-${id}"><span class="sr-only">${id} 담당 </span>모델</label><span class="optional">선택</span>`),'model label '+id);
+    assert.ok(html.includes(`<select id="model-choice-${id}" autocomplete="off" aria-describedby="model-help-${id}" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select>`),'model select '+id);
+    assert.ok(html.includes(`<span class="model-custom" id="model-custom-${id}" hidden><label class="sr-only" for="model-${id}">${id} 담당 모델 ID</label><input id="model-${id}" maxlength="160"`),'model ID field '+id);
+    assert.ok(at('model-choice-'+id)<at('model-'+id)&&at('model-'+id)<at(`model-${id}-error`));
   }
   // The browser neither saves nor restores a radio or select (back/forward would show an old choice the
   // state does not have); text fields already say so. The controller also sets them from the state.
@@ -66,7 +69,7 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(html,/<fieldset class="choice-group" aria-describedby="os-help os-error">/);
   // The work mode and the agent count are radio groups: their errors are linked to the group and follow it.
   assert.match(html,/<fieldset class="choice-group" aria-describedby="mode-error"><legend class="sr-only">작업 방식을 정하는 방법<\/legend>/);
-  assert.match(html,/<fieldset class="choice-group" aria-describedby="count-error"><legend>담당 수<\/legend>/);
+  assert.match(html,/<fieldset class="choice-group" aria-describedby="count-error"><legend>담당 에이전트 수<\/legend>/);
   assert.ok(at('mode-error')>at('mode-custom')&&at('mode-error')<at('template-pane'));
   assert.ok(at('count-error')>at('count-4')&&at('count-error')<at('role-cards'));
   // 설정 진행 is the top of the right column: a heading and a plain list, not a live region. ZIP 다운로드 starts unavailable.
@@ -78,7 +81,21 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(progress,/<ul class="progress-list" role="list">/);
   assert.match(html,/<button type="button" id="download-zip" class="primary-button" aria-disabled="true">ZIP 다운로드<\/button>/);
   assert.match(html,/<fieldset id="template-list"[^>]*aria-describedby="template-error"/);
-  assert.match(html,/<datalist id="claude-model-aliases"><option value="sonnet"><\/option><option value="opus"><\/option><option value="haiku"><\/option><\/datalist>/);
+  // The model select replaced the old suggestion list.
+  assert.doesNotMatch(html,/<datalist|claude-model-aliases/);
+  // The right column: 설정 진행, ZIP 미리보기, 시작 안내 (its 다음 할 일 chip shows only after a download).
+  assert.match(html,/<h2 class="panel-title" id="package-heading">ZIP 미리보기<\/h2>/);
+  assert.doesNotMatch(html,/가져갈 파일|담당 설정|담당 수[^만]/);
+  assert.match(html,/<span class="next-badge" id="next-steps-badge" hidden>다음 할 일<\/span>/);
+  assert.match(html,/<span class="progress-num">04<\/span><span class="progress-name">담당 에이전트<\/span>/);
+  // The theme menu: a native popover opened by the theme button, one real radio per mode of theme.js (in its order),
+  // so adding a theme is one more radio here; nothing is checked in the markup (theme.js checks the current one).
+  assert.match(html,/<button type="button" class="text-button" id="theme-button" popovertarget="theme-menu" aria-controls="theme-menu" aria-expanded="false">테마: 시스템<\/button>/);
+  assert.match(html,/<div id="theme-menu" class="theme-menu" popover><fieldset class="theme-options"><legend class="theme-legend">테마<\/legend>/);
+  const themeScript=readFileSync(new URL('../web/theme.js',import.meta.url),'utf8');
+  const modes=JSON.parse(/MODES=(\[[^\]]*\])/.exec(themeScript)[1].replaceAll("'",'"'));
+  assert.deepEqual([...html.matchAll(/<label class="theme-option" id="theme-option-([a-z]+)"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="([a-z]+)">/g)].map(([,label,value])=>{assert.equal(label,value);return value;}),modes);
+  assert.ok(at('theme-menu')>at('theme-button')&&at('theme-menu')<at('guide-button'),'the menu follows its button in the focus order');
   assert.match(html,/<code>\.\/workflow<\/code><button type="button" id="copy-command"/);
   // Native dialogs named by their headings (Escape closes them).
   assert.match(html,/<dialog id="guide-dialog" aria-labelledby="guide-dialog-title">/);
@@ -90,7 +107,9 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   for(const tag of ['<ol class="workspaces" aria-hidden="true">','<p class="prompt-line" aria-hidden="true">','<div class="fetch" aria-hidden="true">','<div class="donut" id="progress-donut" aria-hidden="true">'])assert.ok(html.includes(tag),tag);
   // The workspaces are the four steps, not links or buttons: nothing in the top bar but the brand and the two buttons is focusable.
   assert.match(html,/<ol class="workspaces" aria-hidden="true"><li class="ws" id="ws-os">01<\/li><li class="ws" id="ws-project">02<\/li><li class="ws" id="ws-workflow">03<\/li><li class="ws" id="ws-agents">04<\/li><\/ol>/);
-  assert.equal((html.match(/<span class="panel-note" aria-hidden="true"># /g)??[]).length,4,'one comment per step');
+  // The comment chips on the step windows (# ZIP을 풀 컴퓨터 …) are gone; the 선택 markers and the help under fields stay.
+  assert.doesNotMatch(html+css,/panel-note/);
+  assert.equal((html.match(/<span class="optional">선택<\/span>/g)??[]).length,6,'프로젝트 설명, 공통 지침 and four models');
   // The old terminal chrome is gone; the two footer sentences stay readable.
   assert.doesNotMatch(html,/term-titlebar|term-dots|class="tildes"|sl-mode|sl-enc|NORMAL/);
   assert.match(html,/<footer class="bottom-bar"><span>Workflow Studio는 가제입니다\.<\/span><span>설정은 브라우저에, 파일은 프로젝트에\.<\/span><\/footer>/);
@@ -267,6 +286,8 @@ function assertStageTwoUntouched(page){
   assert.equal(page.storage.get(V2),STAGE_TWO[V2]);
   assert.deepEqual(page.writes.filter(([,key])=>key!==KEY&&key!==UNREADABLE&&!/^workflow-studio\.stage1\.v1\.unreadable\.[2-9]$/.test(key)),[],'only the stage-1 keys are written');
 }
+/** The option values of an agent's model select. */
+const modelOptions=(page,id)=>page.$('model-choice-'+id).children.map(option=>option.value);
 const listText=page=>page.$('validation-errors').children[0]?.children.map(item=>item.textContent)??[];
 
 /** What 설정 진행 and the top bar show: [count text, title, donut, ZIP button's aria-disabled, [step, done, value, mark]…]. */
@@ -299,7 +320,7 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   await page.choose('os-windows');
   await page.type('project-name','내 앱');
   await page.choose('mode-custom');
-  assert.equal(page.$('agents-empty').textContent,'담당 수를 고르면 담당이 표시됩니다.');
+  assert.equal(page.$('agents-empty').textContent,'담당 에이전트 수를 고르면 담당이 표시됩니다.');
   await page.choose('count-2');
   await page.type('role-name-A','설계');
   await page.select('cli-B','claude');
@@ -377,7 +398,7 @@ test('설정 진행 follows the four steps to 4/4, the ZIP button becomes availa
 test('a saved state comes back with its radios, values and agent slots',async t=>{
   const state=createStage1Defaults();
   Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:4,commonInstructions:'공통'});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex','claude'][index],model:index===1?'opus':''}));
+  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex','claude'][index],model:['','opus','gpt-5.1-codex','claude-sonnet-4-5'][index]}));
   const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:JSON.stringify(state)}});
   assert.equal(page.$('os-macos').checked,true);assert.equal(page.$('os-windows').checked,false);
   assert.equal(page.$('count-4').checked,true);assert.equal(page.$('count-2').checked,false);
@@ -385,9 +406,13 @@ test('a saved state comes back with its radios, values and agent slots',async t=
   for(const id of AGENT_IDS){
     assert.equal(page.$('role-name-'+id).value,id+' 역할');assert.equal(page.$('role-doc-'+id).value,id+' 문서');
     assert.equal(page.$('agent-card-'+id).hidden,false);
-    assert.equal(page.$('model-'+id).getAttribute('list'),state.agents[id].cli==='claude'?'claude-model-aliases':null,'Claude aliases only for Claude Code');
+    // The model select offers the aliases only for Claude Code and shows the saved model: an alias as itself, any
+    // other ID as 직접 입력… with its field shown, nothing as CLI 기본값.
+    assert.deepEqual(modelOptions(page,id),state.agents[id].cli==='claude'?['',...CLAUDE_MODEL_ALIASES,'_custom']:['','_custom'],id);
+    assert.equal(page.$('model-choice-'+id).disabled,false);
+    assert.equal(page.$('model-'+id).value,state.agents[id].model);
   }
-  assert.equal(page.$('model-B').value,'opus');
+  assert.deepEqual(AGENT_IDS.map(id=>[page.$('model-choice-'+id).value,page.$('model-custom-'+id).hidden]),[['',true],['opus',true],['_custom',false],['_custom',false]]);
   assert.equal(page.$('draft-state').textContent,'다운로드 준비 완료');
   // A complete state saved by the earlier page (it always held a mode, a count and every CLI) opens at 4/4.
   assert.equal(page.$('mode-custom').checked,true);
@@ -469,7 +494,7 @@ test('blocked or full browser storage leaves a working page that says it cannot 
 
 test('agent count, CLI and mode change the page in place: the same controls, hidden slots keep their text',async t=>{
   const page=await openPage(t);
-  const controls=new Map(['role-name-C','role-doc-C','cli-C','model-C','role-name-A'].map(id=>[id,page.$(id)]));
+  const controls=new Map(['role-name-C','role-doc-C','cli-C','model-C','model-choice-C','model-choice-A','role-name-A'].map(id=>[id,page.$(id)]));
   await page.choose('mode-custom');
   assert.equal(page.$('custom-pane').hidden,false);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('role-card-'+id).hidden),[true,true,true,true],'no count chosen yet');
@@ -487,9 +512,10 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   assert.equal(page.$('role-name-C').value,'리뷰');assert.equal(page.$('role-doc-C').value,'리뷰 문서');
   for(const [id,control] of controls)assert.equal(page.$(id),control,id+' was not replaced');
   await page.select('cli-A','codex');
-  assert.equal(page.$('model-A').getAttribute('list'),null);
+  assert.deepEqual(modelOptions(page,'A'),['','_custom']);
   await page.select('cli-A','claude');
-  assert.equal(page.$('model-A').getAttribute('list'),'claude-model-aliases');
+  assert.deepEqual(modelOptions(page,'A'),['',...CLAUDE_MODEL_ALIASES,'_custom']);
+  assert.equal(page.$('model-choice-A'),controls.get('model-choice-A'),'the select is the same control; only its options follow the CLI');
   await page.choose('mode-template');
   assert.equal(page.$('custom-pane').hidden,true);assert.equal(page.$('template-pane').hidden,false);
   assert.equal(page.$('template-empty').hidden,true,'the shipped list has template 1');assert.equal(page.$('template-list').hidden,false);
@@ -523,7 +549,7 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // Each choice that comes into view asks for the next one: the count, then roles and a CLI per agent.
   await page.choose('mode-custom');
   assert.equal(page.$('mode-error').hidden,true);
-  assert.equal(page.$('count-error').textContent,'담당 수를 선택해주세요.');
+  assert.equal(page.$('count-error').textContent,'담당 에이전트 수를 선택해주세요.');
   await page.choose('count-2');
   assert.deepEqual(listText(page),['개발 OS를 선택해주세요.','프로젝트 이름을 입력해주세요.','A 담당 역할 이름을 입력해주세요.','A 담당 역할 문서를 입력해주세요.','B 담당 역할 이름을 입력해주세요.','B 담당 역할 문서를 입력해주세요.','A 담당 CLI를 선택해주세요.','B 담당 CLI를 선택해주세요.']);
   // Each error also sits under its own control (OS under the group), so the field the focus lands on says what is wrong.
@@ -573,6 +599,12 @@ test('download lists what is missing in screen order and focuses it, then downlo
   assert.equal(page.document.activeElement,page.$('download-zip'),'focus stays on ZIP 다운로드');
   assert.equal(page.$('next-steps-done').hidden,false);
   assert.equal(page.$('next-steps-done').textContent,'내 앱.zip을 내려받았습니다. 아래 순서로 시작하세요.');
+  // Downloaded: 설정 진행 and the line above the button say so, the button shows a check, and 시작 안내 is marked as
+  // the next thing to do. Nothing more is announced than the one message below.
+  const downloadedState=()=>({title:page.$('progress-title').textContent,note:page.$('progress-note').textContent,draft:page.$('draft-state').textContent,
+    flags:[page.$('progress-panel').dataset.downloaded,page.$('draft-state').dataset.downloaded,page.$('download-zip').dataset.downloaded,page.$('next-steps').dataset.next],badge:!page.$('next-steps-badge').hidden});
+  assert.deepEqual(downloadedState(),{title:'다운로드됨',note:'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.',draft:'다운로드됨',flags:['true','true','true','true'],badge:true});
+  assert.equal(page.$('progress-count').textContent,'4/4');
   assert.match(page.$('step-open').textContent,/내 앱 폴더로 이동합니다/);
   // macOS: the windows open in the app ./workflow runs in, Ghostty or else Terminal.
   assert.match(page.$('step-open').textContent,/^Terminal이나 Ghostty를 열고 /);
@@ -592,9 +624,11 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // back to the same settings, it is true again.
   await page.choose('os-windows');
   assert.equal(page.$('next-steps-done').hidden,true,'the macOS ZIP is not what the Windows steps describe');
+  assert.deepEqual(downloadedState(),{title:'다운로드 준비 완료',note:'ZIP 다운로드를 누르면 받습니다.',draft:'다운로드 준비 완료',flags:['false','false','false','false'],badge:false},'a change ends the downloaded state');
   assert.match(page.$('step-unzip').textContent,/탐색기/);
   await page.choose('os-macos');
   assert.equal(page.$('next-steps-done').hidden,false);
+  assert.equal(downloadedState().title,'다운로드됨','the same settings as the ZIP again');
   await page.type('project-name','다른 이름');
   assert.equal(page.$('next-steps-done').hidden,true);
   // An ASCII folder name: Ghostty opens its own windows or tabs and asks before each; the folders above it may still have Korean.
@@ -612,6 +646,39 @@ test('download lists what is missing in screen order and focuses it, then downlo
   await page.choose('count-2');
   assert.equal(page.$('next-steps-done').hidden,false);
   assertStageTwoUntouched(page);
+});
+
+test('the model select: disabled until a CLI is chosen; 직접 입력… shows the model ID field; the state and the ZIP hold only the model text',async t=>{
+  const page=await openPage(t);
+  await page.choose('os-macos');await page.type('project-name','앱');await page.choose('mode-custom');await page.choose('count-1');
+  await page.type('role-name-A','설계');await page.type('role-doc-A','문서');
+  assert.deepEqual([page.$('model-choice-A').disabled,modelOptions(page,'A'),page.$('model-choice-A').value,page.$('model-custom-A').hidden],[true,['','_custom'],'',true]);
+  assert.match(page.$('model-help-A').textContent,/^CLI를 먼저 고르면/);
+  await page.select('cli-A','claude');
+  assert.equal(page.$('model-choice-A').disabled,false);
+  // 직접 입력… shows the empty field; nothing is stored until something is typed, and the field stays while typing.
+  await page.select('model-choice-A','_custom');
+  assert.deepEqual([page.$('model-custom-A').hidden,page.saved().agents.A.model],[false,'']);
+  await page.type('model-A','sonnet');
+  assert.deepEqual([page.$('model-choice-A').value,page.$('model-custom-A').hidden,page.saved().agents.A.model],['_custom',false,'sonnet'],'typing an alias keeps the field');
+  await page.type('model-A','claude-opus-4-1');
+  await page.click('download-zip');
+  const typed=resolveStage1(page.saved());
+  assert.equal(typed.agents[0].model,'claude-opus-4-1');
+  // CLI 기본값 empties the model; an alias is the model itself.
+  await page.select('model-choice-A','');
+  assert.deepEqual([page.$('model-custom-A').hidden,page.saved().agents.A.model,page.$('model-A').value,resolveStage1(page.saved()).agents[0].model],[true,'','',null]);
+  await page.select('model-choice-A','haiku');
+  assert.equal(page.saved().agents.A.model,'haiku');
+  // A value that is not an option of this CLI is ignored.
+  await page.select('model-choice-A','gpt-5');
+  assert.equal(page.saved().agents.A.model,'haiku');
+  // Reopened, an alias shows as itself and any other model as 직접 입력… with its text.
+  for(const [model,choice] of [['opus','opus'],['claude-opus-4-1','_custom'],['','']]){
+    const saved=page.saved();saved.agents.A.model=model;
+    const again=await openPage(t,{stored:{[KEY]:JSON.stringify(saved)}});
+    assert.deepEqual([again.$('model-choice-A').value,again.$('model-custom-A').hidden,again.$('model-A').value],[choice,choice!=='_custom',model],model);
+  }
 });
 
 test('an error on typed text shows under its field at once; a missing value waits for the first press',async t=>{
@@ -725,16 +792,21 @@ test('an imported file with CRLF or CR line ends is kept as the field shows it (
 });
 
 test('a Claude Code alias left under Codex is said under the model field; the Windows guide also names the address bar',async t=>{
-  // The page suggests exactly the aliases the check refuses for Codex.
-  assert.deepEqual([...html.matchAll(/<datalist id="claude-model-aliases">(.*?)<\/datalist>/g)].flatMap(([,list])=>[...list.matchAll(/value="([^"]+)"/g)].map(match=>match[1])),[...CLAUDE_MODEL_ALIASES]);
+  // The page offers exactly the aliases the check refuses for Codex (a choice of the select, not typed text).
   const page=await openPage(t);
   await page.choose('mode-custom');await page.choose('count-2');await page.select('cli-A','claude');
   await page.select('cli-B','claude');
-  await page.type('model-B','opus');
+  assert.deepEqual(modelOptions(page,'B'),['',...CLAUDE_MODEL_ALIASES,'_custom']);
+  await page.select('model-choice-B','opus');
+  assert.equal(page.saved().agents.B.model,'opus');
+  assert.equal(page.$('model-B').value,'opus');
+  assert.equal(page.$('model-custom-B').hidden,true);
   assert.equal(page.$('model-B-error').hidden,true,'an alias is fine for Claude Code');
   await page.select('cli-B','codex');
-  assert.equal(page.$('model-B').value,'opus','the text stays');
-  assert.equal(page.$('model-B-error').hidden,false,'said at once: it is typed text');
+  assert.equal(page.saved().agents.B.model,'opus','the model stays');
+  // Codex has no aliases, so the kept model shows as 직접 입력… with its text, and the error is right under it.
+  assert.deepEqual([page.$('model-choice-B').value,page.$('model-custom-B').hidden,page.$('model-B').value],['_custom',false,'opus']);
+  assert.equal(page.$('model-B-error').hidden,false,'said at once: it is a value the user gave');
   assert.equal(page.$('model-B-error').textContent,'B 담당은 Codex인데 모델이 Claude Code 별칭(opus)입니다. Codex 모델 ID를 적거나 비워 두세요.');
   assert.equal(page.$('model-B').getAttribute('aria-invalid'),'true');
   await page.type('model-B','gpt-5.1-codex');

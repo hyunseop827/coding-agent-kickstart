@@ -111,7 +111,7 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
     add('templateId',error);
     if(template)ids=template.agents.map(agent=>agent.id);
   }else{
-    if(!state.agentCount)add('agentCount','담당 수를 선택해주세요.');
+    if(!state.agentCount)add('agentCount','담당 에이전트 수를 선택해주세요.');
     else ids=AGENT_IDS.slice(0,state.agentCount);
     for(const id of ids){
       add(`agents.${id}.roleName`,roleNameError(state.agents[id].roleName,`${id} 담당 역할 이름`));

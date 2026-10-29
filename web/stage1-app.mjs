@@ -1,4 +1,4 @@
-import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,CLI_LABELS,OS_LABELS,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
+import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,CLI_LABELS,OS_LABELS,CLAUDE_MODEL_ALIASES,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
 import {STAGE1_TEMPLATES,documentSummary} from './stage1-templates.mjs';
 import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
 
@@ -24,6 +24,11 @@ let state=createStage1Blank(),storage=null,saveBlocked=false,startNotice=null;
 let lastStored=null,staleTab=false;
 let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
 const templateRadios=[],treeFolders=new Map();
+// 모델 select: CLI 기본값 (''), the aliases of the agent's CLI, and 직접 입력… (CUSTOM_MODEL, which no model ID can be:
+// an ID starts with a letter or digit). Which one shows follows the state's model text; customModel only remembers,
+// for this page, that 직접 입력… was picked while the text is still empty or an alias. The state and the ZIP never see it.
+const CUSTOM_MODEL='_custom',MODEL_ALIASES={claude:CLAUDE_MODEL_ALIASES,codex:[]};
+const customModel=Object.fromEntries(AGENT_IDS.map(id=>[id,false])),modelOptions=Object.fromEntries(AGENT_IDS.map(id=>[id,null]));
 
 /** Keeps `raw` under a free .unreadable key (or the one that already holds it); false when it could not be kept. */
 function keepUnreadable(raw){
@@ -239,17 +244,31 @@ function renderForm(){
 
   const ids=agentIds();
   $('agents-empty').hidden=ids.length>0;
-  setText($('agents-empty'),template?'템플릿을 고르면 담당이 표시됩니다.':custom?'담당 수를 고르면 담당이 표시됩니다.':'작업 방식을 고르면 담당이 표시됩니다.');
+  setText($('agents-empty'),template?'템플릿을 고르면 담당이 표시됩니다.':custom?'담당 에이전트 수를 고르면 담당이 표시됩니다.':'작업 방식을 고르면 담당이 표시됩니다.');
   for(const id of AGENT_IDS){
     $('agent-card-'+id).hidden=!ids.includes(id);
     setText($('agent-role-'+id),roleName(id));
-    const cli=state.agents[id].cli,claude=cli==='claude',model=$('model-'+id);
-    // Only on a change: rewriting `list` while typing would close the browser's suggestion popup.
-    if(claude&&model.getAttribute('list')!=='claude-model-aliases')model.setAttribute('list','claude-model-aliases');
-    else if(!claude&&model.getAttribute('list')!==null)model.removeAttribute('list');
-    setText($('model-help-'+id),claude?'목록의 sonnet·opus·haiku나 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.'
-      :cli?'Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.':'CLI를 고른 뒤 그 CLI의 모델 ID를 적습니다. 비워 두면 CLI 기본 모델입니다.');
+    const cli=state.agents[id].cli,claude=cli==='claude';
+    renderModelChoice(id);
+    setText($('model-help-'+id),claude?'sonnet·opus·haiku를 고르거나 직접 입력…으로 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.'
+      :cli?'CLI 기본값을 쓰거나 직접 입력…으로 Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.':'CLI를 먼저 고르면 모델을 고를 수 있습니다. 고르지 않으면 CLI 기본 모델입니다.');
   }
+}
+
+/** The 모델 select of one agent: its options follow the CLI (rebuilt only when the CLI changes, so an open list is not
+ * replaced), its choice follows the state's model text, and the model ID field shows only for 직접 입력…. */
+function renderModelChoice(id){
+  const cli=state.agents[id].cli,model=state.agents[id].model,aliases=MODEL_ALIASES[cli]??[],choice=$('model-choice-'+id);
+  if(modelOptions[id]!==(cli??'')){
+    modelOptions[id]=cli??'';
+    const option=(value,text)=>{const item=element('option','',text);item.value=value;return item;};
+    choice.replaceChildren(option('','CLI 기본값'),...aliases.map(alias=>option(alias,alias)),option(CUSTOM_MODEL,'직접 입력…'));
+  }
+  const custom=customModel[id]||(model!==''&&!aliases.includes(model));
+  const value=custom?CUSTOM_MODEL:model;
+  if(choice.value!==value)choice.value=value;
+  choice.disabled=!cli;
+  $('model-custom-'+id).hidden=!custom;
 }
 
 function renderTree(){
@@ -285,8 +304,9 @@ function renderTree(){
   tree.replaceChildren(element('div','tree-root',folder+'/'),branch(root,''));
 }
 
-function renderValidation(errors){
-  setText($('draft-state'),errors.length?'작성 중':'다운로드 준비 완료');
+function renderValidation(errors,downloaded){
+  setText($('draft-state'),errors.length?'작성 중':downloaded?'다운로드됨':'다운로드 준비 완료');
+  $('draft-state').dataset.downloaded=String(downloaded);
   const shown=showValidation?errors:[],text=shown.map(error=>error.message).join('\n'),box=$('validation-errors');
   box.hidden=!shown.length;
   if(text!==shownErrors){
@@ -323,7 +343,7 @@ function stepValue(key,ids){
   if(key==='workflow')return state.mode==='template'?String(selectedTemplate()?.name??'템플릿'):state.mode==='custom'?'직접 작성':'아직';
   return ids.length?ids.length+'명':'아직';
 }
-function renderProgress(errors){
+function renderProgress(errors,downloaded){
   const ids=agentIds(),done=STEPS.map(step=>!errors.some(error=>step.owns(error.field))&&(step.key!=='agents'||ids.length>0));
   const count=done.filter(Boolean).length;
   STEPS.forEach((step,index)=>{
@@ -336,11 +356,14 @@ function renderProgress(errors){
   $('progress-panel').dataset.done=String(count);
   $('progress-donut').dataset.done=String(count);
   setText($('progress-count'),count+'/4');
-  setText($('progress-title'),count===4?'다운로드 준비 완료':`${4-count}단계 남음`);
-  setText($('progress-note'),count===4?'ZIP 다운로드를 누르면 받습니다.':'01~04를 모두 고르면 ZIP을 받을 수 있습니다.');
+  // Downloaded is 4/4 by definition (the settings are those of a ZIP that was made).
+  setText($('progress-title'),downloaded?'다운로드됨':count===4?'다운로드 준비 완료':`${4-count}단계 남음`);
+  setText($('progress-note'),downloaded?'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.':count===4?'ZIP 다운로드를 누르면 받습니다.':'01~04를 모두 고르면 ZIP을 받을 수 있습니다.');
+  $('progress-panel').dataset.downloaded=String(downloaded);
   // Still pressable while incomplete: a press lists what is missing and moves to it.
   const button=$('download-zip');
   if(count===4)button.removeAttribute('aria-disabled');else button.setAttribute('aria-disabled','true');
+  button.dataset.downloaded=String(downloaded);
 }
 /** Whether the folder name has text outside printable ASCII (the launcher then opens Terminal, not Ghostty). */
 function nonAsciiFolder(){return /[^ -~]/.test(folderName()??'');}
@@ -362,13 +385,18 @@ function renderFetch(){
 function downloadKey(){
   try{return JSON.stringify(resolveStage1(state,{templates}));}catch{return null;}
 }
+/** True while the settings are still those of the ZIP last downloaded: a change that alters the ZIP ends it. */
+function downloadedNow(){return Boolean(lastDownload)&&downloadKey()===lastDownload.key;}
 function renderNextSteps(){
   const os=state.os,folder=folderName()??'프로젝트 이름',ids=agentIds(),windows=os==='windows',mac=os==='macos';
   // "<file> 을 내려받았습니다" only while the settings are still those of that ZIP; the steps below always
   // follow the current settings, so after a change they would describe a different ZIP.
-  const done=$('next-steps-done'),current=Boolean(lastDownload)&&downloadKey()===lastDownload.key;
+  const done=$('next-steps-done'),current=downloadedNow();
   done.hidden=!current;
   if(current)setParts(done,[{code:lastDownload.fileName},'을 내려받았습니다. 아래 순서로 시작하세요.']);
+  // The next thing to do once the ZIP is in hand.
+  $('next-steps').dataset.next=String(current);
+  $('next-steps-badge').hidden=!current;
   setText($('next-steps-os'),os?OS_LABELS[os]+'에서 이렇게 시작합니다.':'개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.');
   setParts($('step-unzip'),windows?['받은 ',{code:folder+'.zip'},'을 탐색기에서 "압축 풀기"로 풉니다.']
     :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
@@ -380,7 +408,7 @@ function renderNextSteps(){
   setParts($('step-checks'),ids.length===1
     ?['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.']
     :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
-  const count=ids.length?ids.length+'개':'담당 수만큼';
+  const count=ids.length?ids.length+'개':'담당 에이전트 수만큼';
   // macOS opens them in the app ./workflow runs in (Ghostty, otherwise Terminal); Ghostty asks before each one.
   // A path with non-ASCII text opens Terminal even from Ghostty, as the launcher does: known here for the
   // folder name, not for the folders it is unpacked under.
@@ -392,9 +420,9 @@ function renderNextSteps(){
 function render(){
   renderForm();
   renderTree();
-  const errors=errorsNow();
-  renderValidation(errors);
-  renderProgress(errors);
+  const errors=errorsNow(),downloaded=downloadedNow();
+  renderValidation(errors,downloaded);
+  renderProgress(errors,downloaded);
   renderFetch();
   renderNextSteps();
 }
@@ -430,7 +458,7 @@ function download(){
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),10000);
   lastDownload={fileName:zip.fileName,key:downloadKey()};
-  renderNextSteps();
+  render();
   button.focus();
   notify('ZIP을 내려받았습니다.',`${zip.fileName}을 내려받았습니다. 압축을 풀고 ${zip.fileName.slice(0,-4)} 폴더의 터미널에서 ${COMMAND}를 실행하세요.`);
 }
@@ -493,6 +521,8 @@ const INPUTS={'project-name':value=>{state.project.name=value;},'project-context
 function onInput(event){
   const target=event.target,apply=INPUTS[target?.id];
   if(!apply)return;
+  // Typed into the model ID field: it stays shown even when the text becomes an alias or empty.
+  if(/^model-[ABCD]$/.test(target.id))customModel[target.id.at(-1)]=true;
   apply(target.value);changed();
 }
 function onChange(event){
@@ -505,6 +535,13 @@ function onChange(event){
   else if(target?.name==='template-id'){state.mode='template';state.templateId=target.value;}
   // The empty first option (CLI 고르기) takes the choice back.
   else if(/^cli-[ABCD]$/.test(target?.id??'')&&(CLI_CHOICES.includes(target.value)||target.value===''))state.agents[target.id.at(-1)].cli=target.value||null;
+  // 직접 입력… keeps the model text and shows its field; CLI 기본값 or an alias is the model text itself.
+  else if(/^model-choice-[ABCD]$/.test(target?.id??'')){
+    const id=target.id.at(-1),aliases=MODEL_ALIASES[state.agents[id].cli]??[];
+    if(target.value===CUSTOM_MODEL)customModel[id]=true;
+    else if(target.value===''||aliases.includes(target.value)){customModel[id]=false;state.agents[id].model=target.value;$('model-'+id).value=target.value;}
+    else return;
+  }
   else return;
   changed();
 }
