@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>로고 후보 2차</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:"JetBrains Mono Nerd";src:url("../../../web/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"JetBrains Mono Nerd";src:url("../../../web/fonts/JetBrainsMonoNLNerdFontMono-Bold.ttf") format("truetype");font-weight:600 800;font-display:swap}
+
+/* Every color comes from the chosen palette; the script rewrites these tokens. Defaults are Catppuccin Mocha. */
+:root{color-scheme:dark;
+  --page:#11111b;--surface:#1e1e2e;--tile:#181825;--ink:#cdd6f4;--muted:#a6adc8;--line:#45475a;--sel:#313244;
+  --accent:#cba6f7;--accent-t:#cba6f7;--lane4:#89b4fa;--name-ink:#11111b;--dir-bg:#89b4fa;--dir-ink:#11111b;
+  --draft:#f9e2af;--shadow:#0000008c;
+  --r-1:#a6e3a1;--r-2:#cba6f7;--r-3:#f9e2af;--r-4:#89b4fa;--r-m:#f5c2e7;--r-a:#cba6f7;--r-f:#cdd6f4;--r-d:#585b70;--r-k:#11111b;--r-tile:#181825;--r-bg:#1e1e2e}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:var(--page);color:var(--ink);font-family:"JetBrains Mono Nerd",Menlo,Consolas,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",monospace;font-size:13px;line-height:1.7;-webkit-font-smoothing:antialiased;font-variant-ligatures:none}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(color-mix(in srgb,var(--ink) 7%,transparent) 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(55vw 55vh at 8% 0%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 62%),radial-gradient(45vw 50vh at 100% 12%,color-mix(in srgb,var(--lane4) 13%,transparent),transparent 60%)}
+h1,h2,h3,p,figure{margin:0}
+button{font:inherit;color:inherit}
+main{max-width:1400px;margin:0 auto;padding:20px 16px 64px}
+b{font-weight:700}
+
+/* Header pill */
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:6px}
+.bar-island{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 18px var(--shadow);max-width:100%;min-width:0;overflow:hidden}
+.title{display:inline-flex;align-items:center;gap:10px;padding:0 14px 0 0;font-weight:600;white-space:nowrap}
+.title b{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--accent);color:var(--name-ink);font-weight:600}
+
+/* Sticky palette dock */
+.dock{position:sticky;top:0;z-index:30;padding:10px 0;margin-bottom:26px}
+.dock::before{content:"";position:absolute;inset:0 -16px;z-index:-1;background:color-mix(in srgb,var(--page) 62%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.dock-inner{display:flex;align-items:center;gap:6px;min-width:0;padding:2px 6px;border-radius:999px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 18px var(--shadow)}
+.pal-row{position:relative;display:flex;gap:6px 5px;flex:1 1 auto;min-width:0;overflow-x:auto;padding:6px;scrollbar-width:thin}
+.pal{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 11px 0 8px;border-radius:999px;border:1px solid var(--b-line);background:var(--b-bg);color:var(--b-ink);cursor:pointer;font-size:12px;white-space:nowrap}
+.pal .sw{display:inline-flex;gap:2px}
+.pal .sw i{display:block;width:5px;height:16px;border-radius:2px}
+.pal[aria-pressed="true"]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent);font-weight:700}
+.pal[aria-pressed="true"] .pname::before{content:"\F00C  "}
+.pal:focus-visible,.sitem:focus-visible,.toggle input:focus-visible{outline:2px solid var(--accent-t);outline-offset:3px}
+/* Wide screens show every palette (wrapping if needed); narrow ones scroll the row sideways. */
+@media (min-width:900px){.pal-row{flex-wrap:wrap;overflow:visible}.dock-inner{border-radius:26px}}
+
+/* Panels */
+.panel{position:relative;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:28px 22px 20px;box-shadow:0 14px 34px var(--shadow);margin-bottom:44px}
+.chip{position:absolute;top:0;left:20px;transform:translateY(-50%);display:inline-flex;align-items:center;gap:8px;height:28px;max-width:calc(100% - 40px);padding:0 14px;border-radius:999px;background:var(--page);border:1px solid var(--line);font-weight:600;line-height:1;white-space:nowrap;overflow:hidden}
+.chip .n{color:var(--accent-t)}
+.panel p{color:var(--muted);max-width:96ch}
+.panel p+p{margin-top:6px}
+.panel p b{color:var(--ink)}
+.legend-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0;padding:0;list-style:none}
+.legend li{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);white-space:nowrap}
+.legend code{font-family:inherit;color:var(--ink);font-weight:700}
+.sq{display:inline-block;width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 30%,transparent)}
+.sq-1{background:var(--r-1)}.sq-2{background:var(--r-2)}.sq-3{background:var(--r-3)}.sq-4{background:var(--r-4)}.sq-m{background:var(--r-m)}.sq-a{background:var(--r-a)}
+.sq-f{background:var(--r-f)}.sq-d{background:var(--r-d)}.sq-k{background:var(--r-k)}.sq-tile{background:var(--r-tile)}.sq-bg{background:var(--r-bg)}
+.toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--ink)}
+.toggle input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+
+/* "모두 작게" strip */
+.strip{display:flex;flex-wrap:wrap;gap:18px 34px;margin-top:14px}
+.sgroup{min-width:0}
+.sgroup h3{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px}
+.sitems{display:flex;flex-wrap:wrap;gap:8px}
+.sitem{display:flex;flex-direction:column;align-items:center;gap:5px;padding:0;border:0;background:none;cursor:pointer;border-radius:10px}
+.sitem .t{display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:11px;background:var(--tile);border:1px solid var(--line);transition:border-color .15s,transform .15s}
+.sitem .num{font-size:11px;color:var(--muted);line-height:1}
+.sitem:hover .t{border-color:var(--accent);transform:translateY(-2px)}
+
+/* Groups and candidate cards */
+.ghead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:6px 4px 30px}
+.ghead h2{font-size:17px;line-height:1.4}
+.ghead h2 .c{color:var(--accent-t);font-weight:600;margin-right:6px}
+.ghead p{color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));gap:44px 20px;margin-bottom:50px}
+.cand{container:card/inline-size;position:relative;min-width:0;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:30px 20px 20px;box-shadow:0 14px 34px var(--shadow);scroll-margin-top:calc(var(--dock-h,70px) + 24px)}
+.cand.anim{transition:border-color .3s}
+.cand:focus{outline:none}
+.cand.flash{border-color:var(--accent)}
+.cand .chip{font-size:14px}
+.gtag{position:absolute;top:0;right:20px;transform:translateY(-50%);height:24px;padding:0 11px;border-radius:999px;background:var(--sel);border:1px solid var(--line);color:var(--ink);font-size:11px;line-height:22px;white-space:nowrap}
+.idea{margin:0 2px 16px;color:var(--ink)}
+.idea::before{content:"# ";color:var(--muted)}
+.cbody{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.big-tile{flex:0 0 auto;padding:20px;border-radius:26px;background:var(--tile);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent),0 10px 24px var(--shadow)}
+.big-wrap{position:relative;width:160px;height:160px}
+.show-grid .big-wrap::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--ink) 22%,transparent) 1px,transparent 1px) 0 0/10px 10px,linear-gradient(color-mix(in srgb,var(--ink) 22%,transparent) 1px,transparent 1px) 0 0/10px 10px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 22%,transparent)}
+canvas.px{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.c160{width:160px;height:160px}.c32{width:32px;height:32px}.c16{width:16px;height:16px}
+.side{flex:1 1 250px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.sizes{display:flex;align-items:flex-end;gap:20px;padding:12px 16px;border-radius:10px;background:var(--page);border:1px solid var(--line)}
+.sizes figure{display:flex;flex-direction:column;align-items:center;gap:7px}
+.sizes figcaption{font-size:11px;color:var(--muted);line-height:1}
+.tabs{display:flex;align-items:flex-end;gap:2px;padding:6px 6px 0;border-radius:10px 10px 0 0;background:var(--page);border:1px solid var(--line);border-bottom:0;min-width:0;overflow:hidden}
+.tab{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:8px 8px 0 0;font-size:11px;color:var(--muted);white-space:nowrap;min-width:0;overflow:hidden}
+.tab.on{background:var(--sel);color:var(--ink)}
+.tab canvas{flex:none}
+.tab .tt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab .x{color:var(--muted);margin-left:4px;flex:none}
+.tab-empty{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px dashed var(--muted);flex:none}
+.urlbar{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--sel);border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.urlbar>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.barline{display:flex;align-items:center;gap:12px;margin-top:16px;min-width:0}
+.barline .cap{flex:none;font-size:11px;color:var(--muted)}
+
+/* The site's powerline brand pill (web/index.html + web/style.css), with the logo on a small tile before the name. */
+.brand{display:inline-flex;align-items:center;font-weight:600;font-size:12px;white-space:nowrap;min-width:0}
+.pl{display:inline-flex;align-items:center;height:28px;padding:0 9px;line-height:1}
+.pl-cap,.pl-sep{display:inline-flex;align-items:center;height:28px;overflow:hidden;font-size:23px;line-height:1;font-weight:400}
+.pl-cap{color:var(--accent)}
+.pl-name{background:var(--accent);color:var(--name-ink);padding-left:2px}
+.pl-sep-name{color:var(--accent);background:var(--dir-bg)}
+.pl-dir{background:var(--dir-bg);color:var(--dir-ink)}
+.pl-sep-dir{color:var(--dir-bg);background:var(--sel)}
+.pl-git{background:var(--sel);color:var(--ink)}
+.pl-sep-git{color:var(--sel);margin-right:8px}
+.logo-tile{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;border-radius:5px;background:var(--tile);margin:0 .7ch 0 -4px}
+.draft-label{font-size:11px;font-weight:400;color:var(--draft);border:1px dashed var(--draft);border-radius:999px;padding:0 8px;line-height:20px}
+.head .draft-label{margin-left:2px}
+@container card (max-width:520px){
+  .brand .pl-dir,.brand .pl-sep-dir,.brand .pl-git,.brand .pl-sep-git{display:none}
+  .brand .pl-sep-name{background:transparent;margin-right:8px}
+}
+@container card (max-width:400px){
+  .barline{flex-direction:column;align-items:flex-start;gap:6px}
+  .brand .draft-label{display:none}
+  .brand .pl-sep-name{margin-right:0}
+}
+@media (max-width:480px){.panel{padding:28px 16px 18px}.cand{padding:30px 14px 16px}.gtag{right:14px}.cand .chip{left:14px;max-width:calc(100% - 128px)}}
+
+.foot{color:var(--muted);font-size:12px;margin:0 4px}
+.err{display:none;margin-bottom:20px;padding:12px 16px;border-radius:10px;border:2px solid #f38ba8;color:#f38ba8;background:var(--surface);font-weight:600}
+.err.on{display:block}
+@media (prefers-reduced-motion:reduce){.sitem .t,.cand{transition:none}.sitem:hover .t{transform:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <div class="bar-island"><span class="title"><b>&#xF03E; 로고 후보 2차</b>Workflow Studio <span class="draft-label">가제</span></span></div>
+  </div>
+
+  <div class="dock">
+    <div class="dock-inner">
+      <div class="pal-row" id="pal-row" role="group" aria-label="색 조합 고르기"></div>
+    </div>
+  </div>
+
+  <p class="err" id="err" role="alert"></p>
+
+  <section class="panel">
+    <span class="chip"><span class="n">00</span>보는 법</span>
+    <p>1차 후보 6개가 마음에 들지 않아서 2차로 <b>24개</b>를 새로 뽑았습니다. <b>git 그래프</b>·<b>git 트리</b>·<b>터미널</b>·<b>터미널+git</b> 네 묶음에 6개씩이고, 모두 시안입니다. 고르는 것은 사용자 몫입니다.</p>
+    <p>맨 위 색 조합 버튼을 누르면 24개가 한꺼번에 그 색으로 바뀝니다. 고른 색 조합은 주소 끝(<b>#palette=…</b>)에 남아서, 그 주소를 다시 열면 같은 색으로 보입니다.</p>
+    <p>그림은 모두 16×16 칸 하나에서 나옵니다. 칸에는 아래 '역할'만 적혀 있고 실제 색은 색 조합이 정합니다. 카드마다 큰 그림(칸당 10px), 파비콘 32px·16px, 브라우저 탭, 상단 바 브랜드 막대에 넣은 모습이 있습니다. 후보를 말할 때는 카드 번호(01~24)를 쓰면 됩니다.</p>
+    <div class="legend-row">
+      <ul class="legend" id="legend" aria-label="색 역할"></ul>
+      <label class="toggle"><input type="checkbox" id="grid-toggle"> 큰 그림에 16×16 격자</label>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="strip-title">
+    <span class="chip" id="strip-title"><span class="n">01–24</span>모두 작게 · 32px</span>
+    <p>모든 후보를 32px로 나란히 놓았습니다. 누르면 그 후보 카드로 갑니다.</p>
+    <div class="strip" id="strip"></div>
+  </section>
+
+  <div id="groups"></div>
+
+  <p class="foot">색 값은 각 테마의 원래 색입니다(단색은 줄기·담당·강조를 한 색으로 칠한 것). 이 페이지는 시안을 보는 용도이고, 사이트에는 아무것도 바뀌지 않았습니다.</p>
+</main>
+
+<script>
+"use strict";
+/* Candidates: each grid is 16 rows of 16 role keys. '.' is empty.
+   Roles: 1-4 agents A-D, m main line, a accent, f text/frame, d dim line, k screen black. */
+const LOGOS = [
+  {"id":"g1","name":"머지 고리","idea":"메인(m) 줄기에서 갈라진 담당 브랜치가 둥글게 돌아와 강조색 머지 커밋 고리로 합쳐지는, git merge 아이콘을 픽셀로 옮긴 2갈래 로고.","grid":["..aaaa..........",".aaaaaa.........",".aa..aa.........",".aa..aa.........",".aaaaaa111......","..aaaa1111......","...mm....111....","...mm.....11....","...mm.....11....","...mm....1111...","..mmmm..111111..",".mmmmmm.11..11..",".mm..mm.11..11..",".mm..mm.111111..",".mmmmmm..1111...","..mmmm.........."],"group":"gitgraph"},
+  {"id":"g2","name":"두 갈래 합침","idea":"두 담당(A·B)의 커밋 고리에서 내려온 가지가 45도로 모여 아래의 머지 커밋 고리 하나로 합쳐지는 Y자 그래프.","grid":["..1111....2222..",".111111..222222.",".11..11..22..22.",".11..11..22..22.",".111111..222222.","..1111....2222..","...11......22...","....11....22....",".....11..22.....","......1122......","......aaaa......",".....aaaaaa.....",".....aa..aa.....",".....aa..aa.....",".....aaaaaa.....","......aaaa......"],"group":"gitgraph"},
+  {"id":"g3","name":"W 그래프","idea":"커밋 점 다섯 개를 A~D 네 담당 색 선으로 이어 Workflow의 W 모양을 만든 git 그래프.","grid":[".mm..........mm.","mmmm........mmmm","mmmm........mmmm",".mm..........mm.","..11...mm...44..","..11..mmmm..44..","..11..mmmm..44..","..11...mm...44..","...11.2233.44...","...11.2233.44...","...11.22.3344...","...1122..3344...","....mm2..3mm....","...mmmm..mmmm...","...mmmm..mmmm...","....mm....mm...."],"group":"gitgraph"},
+  {"id":"g4","name":"가지 나무","idea":"메인 줄기에서 A~D 네 갈래가 번갈아 뻗어 끝에 커밋 점을 단, git tree를 말 그대로 나무처럼 그린 로고.","grid":[".......mm.......","..22..mmmm..44..",".2222.mmmm.4444.",".2222..mm..4444.","..222..mm..444..","....22.mm.44....","..11.22mm44.33..",".1111.2244.3333.",".1111..mm..3333.","..111..mm..333..","....11.mm.33....",".....11mm33.....","......1133......",".......mm.......",".......mm.......",".......mm......."],"group":"gitgraph"},
+  {"id":"g5","name":"로그 한 줄","idea":"터미널의 git log --graph --oneline처럼 왼쪽에 갈래·합침 그래프, 오른쪽에 커밋 메시지 줄이 늘어선 로고.","grid":[".aa.............","aaaa......ffffff","aaaa11....ffffff",".aa..11.........",".mm...11........",".mm..1111.dddd..",".mm..1111.dddd..",".mm...11........","mmmm..11..ddddd.","mmmm..11..ddddd.",".mm..11.........",".mm.11..........",".mm11...........","mmmm......ddd...","mmmm......ddd...",".mm............."],"group":"gitgraph"},
+  {"id":"g6","name":"문어 머지","idea":"A~D 네 담당 브랜치가 끝의 커밋 점에서 내려와 한 번에 머지 커밋 고리로 모이는 옥토퍼스 머지 그래프.","grid":[".11......33.....","1111....3333....","1111....3333....",".11..22..33..44.",".11.2222.33.4444",".11.2222.33.4444",".11..22..33..44.",".11..22..33..44.","..11.22..33.44..","...11.2233.44...","....11aaaa44....",".....aaaaaa.....",".....aa..aa.....",".....aa..aa.....",".....aaaaaa.....","......aaaa......"],"group":"gitgraph"},
+  {"id":"gt1","name":"픽셀 브랜치","idea":"고리 모양 커밋 세 개와 비스듬히 꺾여 내려오는 가지로, 익숙한 git 브랜치 기호를 굵은 픽셀로 다시 그린 것.","grid":["..mmmm....1111..",".mmmmmm..111111.",".mm..mm..11..11.",".mm..mm..11..11.",".mmmmmm..111111.","..mmmm....1111..","...mm......11...","...mm.....111...","...mm..11111....","...mm11111......","..mmmm..........",".mmmmmm.........",".mm..mm.........",".mm..mm.........",".mmmmmm.........","..mmmm.........."],"group":"gittree"},
+  {"id":"gt2","name":"브랜치 나무","idea":"main 줄기에서 네 가지가 비스듬히 뻗고, 가지 끝마다 담당 A~D 색 커밋이 열매처럼 달린 나무.","grid":[".......mm.......","..22..mmmm..33..",".2222.mmmm.3333.",".2222..mm..3333.","..22...mm...33..","...22..mm..33...","....22.mm.33....",".....22mm33.....","..11...mm...44..",".1111..mm..4444.",".1111..mm..4444.","..11...mm...44..","...11..mm..44...","....11.mm.44....",".....11mm44.....","......mmmm......"],"group":"gittree"},
+  {"id":"gt3","name":"커밋 로그 타일","idea":"어두운 앱 아이콘 타일 안에 git log --graph처럼 main 줄, 갈라져 나간 가지, 커밋 메시지 줄을 담은 것.","grid":[".kkkkkkkkkkkkkk.","kkmmkkkk11kkkkkk","kkmmkkk1111kfffk","kkmmkkk1111kfffk","kkmmkkkk11kkkkkk","kkmmkkkk11kkkkkk","kkmmkkkk11kkkkkk","kmmmmkkk11kffffk","kmmmmkk11kkffffk","kkmmkk11kkkkkkkk","kkmmk11kkkkkkkkk","kkmm11kkkkkkkkkk","kmmmmkkffffffffk","kmmmmkkffffffffk","kkmmkkkkkkkkkkkk",".kkkkkkkkkkkkkk."],"group":"gittree"},
+  {"id":"gt4","name":"네 갈래","idea":"커밋 하나에서 네 가지가 갈라져 위로 뻗고, 담당마다 끝점 높이가 달라 진행 정도가 서로 다르게 보이는 것.","grid":[".....22......44.","....2222....4444","....2222....4444",".11..22..33..44.","1111.22.3333.44.","1111.22.3333.44.",".11..22..33..44.",".11..22..33..44.",".11..22..33..44.",".11..22..33..44.",".mmmmmmmmmmmmmm.","..mmmmmmmmmmmm..",".......mm.......","......mmmm......","......mmmm......",".......mm......."],"group":"gittree"},
+  {"id":"gt5","name":"머지 화살표","idea":"위아래 두 가지가 비스듬히 모여 main 하나로 합쳐진 뒤 화살표로 나아가는 병합 기호.","grid":["................","................","1111............","11111...........","...111.....m....","....111....mm...",".....111...mmm..","......11mmmmmmm.","......22mmmmmmm.",".....222...mmm..","....222....mm...","...222.....m....","22222...........","2222............","................","................"],"group":"gittree"},
+  {"id":"gt6","name":"갈래와 합침","idea":"아래 커밋에서 가운데 main과 양옆 두 가지로 갈라져 각자 커밋을 하나씩 남기고, 위에서 다시 하나로 합쳐지는 모양.","grid":[".......mm.......","......mmmm......","......mmmm......","....111mm222....","...11..mm..22...","..11...mm...22..",".11...mmmm...22.","1111..mmmm..2222","1111..mmmm..2222",".11...mmmm...22.","..11...mm...22..","...11..mm..22...","....111mm222....","......mmmm......","......mmmm......",".......mm......."],"group":"gittree"},
+  {"id":"t1","name":"터미널 창","idea":"제목 줄의 네 점이 담당 A~D이고 검은 화면에 프롬프트 ❯_가 떠 있는 터미널 창.","grid":["................","..ffffffffffff..",".f11f22f33f44ff.",".f11f22f33f44ff.",".ffffffffffffff.",".fkkkkkkkkkkkkf.",".fkkkkkkkkkkkkf.",".fkaakkkkkkkkkf.",".fkkaakkkkkkkkf.",".fkkkaakkkkkkkf.",".fkkaakkkkkkkkf.",".fkaakkkaaaakkf.",".fkkkkkkaaaakkf.",".fkkkkkkkkkkkkf.","..ffffffffffff..","................"],"group":"terminal"},
+  {"id":"t2","name":"tmux 네 칸","idea":"tmux처럼 네 칸으로 나뉜 창마다 담당 한 명의 프롬프트가 떠 있고 아래에 파워라인 상태 줄이 깔린 모양.","grid":["dddddddddddddddd","dkkkkkkddkkkkkkd","dk11kkkddk22kkkd","dkk11kkddkk22kkd","dk11kkkddk22kkkd","dkkkkkkddkkkkkkd","dddddddddddddddd","dddddddddddddddd","dkkkkkkddkkkkkkd","dk33kkkddk44kkkd","dkk33kkddkk44kkd","dk33kkkddk44kkkd","dkkkkkkddkkkkkkd","aaaaammmmmmmmmmm","aaaaaammmmmmmmmm","aaaaammmmmmmmmmm"],"group":"terminal"},
+  {"id":"t3","name":"프롬프트와 커서","idea":"큰 ❯ 옆의 블록 커서가 담당 네 명의 색으로 쌓여 명령 하나로 넷이 함께 움직이는 느낌.","grid":["................","................",".aaa.......1111.","..aaa......1111.","...aaa.....1111.","....aaa....2222.",".....aaa...2222.","......aaa..2222.","......aaa..3333.",".....aaa...3333.","....aaa....3333.","...aaa.....4444.","..aaa......4444.",".aaa.......4444.","................","................"],"group":"terminal"},
+  {"id":"t4","name":"파워라인 겹화살","idea":"파워라인 구분 화살표 네 개가 담당 색 순서로 맞붙어 앞으로 나아가는 모양.","grid":["................","................","................","111222333444....",".111222333444...","..111222333444..","...111222333444.","....111222333444","....111222333444","...111222333444.","..111222333444..",".111222333444...","111222333444....","................","................","................"],"group":"terminal"},
+  {"id":"t5","name":"앱 아이콘 프롬프트","idea":"강조색 둥근 사각 앱 아이콘에 어두운 >_ 를 새긴 단순하고 굵은 모양.","grid":["..aaaaaaaaaaaa..",".aaaaaaaaaaaaaa.","aaaaaaaaaaaaaaaa","aaaaaaaaaaaaaaaa","aaakkaaaaaaaaaaa","aaaakkaaaaaaaaaa","aaaaakkaaaaaaaaa","aaaaaakkaaaaaaaa","aaaaakkaaaaaaaaa","aaaakkaaaaaaaaaa","aaakkaaakkkkkaaa","aaaaaaaakkkkkaaa","aaaaaaaaaaaaaaaa","aaaaaaaaaaaaaaaa",".aaaaaaaaaaaaaa.","..aaaaaaaaaaaa.."],"group":"terminal"},
+  {"id":"t6","name":"CRT 모니터","idea":"받침대 달린 옛 CRT 모니터 화면에 프롬프트와 커서가 빛나는 레트로 모양.","grid":["................",".ffffffffffffff.",".ffffffffffffff.",".fffkkkkkkkkfff.",".ffkkkkkkkkkkff.",".ffkaakkkkkkkff.",".ffkkaakkkkkkff.",".ffkkkaakkkkkff.",".ffkkaakkaaakff.",".ffkaakkkaaakff.",".fffkkkkkkkkfff.",".ffffffffffffff.",".ffffffffffaaff.",".ffffffffffffff.",".....dddddd.....","...dddddddddd..."],"group":"terminal"},
+  {"id":"h1","name":"프롬프트 합류","idea":"A·B 두 가지가 프롬프트 꺾쇠(>) 모양으로 모여 main 커밋이 되고, 그 끝에서 커서가 다음 입력을 기다린다.","grid":["................","11..............","111.............",".111............","..111...........","...111.mm...aaa.","....11mmmm..aaa.",".....mmmmmm.aaa.",".....mmmmmm.aaa.","....22mmmm..aaa.","...222.mm...aaa.","..222...........",".222............","222.............","22..............","................"],"group":"hybrid"},
+  {"id":"h2","name":"로그 창","idea":"터미널 창 안에 git log --graph처럼 가지가 갈라졌다 다시 합쳐지는 그래프가 찍히고, 오른쪽 아래에서 커서가 깜빡인다.","grid":[".dddddddddddddd.","dkkmmkkkkkk11kkd","dkkmmkkkkkk11kkd","dkmmmmkkkkk11kkd","dkmmmmkkkk1111kd","dkkmmkkkkk1111kd","dkkmmkkkkkk11kkd","dkkmmkkkkkk11kkd","dkkmmkkkkk11kkkd","dkkmmkkkk11kkkkd","dkkmmkk111kkkkkd","dkkmm1111kkkaakd","dkmmmm11kkkkaakd","dkmmmmkkkkkkaakd","dkkmmkkkkkkkaakd",".dddddddddddddd."],"group":"hybrid"},
+  {"id":"h3","name":"커서 가지","idea":"main 줄기에서 갈라져 올라간 가지의 끝이 블록 커서라서, 담당이 지금 그 가지에서 작업 중인 모습이 된다.","grid":["................","..mm......aaaa..",".mmmm.....aaaa..",".mmmm.....aaaa..","..mm......aaaa..","..mm......aaaa..","..mm......aaaa..","..mm............","..mm.......11...","..mm.......11...","..mm......111...","..mm....1111....","..mm1111111.....",".mmmm11111......",".mmmm...........","..mm............"],"group":"hybrid"},
+  {"id":"h4","name":"창 합치기","idea":"담당 A·B의 터미널 창에서 각자 나온 가지가 아래에서 하나로 합쳐져 main 커밋이 된다.","grid":["111111....222222","111111....222222","1kkkk1....2kkkk2","1kkkk1....2kkkk2","1kaak1....2kaak2","111111....222222","..11........22..","..111......222..","...111....222...","....111..222....",".....111222.....","......mmmm......","......mmmm......",".....mmmmmm.....",".....mmmmmm.....","......mmmm......"],"group":"hybrid"},
+  {"id":"h5","name":"파워라인 갈래","idea":"상단 바의 파워라인 조각(main)이 화살 끝에서 A·B 두 조각으로 갈라져, 브랜드 막대 자체가 가지치기가 된다.","grid":["................","................","mmmmmm.11111111.","mmmmmmm.11111111","mmmmmmmm.1111111","mmmmmmmmm.11111.","mmmmmmmmmm......","mmmmmmmmmmm.....","mmmmmmmmmmm.....","mmmmmmmmmm......","mmmmmmmmm.22222.","mmmmmmmm.2222222","mmmmmmm.22222222","mmmmmm.22222222.","................","................"],"group":"hybrid"},
+  {"id":"h6","name":"네 갈래 나무","idea":"담당 A~D의 네 가지가 둘씩 합쳐진 뒤 main 한 줄기로 모여 커밋이 되는 깃 나무.","grid":["11..22....33..44","11..22....33..44","11..22....33..44",".11.22....33.44.","..1122....3344..","...22......33...","...22......33...","....22....33....",".....22..33.....","......2233......",".......mm.......","......mmmm......",".....mmmmmm.....",".....mmmmmm.....",".....mmmmmm.....","......mmmm......"],"group":"hybrid"}
+];
+
+const GROUPS = [
+  {key: "gitgraph", label: "git 그래프", desc: "git log --graph에 보이는 커밋 고리와 갈래·합침 선을 옮긴 것."},
+  {key: "gittree", label: "git 트리", desc: "main 줄기에서 가지가 뻗거나 모이는 나무 모양."},
+  {key: "terminal", label: "터미널", desc: "터미널 창, 프롬프트, 커서, 파워라인."},
+  {key: "hybrid", label: "터미널+git", desc: "터미널 안에서 가지가 갈라지고 합쳐지는 것."}
+];
+
+const LANE_ROLES = ["1", "2", "3", "4", "m", "a"];
+function monoColors(bg, tile, ink, d, k) {
+  const c = {bg, tile, f: ink, d, k};
+  for (const r of LANE_ROLES) c[r] = ink;
+  return c;
+}
+
+/* dirBg: the pill's directory segment, only where lane 4 would equal the name segment. */
+const PALETTES = [
+  {id: "mocha", name: "Catppuccin Mocha", light: false, c: {bg: "#1e1e2e", tile: "#181825", 1: "#a6e3a1", 2: "#cba6f7", 3: "#f9e2af", 4: "#89b4fa", m: "#f5c2e7", f: "#cdd6f4", d: "#585b70", a: "#cba6f7", k: "#11111b"}},
+  {id: "latte", name: "Catppuccin Latte", light: true, c: {bg: "#eff1f5", tile: "#e6e9ef", 1: "#40a02b", 2: "#8839ef", 3: "#df8e1d", 4: "#1e66f5", m: "#ea76cb", f: "#4c4f69", d: "#9ca0b0", a: "#8839ef", k: "#dce0e8"}},
+  {id: "tokyo-night", name: "Tokyo Night", light: false, c: {bg: "#1a1b26", tile: "#16161e", 1: "#9ece6a", 2: "#bb9af7", 3: "#e0af68", 4: "#7aa2f7", m: "#f7768e", f: "#c0caf5", d: "#414868", a: "#7dcfff", k: "#0f0f14"}},
+  {id: "gruvbox", name: "Gruvbox", light: false, c: {bg: "#282828", tile: "#1d2021", 1: "#b8bb26", 2: "#d3869b", 3: "#fabd2f", 4: "#83a598", m: "#fe8019", f: "#ebdbb2", d: "#504945", a: "#fe8019", k: "#141617"}},
+  {id: "nord", name: "Nord", light: false, c: {bg: "#2e3440", tile: "#272c36", 1: "#a3be8c", 2: "#b48ead", 3: "#ebcb8b", 4: "#81a1c1", m: "#88c0d0", f: "#eceff4", d: "#4c566a", a: "#88c0d0", k: "#20242c"}},
+  {id: "rose-pine", name: "Rosé Pine", light: false, c: {bg: "#191724", tile: "#1f1d2e", 1: "#9ccfd8", 2: "#c4a7e7", 3: "#f6c177", 4: "#31748f", m: "#eb6f92", f: "#e0def4", d: "#403d52", a: "#ebbcba", k: "#12101a"}},
+  {id: "dracula", name: "Dracula", light: false, c: {bg: "#282a36", tile: "#21222c", 1: "#50fa7b", 2: "#bd93f9", 3: "#f1fa8c", 4: "#8be9fd", m: "#ff79c6", f: "#f8f8f2", d: "#44475a", a: "#ff79c6", k: "#191a21"}},
+  {id: "mono-dark", name: "단색 다크", light: false, c: monoColors("#1e1e2e", "#181825", "#cdd6f4", "#585b70", "#11111b"), dirBg: "#585b70"},
+  {id: "mono-light", name: "단색 라이트", light: true, c: monoColors("#eff1f5", "#e6e9ef", "#4c4f69", "#9ca0b0", "#dce0e8"), dirBg: "#6c6f85"}
+];
+
+const LEGEND = [
+  ["1", "담당 A"], ["2", "담당 B"], ["3", "담당 C"], ["4", "담당 D"], ["m", "main 줄기"], ["a", "강조"],
+  ["f", "글자·테두리"], ["d", "흐린 선"], ["k", "화면 바탕"], ["tile", "타일"], ["bg", "배경"]
+];
+
+/* Color helpers (sRGB hex). */
+function rgb(c) { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function hex(v) { return "#" + v.map(x => Math.round(x).toString(16).padStart(2, "0")).join(""); }
+function mix(a, b, t) { const x = rgb(a), y = rgb(b); return hex(x.map((v, i) => v + (y[i] - v) * t)); }
+function lum(c) {
+  const w = [0.2126, 0.7152, 0.0722];
+  return rgb(c).reduce((s, v, i) => { v /= 255; return s + w[i] * (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)); }, 0);
+}
+function contrast(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+/* Move fg toward `toward` until it reads on every background at `target`. */
+function readable(fg, bgs, toward, target) {
+  for (let i = 0; i <= 20; i++) {
+    const c = mix(fg, toward, i / 20);
+    if (bgs.every(b => contrast(c, b) >= target)) return c;
+  }
+  return toward;
+}
+function bestInk(bg, options) { return options.reduce((best, c) => contrast(c, bg) > contrast(best, bg) ? c : best); }
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function checkGrid(logo, n) {
+  const where = n + "번(" + logo.name + ")";
+  if (!Array.isArray(logo.grid) || logo.grid.length !== 16) throw new Error(where + ": 줄 수가 16이 아님");
+  logo.grid.forEach((row, y) => {
+    if (row.length !== 16) throw new Error(where + " " + (y + 1) + "번째 줄: 칸 수 " + row.length);
+    for (const ch of row) if (ch !== "." && !"1234mfdak".includes(ch)) throw new Error(where + ": 모르는 역할 " + ch);
+  });
+}
+
+/* Canvases are drawn from the grids at the device pixel ratio, so pixel edges stay sharp at any zoom. */
+const painted = [];
+let current = PALETTES[0];
+
+function art(grid, css, label) {
+  const cv = el("canvas", "px c" + css);
+  if (label) { cv.setAttribute("role", "img"); cv.setAttribute("aria-label", label); }
+  else cv.setAttribute("aria-hidden", "true");
+  const item = {cv, grid, css};
+  painted.push(item);
+  paint(item);
+  return cv;
+}
+
+function paint(item) {
+  const colors = current.c;
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const size = Math.round(item.css * dpr);
+  if (item.cv.width !== size) { item.cv.width = size; item.cv.height = size; }
+  const ctx = item.cv.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+  const edge = i => Math.round(i * size / 16);
+  item.grid.forEach((row, y) => {
+    for (let x = 0; x < 16; x++) {
+      const ch = row[x];
+      if (ch === ".") continue;
+      ctx.fillStyle = colors[ch];
+      ctx.fillRect(edge(x), edge(y), edge(x + 1) - edge(x), edge(y + 1) - edge(y));
+    }
+  });
+}
+
+function applyPalette(p) {
+  current = p;
+  const c = p.c;
+  const dirBg = p.dirBg || c[4];
+  const sel = mix(c.bg, c.f, p.light ? 0.09 : 0.12);
+  const vars = {
+    "--page": c.k, "--surface": c.bg, "--tile": c.tile, "--ink": c.f,
+    "--muted": readable(mix(c.f, c.bg, 0.3), [c.bg, c.k, sel], c.f, 4.6),
+    "--line": mix(c.bg, c.f, p.light ? 0.2 : 0.22),
+    "--sel": sel,
+    "--accent": c.a, "--accent-t": readable(c.a, [c.bg, c.k], c.f, 4.5), "--lane4": c[4],
+    "--name-ink": bestInk(c.a, [c.k, "#ffffff", c.bg]),
+    "--dir-bg": dirBg, "--dir-ink": bestInk(dirBg, [c.k, "#ffffff", c.f]),
+    "--draft": readable(c[3], [c.bg], c.f, 4.5),
+    "--shadow": p.light ? c.f + "30" : "#0000008c"
+  };
+  for (const [role] of LEGEND) vars["--r-" + role] = c[role];
+  const root = document.documentElement;
+  root.style.colorScheme = p.light ? "light" : "dark";
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  for (const btn of document.querySelectorAll(".pal")) btn.setAttribute("aria-pressed", String(btn.dataset.id === p.id));
+  revealActive();
+  for (const item of painted) paint(item);
+}
+
+/* Keep the chosen palette button visible when the row scrolls sideways (narrow screens). */
+function revealActive() {
+  const row = document.getElementById("pal-row");
+  const btn = row.querySelector('.pal[aria-pressed="true"]');
+  if (!btn) return;
+  const left = btn.offsetLeft - 8, right = btn.offsetLeft + btn.offsetWidth + 8;
+  if (left < row.scrollLeft) row.scrollLeft = left;
+  else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+}
+
+function paletteFromHash() {
+  try { return new URLSearchParams(location.hash.slice(1)).get("palette"); } catch (e) { return null; }
+}
+
+function choose(id, remember) {
+  const p = PALETTES.find(x => x.id === id) || PALETTES[0];
+  applyPalette(p);
+  if (!remember) return;
+  const h = "#palette=" + p.id;
+  if (location.hash === h) return;
+  try { history.replaceState(null, "", h); } catch (e) { location.replace(h); }
+}
+
+function buildPaletteButtons() {
+  const row = document.getElementById("pal-row");
+  for (const p of PALETTES) {
+    const btn = el("button", "pal");
+    btn.type = "button";
+    btn.dataset.id = p.id;
+    btn.setAttribute("aria-pressed", "false");
+    btn.style.setProperty("--b-bg", p.c.bg);
+    btn.style.setProperty("--b-ink", p.c.f);
+    btn.style.setProperty("--b-line", mix(p.c.bg, p.c.f, 0.28));
+    const sw = el("span", "sw");
+    sw.setAttribute("aria-hidden", "true");
+    for (const r of LANE_ROLES) { const i = el("i"); i.style.background = p.c[r]; sw.append(i); }
+    btn.append(sw, el("span", "pname", p.name));
+    btn.addEventListener("click", () => choose(p.id, true));
+    row.append(btn);
+  }
+}
+
+function buildLegend() {
+  const ul = document.getElementById("legend");
+  for (const [role, label] of LEGEND) {
+    const li = el("li");
+    li.append(el("span", "sq sq-" + role), el("code", null, role === "tile" ? "타일" : role === "bg" ? "배경" : role));
+    if (role !== "tile" && role !== "bg") li.append(document.createTextNode(label));
+    ul.append(li);
+  }
+}
+
+/* The site's brand pill; the logo sits on a small tile where the site now has a sitemap glyph. */
+function brandBar(logo) {
+  const island = el("div", "bar-island");
+  const brand = el("span", "brand");
+  const name = el("span", "pl pl-name");
+  const tile = el("span", "logo-tile");
+  tile.append(art(logo.grid, 16));
+  name.append(tile, document.createTextNode("Workflow Studio"));
+  brand.append(el("span", "pl-cap", ""), name,
+    el("span", "pl-sep pl-sep-name", ""), el("span", "pl pl-dir", "~/workflow-studio"),
+    el("span", "pl-sep pl-sep-dir", ""), el("span", "pl pl-git", " main"),
+    el("span", "pl-sep pl-sep-git", ""), el("span", "draft-label", "가제"));
+  for (const node of brand.children) if (!node.classList.contains("pl-name") && !node.classList.contains("draft-label")) node.setAttribute("aria-hidden", "true");
+  island.append(brand);
+  return island;
+}
+
+function card(logo, num, group) {
+  const art_ = el("article", "cand");
+  art_.id = "c" + num;
+  art_.tabIndex = -1;
+  const chip = el("span", "chip");
+  chip.append(el("span", "n", num), document.createTextNode(logo.name));
+  const heading = el("h3");
+  heading.append(chip);
+  art_.append(heading, el("span", "gtag", group.label), el("p", "idea", logo.idea));
+
+  const body = el("div", "cbody");
+  const big = el("div", "big-tile");
+  const wrap = el("div", "big-wrap");
+  wrap.append(art(logo.grid, 160, num + "번 " + logo.name + " 큰 그림"));
+  big.append(wrap);
+
+  const side = el("div", "side");
+  const sizes = el("div", "sizes");
+  for (const s of [32, 16]) {
+    const fig = el("figure");
+    fig.append(art(logo.grid, s, num + "번 " + s + "px"), el("figcaption", null, s + "px"));
+    sizes.append(fig);
+  }
+  const tabs = el("div");
+  const strip = el("div", "tabs");
+  const on = el("div", "tab on");
+  on.append(art(logo.grid, 16), el("span", "tt", "Workflow Studio (가제)"), el("span", "x", ""));
+  const other = el("div", "tab");
+  other.append(el("span", "tab-empty"), el("span", "tt", "새 탭"));
+  strip.append(on, other);
+  const url = el("div", "urlbar");
+  url.append(el("span", null, ""), el("span", null, "ai-workflow-studio.hs827.workers.dev"));
+  tabs.append(strip, url);
+  tabs.setAttribute("aria-hidden", "true");
+  side.append(sizes, tabs);
+  body.append(big, side);
+
+  const bar = el("div", "barline");
+  bar.append(el("span", "cap", "상단 바"), brandBar(logo));
+  art_.append(body, bar);
+  return art_;
+}
+
+function jumpTo(target) {
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({behavior: smooth ? "smooth" : "auto", block: "start"});
+  target.focus({preventScroll: true});
+  target.classList.add("anim", "flash");
+  setTimeout(() => target.classList.remove("flash"), 1400);
+  setTimeout(() => target.classList.remove("anim"), 1800);
+}
+
+function build() {
+  const errors = [];
+  const list = [];
+  LOGOS.forEach((logo, i) => {
+    const num = String(i + 1).padStart(2, "0");
+    try { checkGrid(logo, num); list.push({logo, num}); } catch (e) { errors.push(e.message); }
+  });
+  if (errors.length) { const box = document.getElementById("err"); box.textContent = "그리지 못한 후보: " + errors.join(" / "); box.classList.add("on"); }
+
+  const stripBox = document.getElementById("strip");
+  const groupsBox = document.getElementById("groups");
+  for (const g of GROUPS) {
+    const members = list.filter(x => x.logo.group === g.key);
+    if (!members.length) continue;
+    const range = members[0].num + (members.length > 1 ? "–" + members[members.length - 1].num : "");
+
+    const sg = el("div", "sgroup");
+    sg.append(el("h3", null, g.label + " · " + range));
+    const items = el("div", "sitems");
+    sg.append(items);
+    stripBox.append(sg);
+
+    const section = el("section", "group");
+    const head = el("div", "ghead");
+    const h2 = el("h2");
+    h2.append(el("span", "c", range), document.createTextNode(g.label));
+    head.append(h2, el("p", null, g.desc));
+    const cards = el("div", "cards");
+    section.append(head, cards);
+    groupsBox.append(section);
+
+    for (const {logo, num} of members) {
+      const c = card(logo, num, g);
+      cards.append(c);
+      const btn = el("button", "sitem");
+      btn.type = "button";
+      btn.title = num + " " + logo.name;
+      btn.setAttribute("aria-label", num + "번 " + logo.name + "으로 가기");
+      const t = el("span", "t");
+      t.append(art(logo.grid, 32));
+      btn.append(t, el("span", "num", num));
+      btn.addEventListener("click", () => jumpTo(c));
+      items.append(btn);
+    }
+  }
+}
+
+buildPaletteButtons();
+buildLegend();
+build();
+choose(paletteFromHash(), false);
+window.addEventListener("hashchange", () => choose(paletteFromHash(), false));
+/* Cards scroll to just below the sticky dock, however tall it wraps. */
+const dock = document.querySelector(".dock");
+new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", dock.offsetHeight + "px")).observe(dock);
+document.getElementById("grid-toggle").addEventListener("change", e => document.body.classList.toggle("show-grid", e.target.checked));
+window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)").addEventListener("change", () => { for (const item of painted) paint(item); });
+</script>
+</body>
+</html>

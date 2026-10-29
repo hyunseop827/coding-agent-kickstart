@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>로고 후보 — Workflow Studio (가제)</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:"JetBrains Mono Nerd";src:url("../../../web/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"JetBrains Mono Nerd";src:url("../../../web/fonts/JetBrainsMonoNLNerdFontMono-Bold.ttf") format("truetype");font-weight:600 800;font-display:swap}
+
+/* Page chrome follows the system theme. Each candidate pane sets its own theme tokens (Mocha or Latte). */
+:root{color-scheme:dark;--bg:#11111b;--surface:#1e1e2e;--card:#181825;--line:#45475a;--ink:#cdd6f4;--muted:#a6adc8;--magenta:#cba6f7;--blue:#89b4fa;--select-bg:#313244;--seg-ink:#11111b;--yellow:#f9e2af;--green:#a6e3a1;--shadow:#0000008c;--dot:#cdd6f40f;--glow1:#cba6f72e;--glow2:#89b4fa24}
+@media (prefers-color-scheme: light){:root{color-scheme:light;--bg:#dce0e8;--surface:#eff1f5;--card:#e6e9ef;--line:#bcc0cc;--ink:#4c4f69;--muted:#595c73;--magenta:#7629d6;--blue:#0a54e8;--select-bg:#d5d9e3;--seg-ink:#ffffff;--yellow:#895712;--green:#2d701e;--shadow:#4c4f6930;--dot:#4c4f6914;--glow1:#8839ef1f;--glow2:#1e66f51a}}
+.t-dark{color-scheme:dark;--bg:#11111b;--surface:#1e1e2e;--card:#181825;--line:#45475a;--ink:#cdd6f4;--muted:#a6adc8;--magenta:#cba6f7;--blue:#89b4fa;--select-bg:#313244;--seg-ink:#11111b;--yellow:#f9e2af;--shadow:#0000008c;--dot:#cdd6f414;--glow1:#cba6f72e;--glow2:#89b4fa24;--tab-strip:#11111b;--tab-on:#1e1e2e;--grid:#cdd6f42e}
+.t-light{color-scheme:light;--bg:#dce0e8;--surface:#eff1f5;--card:#e6e9ef;--line:#bcc0cc;--ink:#4c4f69;--muted:#595c73;--magenta:#7629d6;--blue:#0a54e8;--select-bg:#d5d9e3;--seg-ink:#ffffff;--yellow:#895712;--shadow:#4c4f6930;--dot:#4c4f6914;--glow1:#8839ef1f;--glow2:#1e66f51a;--tab-strip:#ccd0da;--tab-on:#eff1f5;--grid:#4c4f6926}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:"JetBrains Mono Nerd",Menlo,Consolas,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",monospace;font-size:13px;line-height:1.7;-webkit-font-smoothing:antialiased;font-variant-ligatures:none}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(var(--dot) 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(55vw 55vh at 8% 0%,var(--glow1),transparent 62%),radial-gradient(45vw 50vh at 100% 12%,var(--glow2),transparent 60%)}
+h1,h2,p{margin:0}
+main{max-width:1280px;margin:0 auto;padding:24px 16px 64px}
+
+/* Top bar look copied from web/style.css (only what the brand pill needs). */
+.bar-island{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 18px var(--shadow);max-width:100%}
+.brand{display:inline-flex;align-items:center;font-weight:600;font-size:12px;white-space:nowrap;border-radius:999px;color:var(--ink)}
+.pl{display:inline-flex;align-items:center;height:28px;padding:0 9px;color:var(--seg-ink);line-height:1}
+.pl-cap,.pl-sep{display:inline-flex;align-items:center;height:28px;overflow:hidden;font-size:23px;line-height:1;font-weight:400}
+.pl-cap{color:var(--magenta)}
+.pl-name{background:var(--magenta);padding-left:2px}
+.pl-name>.glyph{margin-right:.7ch;font-weight:400}
+.pl-name>.logo-slot{margin-right:.7ch;display:inline-flex;align-items:center}
+.pl-sep-name{color:var(--magenta);background:var(--blue)}
+.pl-dir{background:var(--blue)}
+.pl-sep-dir{color:var(--blue);background:var(--select-bg)}
+.pl-git{background:var(--select-bg);color:var(--ink)}
+.pl-sep-git{color:var(--select-bg);margin-right:8px}
+.draft-label{font-size:11px;font-weight:400;color:var(--yellow);border:1px dashed var(--yellow);border-radius:999px;padding:0 8px;line-height:20px}
+
+/* Gallery header */
+.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:26px}
+.head .title{display:inline-flex;align-items:center;gap:10px;padding:0 16px 0 6px}
+.head .title b{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--magenta);color:var(--seg-ink)}
+.toggle{display:inline-flex;align-items:center;gap:8px;padding:0 14px;cursor:pointer;font-size:12px}
+.toggle input{accent-color:var(--magenta);width:16px;height:16px;margin:0}
+.intro{position:relative;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:26px 24px 22px;box-shadow:0 14px 34px var(--shadow);margin-bottom:46px}
+.chip{position:absolute;top:0;left:20px;transform:translateY(-50%);display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 14px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font-weight:600;line-height:1;white-space:nowrap}
+.chip .n{color:var(--magenta)}
+.intro p{color:var(--muted);max-width:92ch}
+.intro p+p{margin-top:6px}
+.intro .now{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px}
+.intro .now>div{padding:12px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line);min-width:0;max-width:100%}
+.intro .now .bar-island{overflow:hidden}
+.intro .now .cap{display:block;font-size:11px;color:var(--muted);margin-bottom:6px}
+.c-mauve{color:var(--magenta)}
+.c-green{color:var(--green)}
+
+/* A candidate: a floating panel with two panes (Mocha and Latte). */
+.cand{position:relative;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:30px 20px 20px;box-shadow:0 14px 34px var(--shadow);margin-bottom:46px}
+.cand .idea{margin:0 4px 16px;color:var(--ink)}
+.cand .idea::before{content:"# ";color:var(--muted)}
+.panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+/* Two panes only when the full brand pill fits in each (about 1180px and up). */
+@media (max-width:1199px){.panes{grid-template-columns:minmax(0,1fr)}}
+.pane{position:relative;border-radius:12px;padding:16px 16px 18px;background:radial-gradient(var(--dot) 1px,transparent 1.5px) 0 0/18px 18px,radial-gradient(120% 90% at 0% 0%,var(--glow1),transparent 60%),radial-gradient(90% 90% at 100% 100%,var(--glow2),transparent 60%),var(--bg);color:var(--ink);border:1px solid var(--line);min-width:0}
+.pane-tag{display:inline-block;font-size:11px;color:var(--muted);margin-bottom:12px}
+.pane-tag::before{content:"\F0EB  ";color:var(--magenta)}
+.t-light .pane-tag::before{content:"\F185  "}
+.row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+
+/* Large art in a floating window */
+.win{border:2px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 10px 24px var(--shadow);overflow:hidden}
+.win-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;height:26px;padding:0 10px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);background:var(--card)}
+.win-bar i{font-style:normal;color:var(--magenta)}
+.win-body{padding:18px}
+.px-wrap{position:relative;display:inline-block;flex-shrink:0}
+.px{position:absolute;display:block}
+.big{position:relative;display:block;width:160px;height:160px}
+.big .px-wrap{display:block}
+.show-grid .big::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/10px 10px,linear-gradient(var(--grid) 1px,transparent 1px) 0 0/10px 10px;box-shadow:inset 0 0 0 1px var(--grid)}
+
+/* Favicon previews */
+.fav{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1 1 220px}
+.sizes{display:flex;align-items:flex-end;gap:16px;padding:12px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line)}
+.sizes figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+.sizes figcaption{font-size:10px;color:var(--muted);line-height:1}
+.sizes img{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.tabs{display:flex;align-items:flex-end;gap:2px;padding:6px 6px 0;border-radius:10px 10px 0 0;background:var(--tab-strip);min-width:0;overflow:hidden}
+.tab{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:8px 8px 0 0;font-size:11px;color:var(--muted);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab.on{background:var(--tab-on);color:var(--ink)}
+.tab img{width:16px;height:16px;flex-shrink:0;image-rendering:pixelated;image-rendering:crisp-edges}
+.tab>span:not(.x):not(.tab-empty){min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab .x{color:var(--muted);margin-left:6px;flex-shrink:0}
+.tab-empty{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px dashed var(--muted);flex-shrink:0}
+.urlbar{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--tab-on);border-radius:0 0 10px 10px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.urlbar>span{flex-shrink:0}
+.urlbar>span:last-child{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+/* Top bar previews */
+.bars{display:flex;flex-direction:column;gap:10px;margin-top:16px;min-width:0}
+.bar-row{display:flex;align-items:center;gap:10px;min-width:0}
+.bar-row>.cap{flex:0 0 5.5ch;font-size:11px;color:var(--muted)}
+.bar-row .bar-island{overflow:hidden}
+.tile{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;margin-left:-4px}
+.tile.dark-edge{box-shadow:inset 0 0 0 1px #00000026}
+/* Narrow screens: keep the logo and name segment, drop the dir/git segments instead of clipping them mid-word. */
+@media (max-width:700px){
+  .brand .pl-dir,.brand .pl-sep-dir,.brand .pl-git,.brand .pl-sep-git{display:none}
+  .brand .pl-sep-name{background:transparent;margin-right:8px}
+}
+@media (max-width:480px){
+  .bar-row{flex-direction:column;align-items:flex-start;gap:4px}
+  .bar-row>.cap{flex:none}
+  .brand .draft-label{display:none}
+  .brand .pl-sep-name{margin-right:0}
+}
+.foot{color:var(--muted);font-size:12px;margin-top:-20px}
+.err{color:#f38ba8;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <div class="bar-island"><span class="title"><b>&#xF03E; 로고 후보</b>Workflow Studio <span class="draft-label">가제</span></span></div>
+    <div class="bar-island"><label class="toggle"><input type="checkbox" id="grid-toggle"> 큰 그림에 16×16 격자</label></div>
+  </div>
+
+  <section class="intro">
+    <span class="chip"><span class="n">00</span>보는 법</span>
+    <p>후보 6개입니다. 고르는 것은 사용자 몫이며, 여기 있는 것은 모두 시안입니다. 모두 16×16 칸 픽셀 그림 하나에서 나왔고, 큰 그림(칸당 10px), 파비콘 32px·16px, 상단 바 브랜드 알약 안 모양을 다크(Mocha)·라이트(Latte)로 나란히 보여 줍니다.</p>
+    <p>상단 바는 두 가지로 넣어 봤습니다. <span class="c-mauve">컬러</span>는 로고를 작은 타일에 담아 그대로, <span class="c-green">단색</span>은 지금 아이콘처럼 알약 글자색 한 가지로 칠했습니다(어두운 칸은 비움, 5번 폴더는 탭 자리를 비움, 6번은 무지개 줄을 한 줄씩 건너뜀).</p>
+    <div class="now" id="now"></div>
+  </section>
+
+  <div id="cards"></div>
+  <p class="foot">색은 화면과 같은 Catppuccin 값(다크 Mocha, 라이트 Latte 원래 색)입니다. 파비콘 미리보기는 테마마다 그 테마 색으로 그렸습니다. 담당 색은 화면과 같습니다: A 초록, B 보라, C 노랑, D 파랑.</p>
+</main>
+
+<script>
+"use strict";
+/* Palette keys used in the grids. '.' is empty. */
+const PALETTE = {
+  dark:  {k:"#11111b", e:"#585b70", w:"#cdd6f4", d:"#7f849c", x:"#11111b", m:"#cba6f7", b:"#89b4fa", g:"#a6e3a1", y:"#f9e2af", p:"#f5c2e7", r:"#f38ba8", o:"#fab387", l:"#b4befe", t:"#94e2d5", c:"#89dceb"},
+  light: {k:"#eff1f5", e:"#8c8fa1", w:"#4c4f69", d:"#8c8fa1", x:"#ffffff", m:"#8839ef", b:"#1e66f5", g:"#40a02b", y:"#df8e1d", p:"#ea76cb", r:"#d20f39", o:"#fe640b", l:"#7287fd", t:"#179299", c:"#04a5e5"}
+};
+const MONO_DROP = ["k", "e", "x"];
+
+const LOGOS = [
+  {
+    id: "tiles", name: "타일 창 넷",
+    idea: "Hyprland 기본 배치(dwindle)처럼 큰 A 창 옆에 B·C·D 창이 반씩 쪼개져 붙은 모습. 제목 줄 색이 화면의 담당 색이고, A 창에는 프롬프트(❯_)가 떠 있습니다.",
+    grid: [
+      ".gggggg...mmmmm.",
+      "gggggggg.mmmmmmm",
+      "gkkkkkkg.mkkkkkm",
+      "gkwkkkkg.mkwwwkm",
+      "gkkwkkkg.mkkkkkm",
+      "gkkkwkkg.mkwwkkm",
+      "gkkwkkkg.mkkkkkm",
+      "gkwkwwkg..mmmmm.",
+      "gkkkkkkg........",
+      "gkkkkkkg.yyy.bbb",
+      "gkkkkkkg.yyy.bbb",
+      "gkkkkkkg.yky.bkb",
+      "gkkkkkkg.yky.bkb",
+      "gkkkkkkg.yky.bkb",
+      "gkkkkkkg.yky.bkb",
+      ".gggggg..yyy.bbb"
+    ]
+  },
+  {
+    id: "prompt", name: "프롬프트 화살표",
+    idea: "터미널 프롬프트 ❯를 화살표 머리로 삼고 앞에 흐르는 줄을, 뒤에 커서 _를 붙인 모양. 명령 하나(./workflow)에서 일이 흘러간다는 뜻입니다.",
+    grid: [
+      "..eeeeeeeeeeee..",
+      ".ekkkkkkkkkkkke.",
+      "ekkkkkkkkkkkkkke",
+      "ekkkkkkkkkkkkkke",
+      "ekkkmmkkkkkkkkke",
+      "ekkkkmmkkkkkkkke",
+      "ekkkkkmmkkkkkkke",
+      "ekbbbbbmmkkkkkke",
+      "ekbbbbbmmkkkkkke",
+      "ekkkkkmmkkkkkkke",
+      "ekkkkmmkkkggggke",
+      "ekkkmmkkkkggggke",
+      "ekkkkkkkkkkkkkke",
+      "ekkkkkkkkkkkkkke",
+      ".ekkkkkkkkkkkke.",
+      "..eeeeeeeeeeee.."
+    ]
+  },
+  {
+    id: "robot", name: "픽셀 로봇",
+    idea: "작은 픽셀 로봇(담당) 머리. 얼굴 화면(바이저) 속 초록 눈은 터미널 글자색, 얼굴은 브랜드 보라색, 볼에 분홍 한 점.",
+    grid: [
+      ".......yy.......",
+      ".......yy.......",
+      ".......ll.......",
+      "...mmmmmmmmmm...",
+      "..mmmmmmmmmmmm..",
+      "..mmkkkkkkkkmm..",
+      "llmmkggkkggkmmll",
+      "llmmkggkkggkmmll",
+      "llmmkkkkkkkkmmll",
+      "..mmmmmmmmmmmm..",
+      "..mpmmmmmmmmpm..",
+      "..mmmmxxxxmmmm..",
+      "...mmmmmmmmmm...",
+      "......llll......",
+      "...llllllllll...",
+      "..llllllllllll.."
+    ]
+  },
+  {
+    id: "flow", name: "A→B→C→D 흐름",
+    idea: "네 담당이 화살표로 이어진 작업 흐름. A에서 시계 방향으로 B, C를 지나 D에서 끝나고, 비어 있는 왼쪽 변은 '끝까지 간다'는 뜻입니다.",
+    grid: [
+      ".ggg....w...mmm.",
+      "ggggg...ww.mmmmm",
+      "gggggwwwwwwmmmmm",
+      "ggggg...ww.mmmmm",
+      ".ggg....w...mmm.",
+      ".............w..",
+      ".............w..",
+      ".............w..",
+      "...........wwwww",
+      "............www.",
+      ".............w..",
+      ".bbb...w....yyy.",
+      "bbbbb.ww...yyyyy",
+      "bbbbbwwwwwwyyyyy",
+      "bbbbb.ww...yyyyy",
+      ".bbb...w....yyy."
+    ]
+  },
+  {
+    id: "folder", name: "탭 넷 폴더",
+    idea: "폴더 속에 담당 색 탭 네 장이 번갈아 높이로 꽂혀 있는 모양. ZIP을 풀면 생기는 프로젝트 폴더와 그 안에서 일하는 담당 넷입니다.",
+    monoDrop: ["g", "m", "y", "b"], monoKeep: ["e"],
+    grid: [
+      "................",
+      ".eeeee..........",
+      "eeeeeeeeeeeeeeee",
+      "eegggeeeyyyeeeee",
+      "eegggmmmyyybbbee",
+      "eegggmmmyyybbbee",
+      "wwwwwwwwwwwwwwww",
+      "wkkkkkkkkkkkkkkw",
+      "wkkkkkkkkkkkkkkw",
+      "wkkkkkkkkkkkkkkw",
+      "wkkkkkkkkkkkkkkw",
+      "wkkkkkkkkkkkkkkw",
+      "wkkkkkkkkkkkkkkw",
+      "wkkkkkkkkkkkkkkw",
+      ".wwwwwwwwwwwwww.",
+      "................"
+    ]
+  },
+  {
+    id: "monogram", name: "WS 모노그램",
+    idea: "굵은 픽셀 글자 WS 아래에 Catppuccin 무지개 줄. 이름이 가제라서, 이름이 정해지면 글자만 바꿔 그리면 됩니다.",
+    monoDrop: ["o", "g", "m"],
+    grid: [
+      "................",
+      "ww...ww...wwwww.",
+      "ww...ww..wwwwwww",
+      "ww...ww..ww.....",
+      "ww.w.ww..wwwwww.",
+      "ww.w.ww...wwwwww",
+      "wwwwwww.......ww",
+      "www.www..wwwwwww",
+      "ww...ww...wwwww.",
+      "................",
+      "rrrrrrrrrrrrrrrr",
+      "oooooooooooooooo",
+      "yyyyyyyyyyyyyyyy",
+      "gggggggggggggggg",
+      "bbbbbbbbbbbbbbbb",
+      "mmmmmmmmmmmmmmmm"
+    ]
+  }
+];
+
+const THEMES = [
+  {key: "dark", cls: "t-dark", label: "다크 · Catppuccin Mocha"},
+  {key: "light", cls: "t-light", label: "라이트 · Catppuccin Latte"}
+];
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function checkGrid(logo) {
+  if (logo.grid.length !== 16) throw new Error(logo.id + ": " + logo.grid.length + " rows");
+  logo.grid.forEach((row, y) => {
+    if (row.length !== 16) throw new Error(logo.id + " row " + y + ": " + row.length + " cols");
+    for (const ch of row) if (ch !== "." && !(ch in PALETTE.dark)) throw new Error(logo.id + ": unknown key " + ch);
+  });
+}
+
+/* Box-shadow pixel art: one px-sized box placed one pixel up-left, each pixel a shadow of it. */
+function art(grid, px, colorOf) {
+  const shadows = [];
+  grid.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === ".") return;
+    const color = colorOf(ch);
+    if (color) shadows.push(`${(x + 1) * px}px ${(y + 1) * px}px 0 0 ${color}`);
+  }));
+  const wrap = el("span", "px-wrap");
+  wrap.style.width = wrap.style.height = 16 * px + "px";
+  const dot = el("span", "px");
+  dot.style.width = dot.style.height = px + "px";
+  dot.style.left = dot.style.top = -px + "px";
+  dot.style.boxShadow = shadows.join(",");
+  wrap.append(dot);
+  return wrap;
+}
+
+function png(grid, pal, scale) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 16 * scale;
+  const ctx = canvas.getContext("2d");
+  grid.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === ".") return;
+    ctx.fillStyle = pal[ch];
+    ctx.fillRect(x * scale, y * scale, scale, scale);
+  }));
+  return canvas.toDataURL("image/png");
+}
+
+function img(src, size, alt) {
+  const node = el("img");
+  node.src = src; node.width = size; node.height = size; node.alt = alt || "";
+  return node;
+}
+
+/* The brand pill of web/index.html; `slot` replaces the sitemap glyph before the name. */
+function brandBar(slot) {
+  const island = el("div", "bar-island");
+  const brand = el("span", "brand");
+  brand.append(el("span", "pl-cap", ""));
+  const name = el("span", "pl pl-name");
+  name.append(slot, document.createTextNode("Workflow Studio"));
+  brand.append(name, el("span", "pl-sep pl-sep-name", ""), el("span", "pl pl-dir", "~/workflow-studio"),
+    el("span", "pl-sep pl-sep-dir", ""), el("span", "pl pl-git", " main"), el("span", "pl-sep pl-sep-git", ""),
+    el("span", "draft-label", "가제"));
+  island.append(brand);
+  return island;
+}
+
+function colorSlot(logo, pal) {
+  const slot = el("span", "logo-slot");
+  const tile = el("span", "tile");
+  tile.style.background = pal.k;
+  tile.append(art(logo.grid, 1, ch => pal[ch]));
+  slot.append(tile);
+  return slot;
+}
+
+function monoSlot(logo) {
+  const keep = new Set(logo.monoKeep || []);
+  const drop = new Set(MONO_DROP.concat(logo.monoDrop || []).filter(ch => !keep.has(ch)));
+  const slot = el("span", "logo-slot");
+  slot.append(art(logo.grid, 1, ch => drop.has(ch) ? null : "var(--seg-ink)"));
+  return slot;
+}
+
+function barRow(cap, island) {
+  const row = el("div", "bar-row");
+  row.append(el("span", "cap", cap), island);
+  return row;
+}
+
+function pane(logo, theme, index) {
+  const pal = PALETTE[theme.key];
+  const box = el("div", "pane " + theme.cls);
+  box.append(el("span", "pane-tag", theme.label));
+
+  const row = el("div", "row");
+  const win = el("div", "win");
+  const bar = el("div", "win-bar");
+  const barName = el("span");
+  barName.append(el("i", null, " "), document.createTextNode("logo-" + String(index + 1).padStart(2, "0") + ".png"));
+  bar.append(barName, el("span", null, "16×16"));
+  const body = el("div", "win-body");
+  const big = el("span", "big");
+  big.append(art(logo.grid, 10, ch => pal[ch]));
+  body.append(big);
+  win.append(bar, body);
+
+  const fav = el("div", "fav");
+  const sizes = el("div", "sizes");
+  for (const [size, scale] of [[32, 4], [16, 2]]) {
+    const fig = el("figure");
+    fig.append(img(png(logo.grid, pal, scale), size, logo.name + " " + size + "px"), el("figcaption", null, size + "px"));
+    sizes.append(fig);
+  }
+  const tabs = el("div");
+  const strip = el("div", "tabs");
+  const on = el("div", "tab on");
+  on.append(img(png(logo.grid, pal, 2), 16), el("span", null, "Workflow Studio (가제)"), el("span", "x", ""));
+  const other = el("div", "tab");
+  other.append(el("span", "tab-empty"), el("span", null, "새 탭"));
+  strip.append(on, other);
+  const url = el("div", "urlbar");
+  url.append(el("span", null, ""), el("span", null, "ai-workflow-studio.hs827.workers.dev"));
+  tabs.append(strip, url);
+  fav.append(sizes, tabs);
+
+  row.append(win, fav);
+  box.append(row);
+
+  const bars = el("div", "bars");
+  bars.append(barRow("컬러", brandBar(colorSlot(logo, pal))), barRow("단색", brandBar(monoSlot(logo))));
+  box.append(bars);
+  return box;
+}
+
+function card(logo, index) {
+  const article = el("article", "cand");
+  article.id = logo.id;
+  const chip = el("h2", "chip");
+  chip.append(el("span", "n", String(index + 1).padStart(2, "0")), document.createTextNode(logo.name));
+  article.append(chip, el("p", "idea", logo.idea));
+  const panes = el("div", "panes");
+  for (const theme of THEMES) panes.append(pane(logo, theme, index));
+  article.append(panes);
+  return article;
+}
+
+function nowBars() {
+  const box = document.getElementById("now");
+  for (const theme of THEMES) {
+    const cell = el("div", theme.cls);
+    cell.append(el("span", "cap", "지금 화면 · " + (theme.key === "dark" ? "다크" : "라이트")));
+    cell.append(brandBar(el("span", "glyph", "")));
+    box.append(cell);
+  }
+}
+
+try {
+  LOGOS.forEach(checkGrid);
+  nowBars();
+  const cards = document.getElementById("cards");
+  LOGOS.forEach((logo, i) => cards.append(card(logo, i)));
+} catch (error) {
+  document.getElementById("cards").append(el("p", "err", String(error)));
+}
+
+const toggle = document.getElementById("grid-toggle");
+toggle.addEventListener("change", () => document.body.classList.toggle("show-grid", toggle.checked));
+</script>
+</body>
+</html>

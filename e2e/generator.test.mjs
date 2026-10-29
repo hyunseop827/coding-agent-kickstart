@@ -15,7 +15,7 @@ import {mkdtemp, mkdir, readFile, readdir, realpath, rm, stat} from 'node:fs/pro
 import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright';
-import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
+import {STAGE1_STORAGE_KEY, AGENT_IDS, createStage1Blank} from '../web/stage1-config.mjs';
 import {STAGE1_TEMPLATES, validateTemplates} from '../web/stage1-templates.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
 import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
@@ -69,7 +69,7 @@ after(async () => {
   assert.ok(server?.requests.some(item => item.path === '/stage1-app.mjs' && item.status === 200), 'static server served /stage1-app.mjs');
 });
 
-/** One fresh browser context per test (empty localStorage). On failure the screenshot and
+/** One fresh browser context per test (empty browser storage). On failure the screenshot and
  * page log go to e2e/test-results/ before the error is rethrown. */
 async function withPage(t, options, body) {
   const context = await browser.newContext({...options, acceptDownloads:true});
@@ -293,7 +293,7 @@ async function downloadZip(page, tempDir, {keyboard = false} = {}) {
 /** The ZIP is exactly what the stage-1 packaging builds from the stored state: one root folder, the
  * same file set and bytes, no Node.js runner, and every entry made by Unix: `workflow` 0755, the rest 0644. */
 async function assertStageOneZip(page, files, {templates} = {}) {
-  const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
+  const stored = JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY));
   const expected = buildStage1Files(stored, templates ? {templates} : {});
   const folder = expected[0].path.split('/')[0];
   assert.equal(folder, stored.project.name);
@@ -363,7 +363,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#os-linux').isChecked(), false);
         await page.keyboard.press('Tab');
         assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
-        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).os, 'macos');
+        assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).os, 'macos');
         assert.match(await page.locator('#next-steps-os').textContent(), /^macOS에서/);
         assert.deepEqual((await shownProgress(page)).steps[0], ['true', 'macOS', '완료']);
         assert.equal(await page.locator('#fetch-body').isVisible(), true, 'the OS summary appears');
@@ -800,7 +800,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.waitForFunction(() => document.querySelector('#role-doc-B').value.includes('파일에서 불러온 문서'));
         assert.equal(await focusedId(page), 'role-doc-B');
         assert.equal(await page.locator('#toast').textContent(), 'b-role.md 내용을 불러왔습니다.');
-        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).agents.B.roleDocument, '# B 역할\n\n파일에서 불러온 문서\n');
+        assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).agents.B.roleDocument, '# B 역할\n\n파일에서 불러온 문서\n');
         assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
         await page.locator('#count-3').focus();
         await page.keyboard.press('ArrowRight');
@@ -1153,23 +1153,31 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('back/forward after another tab saved other settings: the radios and CLI selects show the settings the ZIP uses', async t => {
+    test('back/forward after work in a new tab: the new tab opens blank, and the radios and CLI selects show the settings the ZIP uses', async t => {
       await withPage(t, options, async ({page, context, observer, tempDir}) => {
         await openGenerator(page);
         await fillCustom(page, {os:'windows', name:`앞뒤 ${label}`, count:3, clis:['codex', 'claude', 'codex']});
-        // Another tab saves other settings over these.
+        const before = await page.evaluate(key => sessionStorage.getItem(key), KEY);
+        // A new tab starts blank and keeps its settings to itself.
         const other = await context.newPage();
         await openGenerator(other);
+        assert.equal(await other.locator('#builder-workspace input[type="radio"]:checked').count(), 0, 'a new tab opens blank');
+        assert.equal(await other.locator('#project-name').inputValue(), '');
         await other.locator('#os-macos').check();
+        await other.locator('#mode-custom').check();
         await other.locator('#count-1').check();
         await other.locator('#cli-A').selectOption('claude');
         await other.close();
-        const stored = JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY));
-        assert.deepEqual([stored.os, stored.agentCount, stored.agents.A.cli], ['macos', 1, 'claude']);
-        // This tab no longer claims to save: its older settings would overwrite the other tab's.
-        await page.waitForFunction(() => document.querySelector('#save-state').textContent.includes('다른 탭에서 설정이 바뀌었습니다'));
+        assert.equal(await page.evaluate(key => sessionStorage.getItem(key), KEY), before, 'the other tab does not touch this tab');
         await page.locator('#role-name-A').fill('이 탭에서 바꾼 이름');
-        assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), KEY)).agents.A.roleName, stored.agents.A.roleName, 'the other tab\'s settings stay');
+        assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
+        assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).agents.A.roleName, '이 탭에서 바꾼 이름');
+        // Other settings in this tab's storage than the form shows: a page loaded again must show them, not the
+        // old form the browser may restore.
+        await page.evaluate(key => {
+          const stored = JSON.parse(sessionStorage.getItem(key));
+          sessionStorage.setItem(key, JSON.stringify({...stored, os:'macos', agentCount:1, agents:{...stored.agents, A:{...stored.agents.A, cli:'claude'}}}));
+        }, KEY);
         await page.evaluate(() => { window.e2eSamePage = true; });
         // Away and back through the history (about:blank: Chromium's own viewer for a text file would use an
         // inline style that the site CSP reports).
@@ -1180,8 +1188,9 @@ for (const [label, options] of Object.entries(viewports)) {
         const kept = await page.evaluate(() => window.e2eSamePage === true);
         t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
         const shown = await shownForm(page);
-        // Loaded again, the page shows the saved settings and nothing the browser kept from the old form; from
-        // the back/forward cache it is the same page with its own (consistent) settings.
+        // Loaded again (a back/forward visit reads the tab's storage), the page shows the saved settings and
+        // nothing the browser kept from the old form; from the back/forward cache it is the same page with its own
+        // (consistent) settings.
         assert.deepEqual(shown, kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'claude', C:'codex'}, cards:['A', 'B', 'C']} : {os:['macos'], count:[1], clis:{A:'claude', B:'claude', C:'codex'}, cards:['A']});
         assert.match(await page.locator('#next-steps-os').textContent(), new RegExp('^' + (kept ? 'Windows' : 'macOS') + '에서'));
         // The ZIP is what the screen shows.
@@ -1197,7 +1206,7 @@ for (const [label, options] of Object.entries(viewports)) {
 
     test('back/forward with browser storage blocked: the page opens fresh, says it cannot save, and keeps no old choice', async t => {
       await withPage(t, options, async ({page, observer}) => {
-        await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}));
+        await page.addInitScript(() => { for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}); });
         await openGenerator(page);
         assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다', 'said from the start, not after the first change');
         await page.locator('#os-windows').check();
@@ -1226,30 +1235,48 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('a stored stage-2 configuration does not reach the page and stays byte for byte; unreadable stage-1 storage is moved aside', async t => {
-      await withPage(t, options, async ({page, observer}) => {
+    test('stored stage-2 configurations and old stage-1 settings in localStorage do not reach the page; unreadable tab storage is moved aside', async t => {
+      await withPage(t, options, async ({page, context, observer}) => {
         await openGenerator(page);
         const stageTwo = {[V1]:'{"schemaVersion":1,"project":{"name":"v1-name"}}', [V2]:'{\n  "schemaVersion": 2,\n  "project": {"name": "stage2-name", "context": "v2"}\n}'};
+        const old = JSON.stringify({...createStage1Blank(), os:'windows', project:{name:'예전 설정', context:''}});
         const unreadable = '{"format":"workflow-studio.stage1","version":1,';
-        await page.evaluate(([values, key, raw]) => { for (const [name, value] of Object.entries(values)) localStorage.setItem(name, value); localStorage.setItem(key, raw); }, [stageTwo, KEY, unreadable]);
+        await page.evaluate(([values, key, oldRaw, raw]) => {
+          for (const [name, value] of Object.entries(values)) localStorage.setItem(name, value);
+          localStorage.setItem(key, oldRaw);
+          sessionStorage.setItem(key, raw);
+        }, [stageTwo, KEY, old, unreadable]);
         await page.reload();
         await waitForRender(page);
-        const storage = () => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(name => [name, localStorage.getItem(name)])));
-        assert.deepEqual(await storage(), {...stageTwo, [UNREADABLE]:unreadable}, 'the unreadable value moved to its own key; stage-2 keys untouched');
+        const area = name => page.evaluate(name => Object.fromEntries(Object.keys(window[name]).sort().map(key => [key, window[name].getItem(key)])), name);
+        assert.deepEqual(await area('localStorage'), stageTwo, 'the old stage-1 settings are removed; stage-2 keys untouched');
+        assert.deepEqual(await area('sessionStorage'), {[UNREADABLE]:unreadable}, 'the unreadable tab value moved to its own key');
         assert.match(await page.locator('#toast').textContent(), /읽지 못해 새로 시작합니다/);
         assert.match(await page.locator('#announcer').textContent(), /이전 내용은 따로 보관했습니다/);
-        assert.equal(await page.locator('#project-name').inputValue(), '', 'no stage-2 value reaches the page');
+        assert.equal(await page.locator('#project-name').inputValue(), '', 'neither stage-2 nor old values reach the page');
         assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0, 'it starts blank');
         await page.locator('#project-name').fill('새 시작');
-        assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에 저장됨');
-        const saved = await storage();
+        assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
+        const saved = await area('sessionStorage');
         assert.equal(JSON.parse(saved[KEY]).project.name, '새 시작');
-        assert.deepEqual({[V1]:saved[V1], [V2]:saved[V2], [UNREADABLE]:saved[UNREADABLE]}, {...stageTwo, [UNREADABLE]:unreadable});
+        assert.equal(saved[UNREADABLE], unreadable);
+        assert.deepEqual(await area('localStorage'), stageTwo, 'nothing goes back to localStorage');
         await page.reload();
         await waitForRender(page);
-        assert.equal(await page.locator('#project-name').inputValue(), '새 시작');
+        assert.equal(await page.locator('#project-name').inputValue(), '새 시작', 'a reload keeps this tab\'s settings');
         assert.equal(await page.locator('#toast').isVisible(), false, 'a readable state opens quietly');
-        assert.deepEqual(Object.keys(await storage()), [KEY, UNREADABLE, V1, V2].sort());
+        // The address again in the same tab (a link or a bookmark would do the same) opens blank, and the tab's
+        // settings go.
+        await openGenerator(page);
+        assert.equal(await page.locator('#project-name').inputValue(), '');
+        assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
+        assert.deepEqual(await area('sessionStorage'), {[UNREADABLE]:unreadable});
+        // A new visit (another tab) opens blank.
+        const visit = await context.newPage();
+        await openGenerator(visit);
+        assert.equal(await visit.locator('#project-name').inputValue(), '');
+        assert.equal(await visit.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
+        await visit.close();
         assertCleanRun(observer);
       });
     });
