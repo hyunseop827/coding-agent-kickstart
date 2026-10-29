@@ -249,14 +249,17 @@ function renderForm(){
     $('agent-card-'+id).hidden=!ids.includes(id);
     setText($('agent-role-'+id),roleName(id));
     const cli=state.agents[id].cli,claude=cli==='claude';
-    renderModelChoice(id);
+    // Without a CLI a model ID typed earlier stays in its field (and in the save), so the help says so.
+    const typed=renderModelChoice(id);
     setText($('model-help-'+id),claude?'sonnet·opus·haiku를 고르거나 직접 입력…으로 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.'
-      :cli?'CLI 기본값을 쓰거나 직접 입력…으로 Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.':'CLI를 먼저 고르면 모델을 고를 수 있습니다. 고르지 않으면 CLI 기본 모델입니다.');
+      :cli?'CLI 기본값을 쓰거나 직접 입력…으로 Codex 모델 ID를 적습니다. 시작한 뒤에는 CLI에서 /model로 바꿉니다.'
+      :typed?'CLI를 먼저 고르세요. 적어 둔 모델 ID는 그대로 남고, 비우면 CLI 기본 모델입니다.':'CLI를 먼저 고르면 모델을 고를 수 있습니다. 고르지 않으면 CLI 기본 모델입니다.');
   }
 }
 
 /** The 모델 select of one agent: its options follow the CLI (rebuilt only when the CLI changes, so an open list is not
- * replaced), its choice follows the state's model text, and the model ID field shows only for 직접 입력…. */
+ * replaced), its choice follows the state's model text, and the model ID field shows only for 직접 입력…. Returns
+ * whether that field shows. */
 function renderModelChoice(id){
   const cli=state.agents[id].cli,model=state.agents[id].model,aliases=MODEL_ALIASES[cli]??[],choice=$('model-choice-'+id);
   if(modelOptions[id]!==(cli??'')){
@@ -269,6 +272,7 @@ function renderModelChoice(id){
   if(choice.value!==value)choice.value=value;
   choice.disabled=!cli;
   $('model-custom-'+id).hidden=!custom;
+  return custom;
 }
 
 function renderTree(){
@@ -557,6 +561,16 @@ function onClick(event){
   else if(button.id==='guide-button')$('guide-dialog').showModal();
 }
 
+/** Marks 설정 진행 as pinned while it is stuck under the top bar, moved off its place at the top of the column (where
+ * it does not stick it never moves off it); only then does style.css draw the wallpaper strip between the bar and the
+ * window. A page without layout has nothing to measure. */
+function markPinned(){
+  const panel=$('progress-panel'),column=panel.parentElement;
+  if(!column?.getBoundingClientRect)return;
+  const stuck=String(panel.getBoundingClientRect().top-column.getBoundingClientRect().top>0.5);
+  if(panel.dataset.pinned!==stuck)panel.dataset.pinned=stuck;
+}
+
 load();
 renderTemplateOptions();
 applyValues();
@@ -566,6 +580,9 @@ showNoSaveState();
 document.addEventListener('input',onInput);
 document.addEventListener('change',onChange);
 document.addEventListener('click',onClick);
+markPinned();
+window.addEventListener('scroll',markPinned,{passive:true});
+window.addEventListener('resize',markPinned);
 // Second guard against browser form restoration (autocomplete="off" is the first): pageshow comes after
 // any restored values, and on a back/forward visit, so every control is set from the state once more.
 window.addEventListener('pageshow',()=>{applyValues();render();checkStale();});

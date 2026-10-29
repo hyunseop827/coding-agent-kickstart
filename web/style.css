@@ -260,12 +260,14 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .progress-panel{position:sticky;top:var(--bar-space);z-index:5}
 /* Where 설정 진행 does not stick (below) it is position:relative like every panel (its title chip hangs on it) and has no
    z-index (axe-core would still stack it by its z-index). */
-/* The strip between the top bar and the pinned 설정 진행 is painted with the wallpaper itself (fixed to the screen, like
-   body::before, so it lines up and cannot be told apart): what scrolls under 설정 진행 does not show through that gap. At
-   rest the strip sits in the empty space above the workspace. Its ends fade out over the 14px it reaches past the
-   window, so it does not end in a hard edge against the shadows around it. It is an empty aria-hidden element, not ::before: a
-   pseudo-element with a background on the panel leaves axe unable to judge the contrast of every text in it. */
-.progress-cover{position:absolute;left:-14px;right:-14px;bottom:calc(100% + 2px);height:18px;background:var(--wallpaper),var(--bg);background-attachment:fixed;-webkit-mask-image:linear-gradient(90deg,transparent,var(--bg) 14px,var(--bg) calc(100% - 14px),transparent);mask-image:linear-gradient(90deg,transparent,var(--bg) 14px,var(--bg) calc(100% - 14px),transparent)}
+/* While 설정 진행 is stuck under the top bar (data-pinned, set by stage1-app.mjs), a strip painted with the wallpaper
+   itself (fixed to the screen like body::before, so it lines up with it) reaches from the top of the screen down to the
+   window, under the top bar: what scrolls under 설정 진행 never shows again between the bar and the window. At rest it is
+   not drawn, so the space and the panel shadows above the window stay as they are. Its ends fade out over the 14px it
+   reaches past the window. It is an empty aria-hidden element, not ::before: a pseudo-element with a background on the
+   panel leaves axe unable to judge the contrast of every text in it. */
+.progress-cover{display:none;position:absolute;left:-14px;right:-14px;bottom:calc(100% + 2px);height:var(--bar-space);background:var(--wallpaper),var(--bg);background-attachment:fixed;-webkit-mask-image:linear-gradient(90deg,transparent,var(--bg) 14px,var(--bg) calc(100% - 14px),transparent);mask-image:linear-gradient(90deg,transparent,var(--bg) 14px,var(--bg) calc(100% - 14px),transparent)}
+.progress-panel[data-pinned=true] .progress-cover{display:block}
 .export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:var(--progress-space)}
 .progress-panel{padding:26px 20px 18px}
 .progress-summary{display:flex;align-items:center;gap:14px;margin-bottom:12px}
@@ -384,10 +386,10 @@ dialog::backdrop{background:var(--overlay)}
 @media(max-width:980px){.workspace{grid-template-columns:minmax(0,1fr) 300px;gap:20px}.pl-git,.pl-sep-git{display:none}.pl-sep-name{background:transparent;margin-right:8px}.os-cards{gap:10px}.panel:not(.intro){padding:30px 18px 20px}.command{gap:5px;padding:10px}}
 @media(min-width:761px) and (max-width:980px){.export-column .progress-panel{padding:26px 18px 18px}.export-column .export-panel{padding:30px 18px 4px}.export-column .next-steps{padding:30px 18px 18px}}
 /* Narrow: one column, the bars and the right column scroll with the page. */
-@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);gap:34px}.progress-panel{position:relative;z-index:auto}.progress-cover{display:none}.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:0}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
+@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);gap:34px}.progress-panel{position:relative;z-index:auto}.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:0}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
 /* Low screens (phones in landscape, desktop zoom): nothing sticks, like the narrow layout, because 설정 진행 and the
    top bar would cover most of the screen. */
-@media(min-width:761px) and (max-height:600px){:root{--bar-space:16px}.topbar{position:static}.topbar::before{display:none}.progress-panel{position:relative;z-index:auto}.progress-cover{display:none}.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:0}}
+@media(min-width:761px) and (max-height:600px){:root{--bar-space:16px}.topbar{position:static}.topbar::before{display:none}.progress-panel{position:relative;z-index:auto}.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:0}}
 /* Phone: the OS cards stack, the logo tile on the left of each. */
 @media(max-width:560px){.draft-label{display:none}.os-cards{grid-template-columns:minmax(0,1fr)}.os-card{grid-template-columns:112px auto minmax(0,1fr) auto;grid-template-rows:112px;padding:8px 14px 8px 8px}.os-card::before{grid-column:1;grid-row:1;margin:0}.os-card::after{left:calc(64px - var(--art-w) / 2 - 5px);top:calc(50% - var(--art-h) / 2 - 5px)}label:has(#os-windows)::after{left:26.5px;top:calc(50% - 37.5px)}.os-card .soon-badge{top:10px;transform:none}.fetch{grid-template-columns:minmax(0,1fr)}.swatches{grid-template-columns:repeat(8,minmax(0,1fr))}}
 /* Below 440px the workspaces with their check glyphs no longer fit the left island: they drop the glyph. */

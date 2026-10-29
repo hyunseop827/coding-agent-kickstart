@@ -85,7 +85,9 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.doesNotMatch(html,/<datalist|claude-model-aliases/);
   // The right column: 설정 진행, ZIP 미리보기, 시작 안내 (its 다음 할 일 chip shows only after a download).
   assert.match(html,/<h2 class="panel-title" id="package-heading">ZIP 미리보기<\/h2>/);
-  assert.doesNotMatch(html,/가져갈 파일|담당 설정|담당 수[^만]/);
+  assert.doesNotMatch(html,/가져갈 파일|담당 설정|담당 수/);
+  assert.match(html,/<li id="step-windows">담당 에이전트 수만큼 새 창이 열리고/);
+  assert.doesNotMatch(readFileSync(new URL('../web/stage1-app.mjs',import.meta.url),'utf8'),/담당 수/,'the page script says 담당 에이전트 수 too');
   assert.match(html,/<span class="next-badge" id="next-steps-badge" hidden>다음 할 일<\/span>/);
   assert.match(html,/<span class="progress-num">04<\/span><span class="progress-name">담당 에이전트<\/span>/);
   // The theme menu: a native popover opened by the theme button, one real radio per mode of theme.js (in its order),
@@ -309,6 +311,7 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   assert.equal(page.$('template-pane').hidden,true);assert.equal(page.$('custom-pane').hidden,true);
   assert.equal(page.$('agents-empty').hidden,false);
   assert.equal(page.$('agents-empty').textContent,'작업 방식을 고르면 담당이 표시됩니다.');
+  assert.match(page.$('step-windows').textContent,/^새 창이 담당 에이전트 수만큼 열리고, /,'no agent yet: the start guide counts by 담당 에이전트 수');
   assert.equal(page.$('file-count').textContent,'6개 파일','no agent yet: no agent documents, menu or CLAUDE.md');
   assert.equal(page.$('draft-state').textContent,'작성 중');
   assert.equal(page.$('validation-errors').hidden,true,'the list waits for the first download attempt');
@@ -673,6 +676,13 @@ test('the model select: disabled until a CLI is chosen; 직접 입력… shows t
   // A value that is not an option of this CLI is ignored.
   await page.select('model-choice-A','gpt-5');
   assert.equal(page.saved().agents.A.model,'haiku');
+  // Back to no CLI with a model ID typed: the field stays with its text (it is still saved), and the help says so.
+  await page.select('model-choice-A','_custom');await page.type('model-A','claude-opus-4-1');
+  await page.select('cli-A','');
+  assert.deepEqual([page.$('model-choice-A').disabled,page.$('model-choice-A').value,page.$('model-custom-A').hidden,page.$('model-A').value,page.saved().agents.A.model],[true,'_custom',false,'claude-opus-4-1','claude-opus-4-1']);
+  assert.equal(page.$('model-help-A').textContent,'CLI를 먼저 고르세요. 적어 둔 모델 ID는 그대로 남고, 비우면 CLI 기본 모델입니다.');
+  await page.type('model-A','');
+  await page.select('cli-A','claude');await page.select('model-choice-A','haiku');
   // Reopened, an alias shows as itself and any other model as 직접 입력… with its text.
   for(const [model,choice] of [['opus','opus'],['claude-opus-4-1','_custom'],['','']]){
     const saved=page.saved();saved.agents.A.model=model;

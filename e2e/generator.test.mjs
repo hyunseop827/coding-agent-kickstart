@@ -427,15 +427,25 @@ for (const [label, options] of Object.entries(viewports)) {
         const pinned = () => page.evaluate(() => {
           const panel = document.querySelector('#progress-panel'), box = panel.getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect();
           const title = document.querySelector('#progress-title').getBoundingClientRect(), hit = document.elementFromPoint(title.left + 4, title.top + title.height / 2);
-          // The strip between the bar and the window shows the wallpaper, not what scrolls under it.
-          const gap = [4, 10, 16].map(up => document.elementFromPoint(box.left + box.width - 40, box.top - up)).map(item => panel.contains(item) || Boolean(item?.closest('.topbar')));
-          return {top:box.top, belowBar:box.top - 14 >= bar.bottom - 1, onTop:panel.contains(hit), gap, zip:Math.round(document.querySelector('#download-zip').getBoundingClientRect().top)};
+          // From the top of the screen down to the window (under the top bar too) the topmost thing that is not the
+          // top bar is the wallpaper strip, never what scrolls under 설정 진행: checked every 2px at both ends and the middle.
+          const gap = [];
+          for (const x of [box.left + 16, box.left + box.width / 2, box.right - 16]) for (let y = 0; y < box.top; y += 2) {
+            const under = document.elementsFromPoint(x, y).find(item => !item.closest('.topbar'));
+            if (!panel.contains(under)) gap.push([Math.round(x), y, under?.id || under?.className || under?.tagName]);
+          }
+          return {top:box.top, belowBar:box.top - 14 >= bar.bottom - 1, onTop:panel.contains(hit), gap, pinned:panel.dataset.pinned, cover:getComputedStyle(document.querySelector('.progress-cover')).display,
+            zip:Math.round(document.querySelector('#download-zip').getBoundingClientRect().top)};
         });
+        const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
         const rest = await pinned();
+        // At rest the strip is not drawn: the space and the panel shadows above the window stay as they are.
+        assert.deepEqual([rest.pinned, rest.cover], ['false', 'none'], 'no strip at rest');
         for (const y of [500, 1100]) {
           await page.evaluate(value => scrollTo(0, value), y);
+          await settle();
           const now = await pinned();
-          assert.deepEqual([now.top, now.belowBar, now.onTop, now.gap], [84, true, true, [true, true, true]], `pinned at scrollY ${y}`);
+          assert.deepEqual([now.top, now.belowBar, now.onTop, now.gap, now.pinned, now.cover], [84, true, true, [], 'true', 'block'], `pinned at scrollY ${y}`);
           assert.ok(Math.abs(now.zip - (rest.zip - y)) <= 1, `ZIP 다운로드 flows with the page at scrollY ${y}`);
         }
         // A control reached by focus from anywhere on the page stops below 설정 진행, not behind it.
@@ -458,7 +468,8 @@ for (const [label, options] of Object.entries(viewports)) {
         // Pinned on a common laptop screen too, with ZIP 다운로드 reachable below it.
         await page.setViewportSize({width:1280, height:720});
         await page.evaluate(() => scrollTo(0, 900));
-        assert.equal((await pinned()).top, 84);
+        await settle();
+        assert.deepEqual(await pinned().then(now => [now.top, now.gap]), [84, []]);
         await page.locator('#download-zip').focus();
         assert.equal(await page.evaluate(() => { const box = document.activeElement.getBoundingClientRect(); return box.top - 6 >= document.querySelector('#progress-panel').getBoundingClientRect().bottom && box.bottom + 6 <= innerHeight; }), true, 'ZIP 다운로드 below 설정 진행 at 1280x720');
         // A low screen (a phone in landscape, or desktop zoom) has no room under 설정 진행, so nothing sticks there:
@@ -548,6 +559,32 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.keyboard.press('Enter');
         await waitMenu(false);
         assert.equal(await focusedId(page), 'theme-button');
+        // Space on a choice closes it too, on the current one (where the browser sends no click) and after an arrow;
+        // the key that closed it does not press the button again.
+        await page.keyboard.press('Enter');
+        await waitMenu(true);
+        await page.waitForFunction(() => document.activeElement?.value === 'system');
+        await page.keyboard.press('Space');
+        await waitMenu(false);
+        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'theme-button'}, 'Space on the current choice');
+        await page.keyboard.press('Enter');
+        await waitMenu(true);
+        await page.waitForFunction(() => document.activeElement?.value === 'system');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Space');
+        await waitMenu(false);
+        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'light', focus:'theme-button'}, 'Space after an arrow');
+        await page.waitForTimeout(150);
+        assert.equal((await menuState()).open, false, 'the closing Space does not open it again');
+        // Tab out of the open menu closes it, and focus stays where Tab moved it (사용법, next in order).
+        await page.keyboard.press('Enter');
+        await waitMenu(true);
+        await page.waitForFunction(() => document.activeElement?.value === 'light');
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('Tab');
+        await waitMenu(false);
+        await page.waitForTimeout(150);
+        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'guide-button'}, 'Tab out of the menu');
         await page.emulateMedia({colorScheme:'dark'});
         await waitTheme('dark');
         assert.equal((await shown()).label, '테마: 시스템(다크)');

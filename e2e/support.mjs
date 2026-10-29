@@ -194,7 +194,7 @@ export async function runAxe(page) {
     const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     let pinnedBox = null;
     if (panel && getComputedStyle(panel).position === 'sticky') {
-      const box = panel.getBoundingClientRect(), strip = cover?.getBoundingClientRect() ?? box;
+      const box = panel.getBoundingClientRect(), strip = cover?.getClientRects().length ? cover.getBoundingClientRect() : box; // the strip only while drawn
       pinnedBox = {left:Math.min(box.left, strip.left), right:Math.max(box.right, strip.right), top:Math.min(box.top, strip.top), bottom:box.bottom};
       if (![...document.querySelectorAll('.export-column > :not(#progress-panel)')].some(item => overlaps(item.getBoundingClientRect(), pinnedBox))) pinnedBox = null;
     }

@@ -22,7 +22,11 @@
     var button=document.getElementById('theme-button');
     if(button){
       button.textContent=label();
-      if(!POPOVER)button.title='누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.';
+      // Without popovers the button only cycles: it expands nothing, so it is a plain button named by the theme.
+      if(!POPOVER){
+        button.title='누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.';
+        button.removeAttribute('aria-expanded');button.removeAttribute('aria-controls');button.removeAttribute('popovertarget');
+      }
     }
     var list=radios();
     for(var index=0;index<list.length;index++)list[index].checked=list[index].value===mode;
@@ -57,14 +61,22 @@
     if(POPOVER||!target||!target.closest||!target.closest('#theme-button'))return;
     choose(MODES[(MODES.indexOf(mode)+1)%MODES.length]);
   });
-  // Arrow keys move the choice and keep the menu open; a click, Space or Enter chooses and closes it.
+  // Arrow keys move the choice and keep the menu open; a click, Space or Enter chooses and closes it. Focus in the
+  // menu is always on the checked radio, where Space sends no click, so Space closes it here like Enter.
   document.addEventListener('keydown',function(event){
     if(!inMenu(event.target))return;
     keyChoice=/^Arrow/.test(event.key);
-    if(event.key==='Enter'){event.preventDefault();close();}
+    if(event.key==='Enter'||event.key===' '){event.preventDefault();close();}
+  });
+  // Focus moved out of the menu by the keyboard (Tab) closes it once the move is done, and focus stays where the user
+  // moved it. Focus that goes nowhere (another window) leaves it open; a click outside is the popover's light dismiss.
+  document.addEventListener('focusout',function(event){
+    var next=event.relatedTarget,button=document.getElementById('theme-button');
+    if(!inMenu(event.target)||!next||inMenu(next)||next===button)return;
+    setTimeout(close,0);
   });
   document.addEventListener('pointerdown',function(event){if(inMenu(event.target))keyChoice=false;});
-  // A click or Space on a choice (also the current one, which changes nothing) closes the menu; the change follows.
+  // A click on a choice (also the current one, which changes nothing) closes the menu; the change follows.
   document.addEventListener('click',function(event){
     var target=event.target;
     if(POPOVER&&inMenu(target)&&target.name==='theme-mode'&&!keyChoice)close();
