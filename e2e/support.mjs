@@ -202,7 +202,7 @@ export async function runAxe(page) {
       const element = node.target.length === 1 ? document.querySelector(node.target[0]) : null;
       const place = element?.closest('.topbar') ? 'topbar' : element?.closest('dialog') ? 'dialog' : element?.closest('#file-tree') ? 'file-tree' : 'page';
       return {target:node.target.join(' '), reason:[...node.any, ...node.all, ...node.none].find(check => check.data?.messageKey)?.data.messageKey ?? null,
-        place, hidden:Boolean(element?.closest('[aria-hidden="true"]')), pinned:Boolean(element && pinnedBox && overlaps(element.getBoundingClientRect(), pinnedBox))};
+        place, hidden:Boolean(element?.closest('[aria-hidden="true"]')), pinned:Boolean(element?.closest('.export-column') && pinnedBox && overlaps(element.getBoundingClientRect(), pinnedBox))};
     };
     return {version:window.axe.version, violations:brief(result.violations), incomplete:result.incomplete.map(rule => ({...brief([rule])[0], why:rule.nodes.map(why)}))};
   });

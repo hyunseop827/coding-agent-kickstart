@@ -79,11 +79,10 @@
     setTimeout(close,0);
   });
   document.addEventListener('pointerdown',function(event){if(inMenu(event.target))keyChoice=false;});
-  // A press on the menu but off a choice (its legend, padding, the gaps) would move focus to <body>, and then the arrow
-  // keys and Escape's return to the button stop working; focus stays on the checked radio instead.
+  // A press anywhere on the menu keeps focus on the checked radio. Off a choice it would go to <body>, and WebKit
+  // does not focus a radio checked through its label, so focus would not come back to the button when it closes.
   document.addEventListener('mousedown',function(event){
-    var target=event.target;
-    if(inMenu(target)&&!(target.closest&&target.closest('.theme-option')))event.preventDefault();
+    if(inMenu(event.target))event.preventDefault();
   });
   // A click on a choice (also the current one, which changes nothing) closes the menu; the change follows.
   document.addEventListener('click',function(event){

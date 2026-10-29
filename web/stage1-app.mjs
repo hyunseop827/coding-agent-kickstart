@@ -566,7 +566,9 @@ function onClick(event){
 function markPinned(){
   const panel=$('progress-panel'),column=panel.parentElement;
   if(!column?.getBoundingClientRect)return;
-  const stuck=String(panel.getBoundingClientRect().top-column.getBoundingClientRect().top>0.5);
+  // Only a sticky panel can be stuck; the non-sticky layouts (narrow or low screens) never are.
+  const sticky=typeof getComputedStyle!=='function'||getComputedStyle(panel).position==='sticky';
+  const stuck=String(sticky&&panel.getBoundingClientRect().top-column.getBoundingClientRect().top>0.5);
   if(panel.dataset.pinned!==stuck)panel.dataset.pinned=stuck;
 }
 
