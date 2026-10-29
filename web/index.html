@@ -19,7 +19,15 @@
       <a class="brand" href="./" aria-label="Workflow Studio (가제) 홈"><span class="pl-cap" aria-hidden="true">&#xE0B6;</span><span class="pl pl-name"><span aria-hidden="true">&#xF0E8; </span>Workflow Studio</span><span class="pl-sep pl-sep-name" aria-hidden="true">&#xE0B4;</span><span class="pl pl-dir" aria-hidden="true">~/workflow-studio</span><span class="pl-sep pl-sep-dir" aria-hidden="true">&#xE0B4;</span><span class="pl pl-git" aria-hidden="true">&#xE0A0; main</span><span class="pl-sep pl-sep-git" aria-hidden="true">&#xE0B4;</span><span class="draft-label">가제</span></a>
       <ol class="workspaces" aria-hidden="true"><li class="ws" id="ws-os">01</li><li class="ws" id="ws-project">02</li><li class="ws" id="ws-workflow">03</li><li class="ws" id="ws-agents">04</li></ol>
     </div>
-    <div class="bar-island top-actions"><button type="button" class="text-button" id="theme-button">테마: 시스템</button><button type="button" class="text-button" id="guide-button">사용법</button></div>
+    <div class="bar-island top-actions">
+      <button type="button" class="text-button" id="theme-button" popovertarget="theme-menu" aria-controls="theme-menu" aria-expanded="false">테마: 시스템</button>
+      <div id="theme-menu" class="theme-menu" popover><fieldset class="theme-options"><legend class="theme-legend">테마</legend>
+        <label class="theme-option" id="theme-option-system"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="system"><span class="theme-name">시스템</span><span class="theme-hint">OS 설정</span></label>
+        <label class="theme-option" id="theme-option-light"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="light"><span class="theme-name">라이트</span><span class="theme-hint">Latte</span></label>
+        <label class="theme-option" id="theme-option-dark"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="dark"><span class="theme-name">다크</span><span class="theme-hint">Mocha</span></label>
+      </fieldset></div>
+      <button type="button" class="text-button" id="guide-button">사용법</button>
+    </div>
   </header>
   <main>
     <section class="intro panel" id="builder-intro">
@@ -31,7 +39,6 @@
       <div class="editor-column">
         <section class="form-section panel" id="os-section" aria-labelledby="os-heading">
           <h2 class="panel-title" id="os-heading"><span class="step-number">01</span>개발 OS</h2>
-          <span class="panel-note" aria-hidden="true"># ZIP을 풀 컴퓨터</span>
           <fieldset class="choice-group" aria-describedby="os-help os-error"><legend class="sr-only">개발 OS</legend>
             <div class="os-cards">
               <label class="os-card"><input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS</label>
@@ -58,7 +65,6 @@
 
         <section class="form-section panel" id="project-section" aria-labelledby="project-heading">
           <h2 class="panel-title" id="project-heading"><span class="step-number">02</span>프로젝트</h2>
-          <span class="panel-note" aria-hidden="true"># 폴더 이름이 됨</span>
           <div class="field">
             <label for="project-name">프로젝트 이름</label>
             <input id="project-name" autocomplete="off" spellcheck="false" placeholder="예: my-app" aria-describedby="folder-preview project-name-error">
@@ -75,7 +81,6 @@
 
         <section class="form-section panel" id="workflow-section" aria-labelledby="workflow-heading">
           <h2 class="panel-title" id="workflow-heading"><span class="step-number">03</span>작업 방식</h2>
-          <span class="panel-note" aria-hidden="true"># 템플릿 또는 직접</span>
           <fieldset class="choice-group" aria-describedby="mode-error"><legend class="sr-only">작업 방식을 정하는 방법</legend>
             <div class="option-row segmented">
               <label><input type="radio" autocomplete="off" name="workflow-mode" id="mode-template" value="template">템플릿</label>
@@ -90,7 +95,7 @@
             <div id="template-detail" class="template-detail" hidden></div>
           </div>
           <div id="custom-pane" hidden>
-            <fieldset class="choice-group" aria-describedby="count-error"><legend>담당 수</legend>
+            <fieldset class="choice-group" aria-describedby="count-error"><legend>담당 에이전트 수</legend>
               <div class="option-row segmented">
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-1" value="1">1명</label>
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-2" value="2">2명</label>
@@ -130,15 +135,14 @@
         </section>
 
         <section class="form-section panel" id="agents-section" aria-labelledby="agents-heading">
-          <h2 class="panel-title" id="agents-heading"><span class="step-number">04</span>담당 설정</h2>
-          <span class="panel-note" aria-hidden="true"># CLI·모델</span>
+          <h2 class="panel-title" id="agents-heading"><span class="step-number">04</span>담당 에이전트</h2>
           <p id="agents-empty" class="empty-note" hidden>작업 방식을 고르면 담당이 표시됩니다.</p>
           <div id="agent-cards">
             <section class="agent-card" id="agent-card-A" aria-labelledby="agent-title-A">
               <h3 id="agent-title-A">A · <span id="agent-role-A">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-A"><span class="sr-only">A 담당 </span>CLI</label><select id="cli-A" autocomplete="off" aria-describedby="cli-A-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-A-error" hidden></span></div>
-                <div class="field"><span class="field-title"><label for="model-A"><span class="sr-only">A 담당 </span>모델</label><span class="optional">선택</span></span><input id="model-A" maxlength="160" autocomplete="off" spellcheck="false" placeholder="비워 두면 CLI 기본 모델" aria-describedby="model-help-A model-A-error"><span class="inline-error" id="model-A-error" hidden></span></div>
+                <div class="field model-field"><span class="field-title"><label for="model-choice-A"><span class="sr-only">A 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-A" autocomplete="off" aria-describedby="model-help-A" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-A" hidden><label class="sr-only" for="model-A">A 담당 모델 ID</label><input id="model-A" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-A model-A-error"></span><span class="inline-error" id="model-A-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-A"></span>
             </section>
@@ -146,7 +150,7 @@
               <h3 id="agent-title-B">B · <span id="agent-role-B">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-B"><span class="sr-only">B 담당 </span>CLI</label><select id="cli-B" autocomplete="off" aria-describedby="cli-B-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-B-error" hidden></span></div>
-                <div class="field"><span class="field-title"><label for="model-B"><span class="sr-only">B 담당 </span>모델</label><span class="optional">선택</span></span><input id="model-B" maxlength="160" autocomplete="off" spellcheck="false" placeholder="비워 두면 CLI 기본 모델" aria-describedby="model-help-B model-B-error"><span class="inline-error" id="model-B-error" hidden></span></div>
+                <div class="field model-field"><span class="field-title"><label for="model-choice-B"><span class="sr-only">B 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-B" autocomplete="off" aria-describedby="model-help-B" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-B" hidden><label class="sr-only" for="model-B">B 담당 모델 ID</label><input id="model-B" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-B model-B-error"></span><span class="inline-error" id="model-B-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-B"></span>
             </section>
@@ -154,7 +158,7 @@
               <h3 id="agent-title-C">C · <span id="agent-role-C">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-C"><span class="sr-only">C 담당 </span>CLI</label><select id="cli-C" autocomplete="off" aria-describedby="cli-C-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-C-error" hidden></span></div>
-                <div class="field"><span class="field-title"><label for="model-C"><span class="sr-only">C 담당 </span>모델</label><span class="optional">선택</span></span><input id="model-C" maxlength="160" autocomplete="off" spellcheck="false" placeholder="비워 두면 CLI 기본 모델" aria-describedby="model-help-C model-C-error"><span class="inline-error" id="model-C-error" hidden></span></div>
+                <div class="field model-field"><span class="field-title"><label for="model-choice-C"><span class="sr-only">C 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-C" autocomplete="off" aria-describedby="model-help-C" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-C" hidden><label class="sr-only" for="model-C">C 담당 모델 ID</label><input id="model-C" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-C model-C-error"></span><span class="inline-error" id="model-C-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-C"></span>
             </section>
@@ -162,34 +166,30 @@
               <h3 id="agent-title-D">D · <span id="agent-role-D">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-D"><span class="sr-only">D 담당 </span>CLI</label><select id="cli-D" autocomplete="off" aria-describedby="cli-D-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-D-error" hidden></span></div>
-                <div class="field"><span class="field-title"><label for="model-D"><span class="sr-only">D 담당 </span>모델</label><span class="optional">선택</span></span><input id="model-D" maxlength="160" autocomplete="off" spellcheck="false" placeholder="비워 두면 CLI 기본 모델" aria-describedby="model-help-D model-D-error"><span class="inline-error" id="model-D-error" hidden></span></div>
+                <div class="field model-field"><span class="field-title"><label for="model-choice-D"><span class="sr-only">D 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-D" autocomplete="off" aria-describedby="model-help-D" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-D" hidden><label class="sr-only" for="model-D">D 담당 모델 ID</label><input id="model-D" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-D model-D-error"></span><span class="inline-error" id="model-D-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-D"></span>
             </section>
           </div>
-          <datalist id="claude-model-aliases"><option value="sonnet"></option><option value="opus"></option><option value="haiku"></option></datalist>
         </section>
       </div>
 
       <aside class="export-column" aria-label="설정 진행, ZIP 미리보기와 시작 안내">
-        <div class="progress-wrap">
-          <section class="progress-panel panel" id="progress-panel" aria-labelledby="progress-heading">
-            <h2 class="panel-title" id="progress-heading">설정 진행</h2>
-            <div class="progress-summary">
-              <div class="donut" id="progress-donut" aria-hidden="true"><span id="progress-count">0/4</span></div>
-              <p class="progress-status"><strong id="progress-title">4단계 남음</strong><span id="progress-note">01~04를 모두 고르면 ZIP을 받을 수 있습니다.</span></p>
-            </div>
-            <ul class="progress-list" role="list">
-              <li id="progress-os"><span class="progress-num">01</span><span class="progress-name">개발 OS</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-os-value">아직</span><span class="progress-mark" id="progress-os-mark">남음</span></li>
-              <li id="progress-project"><span class="progress-num">02</span><span class="progress-name">프로젝트</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-project-value">아직</span><span class="progress-mark" id="progress-project-mark">남음</span></li>
-              <li id="progress-workflow"><span class="progress-num">03</span><span class="progress-name">작업 방식</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-workflow-value">아직</span><span class="progress-mark" id="progress-workflow-mark">남음</span></li>
-              <li id="progress-agents"><span class="progress-num">04</span><span class="progress-name">담당</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-agents-value">아직</span><span class="progress-mark" id="progress-agents-mark">남음</span></li>
-            </ul>
-          </section>
-        </div>
-        <div class="export-scroll">
+        <section class="progress-panel panel" id="progress-panel" aria-labelledby="progress-heading"><span class="progress-cover" aria-hidden="true"></span>
+          <h2 class="panel-title" id="progress-heading">설정 진행</h2>
+          <div class="progress-summary">
+            <div class="donut" id="progress-donut" aria-hidden="true"><span id="progress-count">0/4</span></div>
+            <p class="progress-status"><strong id="progress-title">4단계 남음</strong><span id="progress-note">01~04를 모두 고르면 ZIP을 받을 수 있습니다.</span></p>
+          </div>
+          <ul class="progress-list" role="list">
+            <li id="progress-os"><span class="progress-num">01</span><span class="progress-name">개발 OS</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-os-value">아직</span><span class="progress-mark" id="progress-os-mark">남음</span></li>
+            <li id="progress-project"><span class="progress-num">02</span><span class="progress-name">프로젝트</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-project-value">아직</span><span class="progress-mark" id="progress-project-mark">남음</span></li>
+            <li id="progress-workflow"><span class="progress-num">03</span><span class="progress-name">작업 방식</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-workflow-value">아직</span><span class="progress-mark" id="progress-workflow-mark">남음</span></li>
+            <li id="progress-agents"><span class="progress-num">04</span><span class="progress-name">담당 에이전트</span><span class="progress-lead" aria-hidden="true"></span><span class="progress-value" id="progress-agents-value">아직</span><span class="progress-mark" id="progress-agents-mark">남음</span></li>
+          </ul>
+        </section>
         <section class="export-panel panel" aria-labelledby="package-heading">
-          <div class="package-heading"><h2 class="panel-title" id="package-heading">가져갈 파일</h2><button type="button" id="preview-package" class="chip-button">내용 보기</button></div>
+          <div class="package-heading"><h2 class="panel-title" id="package-heading">ZIP 미리보기</h2><button type="button" id="preview-package" class="chip-button">내용 보기</button></div>
           <div id="file-tree" class="file-tree" role="group" aria-label="ZIP에 들어갈 파일"></div>
           <div class="zip-meta"><span id="file-count"></span><span id="draft-state"></span></div>
           <div id="validation-errors" class="validation-errors" hidden></div><p id="validation-alert" class="sr-only" role="alert"></p>
@@ -197,7 +197,7 @@
           <p id="save-state" class="save-state" role="status">이 탭에만 자동 저장(새로 들어오면 빈 화면)</p>
         </section>
         <section id="next-steps" class="next-steps panel" aria-labelledby="next-steps-heading">
-          <h2 class="panel-title" id="next-steps-heading">시작 안내</h2>
+          <h2 class="panel-title" id="next-steps-heading">시작 안내</h2><span class="next-badge" id="next-steps-badge" hidden>다음 할 일</span>
           <p id="next-steps-done" class="next-steps-done" hidden></p>
           <p id="next-steps-os" class="next-steps-os">개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.</p>
           <ol class="next-steps-list">
@@ -205,11 +205,10 @@
             <li id="step-open">압축을 풀면 생긴 폴더에서 터미널을 엽니다.</li>
             <li id="step-run"><span>명령 하나를 실행합니다.</span><div class="command"><span aria-hidden="true">❯</span><code>./workflow</code><button type="button" id="copy-command" aria-label="실행 명령 ./workflow 복사">복사</button></div><span id="step-run-cmd" class="step-note" hidden>cmd(명령 프롬프트)에서는 <code>workflow</code>를 입력합니다.</span></li>
             <li id="step-checks">처음에는 Git 저장소로 만들지(<code>git init</code>) 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.</li>
-            <li id="step-windows">담당 수만큼 새 창이 열리고, 각 담당이 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.</li>
+            <li id="step-windows">담당 에이전트 수만큼 새 창이 열리고, 각 담당이 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.</li>
           </ol>
           <p class="step-note">설정한 CLI(Claude Code·Codex)의 설치와 로그인만 미리 해 두세요.</p>
         </section>
-        </div>
       </aside>
     </section>
 
@@ -217,7 +216,7 @@
   </main>
   <div id="toast" class="toast" aria-hidden="true" hidden></div>
   <p id="announcer" class="sr-only" role="status"></p>
-  <dialog id="guide-dialog" aria-labelledby="guide-dialog-title"><div class="dialog-heading"><h2 id="guide-dialog-title">시작하기</h2><button type="button" data-close-dialog="guide-dialog" class="text-button">닫기</button></div><ol class="guide-steps"><li><strong>개발 OS를 고릅니다.</strong><p>macOS 또는 Windows입니다. 받은 ZIP은 고른 OS에서만 실행됩니다.</p></li><li><strong>프로젝트 이름과 설명을 적습니다.</strong><p>이름은 압축을 풀면 생기는 폴더 이름입니다. 설명은 비워 두면 처음 실행할 때 담당과 함께 정리합니다.</p></li><li><strong>작업 방식과 담당을 정합니다.</strong><p>템플릿을 고르거나 직접 작성합니다. 직접 작성하면 담당 수(1~4명)와 담당마다 역할 이름·역할 문서를 적습니다. 담당 설정에서 담당마다 CLI(Claude Code·Codex)와 모델을 고릅니다.</p></li><li><strong>ZIP을 받아 압축을 풀고, 그 폴더의 터미널에서 실행합니다.</strong><pre>./workflow</pre><p>Windows에서는 탐색기에서 그 폴더의 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 <code>powershell</code>을 입력해 터미널을 엽니다. cmd(명령 프롬프트)에서는 <code>workflow</code>입니다. Git 저장소로 만들지와, 프로젝트 설명이 비어 있으면 누구와 정리할지 물은 뒤 담당마다 새 창이 열립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요. 각 담당은 자기 문서를 읽고 요청을 기다립니다. 담당끼리 넘길 내용은 직접 옮겨 주세요.</p></li></ol><p class="field-help">설정한 CLI의 설치와 로그인만 미리 해 두세요. 자세한 내용은 ZIP의 README-workflow.md에 있습니다.</p></dialog>
+  <dialog id="guide-dialog" aria-labelledby="guide-dialog-title"><div class="dialog-heading"><h2 id="guide-dialog-title">시작하기</h2><button type="button" data-close-dialog="guide-dialog" class="text-button">닫기</button></div><ol class="guide-steps"><li><strong>개발 OS를 고릅니다.</strong><p>macOS 또는 Windows입니다. 받은 ZIP은 고른 OS에서만 실행됩니다.</p></li><li><strong>프로젝트 이름과 설명을 적습니다.</strong><p>이름은 압축을 풀면 생기는 폴더 이름입니다. 설명은 비워 두면 처음 실행할 때 담당과 함께 정리합니다.</p></li><li><strong>작업 방식과 담당을 정합니다.</strong><p>템플릿을 고르거나 직접 작성합니다. 직접 작성하면 담당 에이전트 수(1~4명)와 담당마다 역할 이름·역할 문서를 적습니다. 담당 에이전트에서 담당마다 CLI(Claude Code·Codex)와 모델을 고릅니다.</p></li><li><strong>ZIP을 받아 압축을 풀고, 그 폴더의 터미널에서 실행합니다.</strong><pre>./workflow</pre><p>Windows에서는 탐색기에서 그 폴더의 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 <code>powershell</code>을 입력해 터미널을 엽니다. cmd(명령 프롬프트)에서는 <code>workflow</code>입니다. Git 저장소로 만들지와, 프로젝트 설명이 비어 있으면 누구와 정리할지 물은 뒤 담당마다 새 창이 열립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요. 각 담당은 자기 문서를 읽고 요청을 기다립니다. 담당끼리 넘길 내용은 직접 옮겨 주세요.</p></li></ol><p class="field-help">설정한 CLI의 설치와 로그인만 미리 해 두세요. 자세한 내용은 ZIP의 README-workflow.md에 있습니다.</p></dialog>
   <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title"><div class="dialog-heading"><div><p class="section-label">ZIP 내용</p><h2 id="preview-dialog-title">다운로드할 파일</h2></div><button type="button" data-close-dialog="preview-dialog" class="icon-button" aria-label="파일 미리보기 닫기">×</button></div><div class="preview-layout"><nav id="preview-files" aria-label="ZIP 파일 목록"></nav><div class="preview-content" tabindex="0" role="region" aria-labelledby="preview-filename"><div id="preview-filename"></div><pre id="preview-text"></pre></div></div></dialog>
   <input id="text-file" type="file" accept=".md,.txt,text/plain,text/markdown" hidden>
   <script type="module" src="./stage1-app.mjs"></script>

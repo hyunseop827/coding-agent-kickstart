@@ -22,7 +22,7 @@ export const CLAUDE_TRUST_HINT="처음 여는 폴더면 CLI가 이 폴더를 신
 // by a launcher (setup session and windows) runs without them (docs/STAGE1_DESIGN.md 6, 7). GIT_EDITOR is
 // cleared too, but only when it is the host's 'true' (a window's shell would then abort every git commit).
 export const AGENT_SESSION_ENV_VARS=Object.freeze(['AI_AGENT','CLAUDECODE','CLAUDE_AGENT_SDK_MCP_NO_PREFIX','CLAUDE_AGENT_SDK_VERSION','CLAUDE_CODE_ACCOUNT_UUID','CLAUDE_CODE_CHILD_SESSION','CLAUDE_CODE_DESKTOP_APP_VERSION','CLAUDE_CODE_EAGER_FLUSH','CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES','CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL','CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING','CLAUDE_CODE_ENTRYPOINT','CLAUDE_CODE_EXECPATH','CLAUDE_CODE_HOST_SESSION_ID','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN','CLAUDE_CODE_OAUTH_SCOPES','CLAUDE_CODE_ORGANIZATION_UUID','CLAUDE_CODE_REPORT_FINDINGS','CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH','CLAUDE_CODE_SESSION_ATTENDED','CLAUDE_CODE_SESSION_ID','CLAUDE_CODE_SIMPLE','CLAUDE_CODE_SSE_PORT','CLAUDE_CODE_STARTUP_FAILURE_RESULTS','CLAUDE_CODE_TERMINAL_MCP_TOOLS','CLAUDE_CODE_USER_EMAIL','CLAUDE_EFFORT','CLAUDE_PID','CLAUDE_PREVIEW_CLASSIFIER_FLOOR','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_SESSION_ID','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CODEX_THREAD_ID']);
-/** The Claude Code aliases the page suggests (#claude-model-aliases); Codex does not know them. */
+/** The Claude Code aliases the page offers in each agent's 모델 select (#model-choice-X, stage1-app.mjs); Codex does not know them. */
 export const CLAUDE_MODEL_ALIASES=Object.freeze(['sonnet','opus','haiku']);
 const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude',D:'codex'});
 
@@ -111,7 +111,7 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
     add('templateId',error);
     if(template)ids=template.agents.map(agent=>agent.id);
   }else{
-    if(!state.agentCount)add('agentCount','담당 수를 선택해주세요.');
+    if(!state.agentCount)add('agentCount','담당 에이전트 수를 선택해주세요.');
     else ids=AGENT_IDS.slice(0,state.agentCount);
     for(const id of ids){
       add(`agents.${id}.roleName`,roleNameError(state.agents[id].roleName,`${id} 담당 역할 이름`));

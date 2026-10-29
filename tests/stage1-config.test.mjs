@@ -47,7 +47,7 @@ test('the page starts blank: no OS, work mode, agent count or CLI; a state witho
 test('custom mode without a count, and agents without a CLI, are said in screen order with the control they belong to',()=>{
   const state=createStage1Blank();
   Object.assign(state,{os:'windows',project:{name:'앱',context:''},mode:'custom'});
-  assert.deepEqual(validateStage1(state),[{field:'agentCount',message:'담당 수를 선택해주세요.'}],'no roles are asked before the count');
+  assert.deepEqual(validateStage1(state),[{field:'agentCount',message:'담당 에이전트 수를 선택해주세요.'}],'no roles are asked before the count');
   Object.assign(state,{agentCount:2,commonInstructions:'y'.repeat(5001)});
   state.agents.B.model='bad model';
   assert.deepEqual(fields(validateStage1(state)),['agents.A.roleName','agents.A.roleDocument','agents.B.roleName','agents.B.roleDocument','commonInstructions','agents.A.cli','agents.B.cli','agents.B.model']);
