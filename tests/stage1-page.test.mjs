@@ -660,19 +660,24 @@ test('the model select: disabled until a CLI is chosen; 직접 입력… shows t
   await page.select('cli-A','claude');
   assert.equal(page.$('model-choice-A').disabled,false);
   // 직접 입력… shows the empty field; nothing is stored until something is typed, and the field stays while typing.
-  await page.select('model-choice-A','_custom');
-  assert.deepEqual([page.$('model-custom-A').hidden,page.saved().agents.A.model],[false,'']);
+  // Stepped to from CLI 기본값 through every alias (one change each, as the keyboard does), it still holds nothing.
+  for(const value of ['sonnet','opus','haiku','_custom'])await page.select('model-choice-A',value);
+  assert.deepEqual([page.$('model-custom-A').hidden,page.$('model-A').value,page.saved().agents.A.model],[false,'','']);
   await page.type('model-A','sonnet');
   assert.deepEqual([page.$('model-choice-A').value,page.$('model-custom-A').hidden,page.saved().agents.A.model],['_custom',false,'sonnet'],'typing an alias keeps the field');
   await page.type('model-A','claude-opus-4-1');
   await page.click('download-zip');
   const typed=resolveStage1(page.saved());
   assert.equal(typed.agents[0].model,'claude-opus-4-1');
-  // CLI 기본값 empties the model; an alias is the model itself.
+  // CLI 기본값 empties the model; an alias is the model itself. The hidden field keeps the typed ID.
   await page.select('model-choice-A','');
-  assert.deepEqual([page.$('model-custom-A').hidden,page.saved().agents.A.model,page.$('model-A').value,resolveStage1(page.saved()).agents[0].model],[true,'','',null]);
+  assert.deepEqual([page.$('model-custom-A').hidden,page.saved().agents.A.model,page.$('model-A').value,resolveStage1(page.saved()).agents[0].model],[true,'','claude-opus-4-1',null]);
   await page.select('model-choice-A','haiku');
   assert.equal(page.saved().agents.A.model,'haiku');
+  // 직접 입력… again brings the typed ID back, not the alias passed last (the keyboard steps through every option).
+  await page.select('model-choice-A','opus');await page.select('model-choice-A','_custom');
+  assert.deepEqual([page.$('model-custom-A').hidden,page.$('model-A').value,page.saved().agents.A.model],[false,'claude-opus-4-1','claude-opus-4-1']);
+  await page.select('model-choice-A','haiku');
   // A value that is not an option of this CLI is ignored.
   await page.select('model-choice-A','gpt-5');
   assert.equal(page.saved().agents.A.model,'haiku');
@@ -809,7 +814,7 @@ test('a Claude Code alias left under Codex is said under the model field; the Wi
   assert.deepEqual(modelOptions(page,'B'),['',...CLAUDE_MODEL_ALIASES,'_custom']);
   await page.select('model-choice-B','opus');
   assert.equal(page.saved().agents.B.model,'opus');
-  assert.equal(page.$('model-B').value,'opus');
+  assert.equal(page.$('model-B').value,'','the hidden model ID field holds only typed text');
   assert.equal(page.$('model-custom-B').hidden,true);
   assert.equal(page.$('model-B-error').hidden,true,'an alias is fine for Claude Code');
   await page.select('cli-B','codex');

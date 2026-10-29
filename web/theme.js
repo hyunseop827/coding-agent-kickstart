@@ -69,10 +69,12 @@
     if(event.key==='Enter'||event.key===' '){event.preventDefault();close();}
   });
   // Focus moved out of the menu by the keyboard (Tab) closes it once the move is done, and focus stays where the user
-  // moved it. Focus that goes nowhere (another window) leaves it open; a click outside is the popover's light dismiss.
+  // moved it. Shift+Tab from the menu lands on the theme button first, which keeps it open; moving on from there
+  // closes it too. Focus that goes nowhere (another window) leaves it open; a click outside is the popover's light
+  // dismiss.
   document.addEventListener('focusout',function(event){
     var next=event.relatedTarget,button=document.getElementById('theme-button');
-    if(!inMenu(event.target)||!next||inMenu(next)||next===button)return;
+    if(!(inMenu(event.target)||(button&&event.target===button))||!next||inMenu(next)||next===button)return;
     setTimeout(close,0);
   });
   document.addEventListener('pointerdown',function(event){if(inMenu(event.target))keyChoice=false;});

@@ -26,9 +26,12 @@ let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastT
 const templateRadios=[],treeFolders=new Map();
 // 모델 select: CLI 기본값 (''), the aliases of the agent's CLI, and 직접 입력… (CUSTOM_MODEL, which no model ID can be:
 // an ID starts with a letter or digit). Which one shows follows the state's model text; customModel only remembers,
-// for this page, that 직접 입력… was picked while the text is still empty or an alias. The state and the ZIP never see it.
+// for this page, that 직접 입력… was picked while the text is still empty or an alias. customText is the text of the
+// model ID field, kept apart from the select: the keyboard steps a closed select through its options one change at a
+// time, so passing an alias must not wipe a typed ID, and arriving at 직접 입력… brings back that ID (or nothing), never
+// the alias passed last. The state and the ZIP never see either.
 const CUSTOM_MODEL='_custom',MODEL_ALIASES={claude:CLAUDE_MODEL_ALIASES,codex:[]};
-const customModel=Object.fromEntries(AGENT_IDS.map(id=>[id,false])),modelOptions=Object.fromEntries(AGENT_IDS.map(id=>[id,null]));
+const customModel=Object.fromEntries(AGENT_IDS.map(id=>[id,false])),customText=Object.fromEntries(AGENT_IDS.map(id=>[id,''])),modelOptions=Object.fromEntries(AGENT_IDS.map(id=>[id,null]));
 
 /** Keeps `raw` under a free .unreadable key (or the one that already holds it); false when it could not be kept. */
 function keepUnreadable(raw){
@@ -271,6 +274,12 @@ function renderModelChoice(id){
   const value=custom?CUSTOM_MODEL:model;
   if(choice.value!==value)choice.value=value;
   choice.disabled=!cli;
+  // While 직접 입력… shows, its field holds the model text (also a restored one, or one a CLI change left unlisted).
+  // Otherwise the field keeps the typed text, hidden, for the next 직접 입력….
+  if(custom){
+    customText[id]=model;
+    if($('model-'+id).value!==model)$('model-'+id).value=model;
+  }
   $('model-custom-'+id).hidden=!custom;
   return custom;
 }
@@ -526,7 +535,7 @@ function onInput(event){
   const target=event.target,apply=INPUTS[target?.id];
   if(!apply)return;
   // Typed into the model ID field: it stays shown even when the text becomes an alias or empty.
-  if(/^model-[ABCD]$/.test(target.id))customModel[target.id.at(-1)]=true;
+  if(/^model-[ABCD]$/.test(target.id)){customModel[target.id.at(-1)]=true;customText[target.id.at(-1)]=target.value;}
   apply(target.value);changed();
 }
 function onChange(event){
@@ -539,11 +548,12 @@ function onChange(event){
   else if(target?.name==='template-id'){state.mode='template';state.templateId=target.value;}
   // The empty first option (CLI 고르기) takes the choice back.
   else if(/^cli-[ABCD]$/.test(target?.id??'')&&(CLI_CHOICES.includes(target.value)||target.value===''))state.agents[target.id.at(-1)].cli=target.value||null;
-  // 직접 입력… keeps the model text and shows its field; CLI 기본값 or an alias is the model text itself.
+  // 직접 입력… makes the field's own text (customText) the model and shows the field; CLI 기본값 or an alias is the model
+  // text itself and leaves the hidden field as it is.
   else if(/^model-choice-[ABCD]$/.test(target?.id??'')){
     const id=target.id.at(-1),aliases=MODEL_ALIASES[state.agents[id].cli]??[];
-    if(target.value===CUSTOM_MODEL)customModel[id]=true;
-    else if(target.value===''||aliases.includes(target.value)){customModel[id]=false;state.agents[id].model=target.value;$('model-'+id).value=target.value;}
+    if(target.value===CUSTOM_MODEL){customModel[id]=true;state.agents[id].model=customText[id];}
+    else if(target.value===''||aliases.includes(target.value)){customModel[id]=false;state.agents[id].model=target.value;}
     else return;
   }
   else return;

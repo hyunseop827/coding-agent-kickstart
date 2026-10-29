@@ -74,12 +74,14 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 #theme-button::after{content:" \f078";content:" \f078"/"";font-size:11px;color:var(--muted)}
 #theme-button[aria-expanded=true]{background:var(--input)}
 /* The theme menu: a small rounded window under the theme button (a popover in the top layer, so it is above the
-   bar and the panels). Where CSS anchor positioning works it hangs from the button; elsewhere it sits at the top
-   right, where the button is on wide screens. Each mode is a real radio (hidden, its label drawn): icon, name,
+   bar and the panels). Where CSS anchor positioning works it hangs from the button; elsewhere it sits under the
+   bar's right end on wide screens, and on narrow ones (the bar wraps and scrolls away) it is a sheet at the bottom of
+   the screen, so it never covers the theme or 사용법 button. Each mode is a real radio (hidden, its label drawn): icon, name,
    a short note and a check on the chosen one. Without popover support the menu stays hidden and the button cycles. */
 .theme-menu{display:none;position:fixed;z-index:60;inset:auto;top:64px;right:max(16px,calc((100vw - 1232px) / 2));margin:0;padding:8px;min-width:212px;border:2px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);box-shadow:0 14px 34px var(--shadow);overflow:visible}
 .theme-menu:popover-open{display:block}
 @supports (position-area:bottom){#theme-button{anchor-name:--theme-button}.theme-menu{position-anchor:--theme-button;position-area:bottom span-left;position-try-fallbacks:flip-inline;top:auto;right:auto;margin-top:10px}}
+@supports not (position-area:bottom){@media(max-width:760px){.theme-menu{top:auto;bottom:16px;left:16px;right:16px}}}
 .theme-options{border:0;margin:0;padding:0;min-width:0;display:grid;gap:4px}
 .theme-legend{padding:2px 10px 6px;font-size:11px;color:var(--muted)}
 .theme-legend::before{content:"\f1fc  ";content:"\f1fc  "/"";color:var(--magenta)}

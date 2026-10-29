@@ -437,7 +437,10 @@ for (const [label, options] of Object.entries(viewports)) {
           return {top:box.top, belowBar:box.top - 14 >= bar.bottom - 1, onTop:panel.contains(hit), gap, pinned:panel.dataset.pinned, cover:getComputedStyle(document.querySelector('.progress-cover')).display,
             zip:Math.round(document.querySelector('#download-zip').getBoundingClientRect().top)};
         });
+        // data-pinned follows the scroll event, which comes with the next frame: every read after a scroll waits for it.
         const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await page.evaluate(() => scrollTo(0, 0));
+        await settle();
         const rest = await pinned();
         // At rest the strip is not drawn: the space and the panel shadows above the window stay as they are.
         assert.deepEqual([rest.pinned, rest.cover], ['false', 'none'], 'no strip at rest');
@@ -585,6 +588,18 @@ for (const [label, options] of Object.entries(viewports)) {
         await waitMenu(false);
         await page.waitForTimeout(150);
         assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'guide-button'}, 'Tab out of the menu');
+        // Shift+Tab out of it lands on the theme button first (the menu stays open) and moving on from there closes it.
+        await page.locator('#theme-button').focus();
+        await page.keyboard.press('Enter');
+        await waitMenu(true);
+        await page.waitForFunction(() => document.activeElement?.value === 'system');
+        await page.keyboard.press('Shift+Tab');
+        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'system', focus:'theme-button'}, 'Shift+Tab onto the button');
+        await page.keyboard.press('Shift+Tab');
+        await waitMenu(false);
+        await page.waitForTimeout(150);
+        const back = await menuState();
+        assert.deepEqual([back.open, back.expanded, back.checked, await page.evaluate(() => document.activeElement.classList.contains('brand'))], [false, 'false', 'system', true], 'Shift+Tab out past the button');
         await page.emulateMedia({colorScheme:'dark'});
         await waitTheme('dark');
         assert.equal((await shown()).label, '테마: 시스템(다크)');
