@@ -81,7 +81,7 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 
 ### 3.3 구성 형식과 검증
 
-- 브라우저 저장 키: `workflow-studio.stage1.v1`. 예전 키(`workflow-studio.config.v1`·`v2`)는 읽지도 쓰지도 지우지도 않는다.
+- 브라우저 저장: 탭마다 따로인 `sessionStorage`의 `workflow-studio.stage1.v1`. 그 탭의 설정은 새로 고침과 뒤로·앞으로 이동(`performance`의 navigation type이 `reload`·`back_forward`)일 때만 되살리고, 그 밖에 들어오면(새 탭, 같은 탭에서 주소·링크·북마크로 다시 옴) 읽지 않고 지운 뒤 빈 화면으로 연다. 이유: 들어올 때마다 지난 선택이 되살아나 바로 다운로드할 수 있게 되지 않게(2026-10-29 사용자 결정). 탭을 복제하면 그때의 설정이 복사되고, 브라우저가 되살린 탭(닫은 탭 다시 열기, 이전 탭 이어서 열기)은 브라우저가 주는 navigation type에 따라 남을 수 있다. 예전 버전이 `localStorage`에 남긴 같은 키는 읽지 않고 한 번 지우고, 예전의 `….unreadable*` 보관본은 그대로 둔다. 2단계 키(`workflow-studio.config.v1`·`v2`)는 읽지도 쓰지도 지우지도 않는다.
 - 상태: `{format:'workflow-studio.stage1', version:1, os, project:{name, context}, mode:'custom'|'template'|null, templateId, agentCount:1~4|null, commonInstructions, agents:{A:{cli:'claude'|'codex'|null, model, roleName, roleDocument}, …}}`. 숨긴 담당 칸의 내용도 남긴다(담당 수를 다시 늘리면 복원).
 - **기본 선택 없음:** 화면은 빈 상태(`createStage1Blank`: OS·작업 방식·담당 수·CLI 모두 없음, 글은 빈칸)로 시작한다. 이유: 네 단계를 모두 사용자가 직접 골라야 ZIP을 받게 하려는 것(2026-10-26 사용자 결정). `createStage1Defaults`(직접 작성, 담당 2명, A Claude Code·B Codex)로 화면이 시작하지는 않는다. 시험과 실제 CLI 하네스가 완성된 설정을 만드는 바탕이고, 화면에서는 `listStage1Paths`가 읽지 못한 설정의 파일 목록을 보일 때만 이것으로 대신한다.
 - 정규화: 모르는 키는 버리고, 고를 값(OS·작업 방식·담당 수·CLI)이 없거나 틀리면 빈 값(null)으로 두고(기본값으로 채우지 않음), 글은 그대로 둔다. 예전 화면이 저장한 상태(작업 방식·담당 수·CLI가 늘 있음)는 그대로 되살아난다. 다른 형식·버전은 한국어 오류로 거부한다.
@@ -299,9 +299,8 @@ Linux 실행, 담당 사이 자동 연계(2단계, 방식은 설계 전), 작업
 - **모델 칸:** Claude Code일 때만 별칭(`sonnet opus haiku`)을 제안한다. CLI를 바꿔도 모델 글은 지우지 않고, Codex에 별칭이 남으면 칸 아래 오류로 다운로드를 막는다.
 - **칸별 오류:** 그 칸 바로 아래에 보이고 `aria-describedby`로 연결한다. 작업 방식·담당 수는 그 라디오 묶음 아래(`mode-error`·`count-error`), CLI는 선택 상자 아래(`cli-X-error`)다. 입력한 글의 오류는 바로 보이고, 빈 값 오류는 'ZIP 다운로드'나 '내용 보기'를 처음 누른 뒤부터 보인다.
 - **역할 이름 길이:** `maxlength`를 쓰지 않고 코드 포인트로 센다. 이유: `maxlength`는 이모지가 든 이름을 말없이 자른다.
-- **저장:** 바뀔 때마다 저장하고 상태를 표시한다.
-  - 읽지 못한 값은 `….unreadable`(차 있으면 `.unreadable.2`~`.9`)로 옮긴 뒤 빈 상태로 연다. 옮기지 못하면 이 화면은 저장하지 않는다.
-  - 다른 탭이 다른 설정을 저장했으면 이 탭은 더 저장하지 않고 알린다. 이유: 오래된 탭이 최근 작업을 덮어쓰지 않게.
+- **저장:** 바뀔 때마다 이 탭에 저장하고 상태를 표시한다(어디에 두고 언제 되살리는지는 3.3).
+  - 읽지 못한 값은 같은 탭 저장의 `….unreadable`(차 있으면 `.unreadable.2`~`.9`)로 옮긴 뒤 빈 상태로 연다(그 보관본도 탭이 열려 있는 동안만 남는다). 옮기지 못하면 이 화면은 저장하지 않는다.
   - 브라우저 저장을 쓸 수 없어도 화면은 동작한다.
 - **뒤로·앞으로 이동:** 라디오·선택 상자에 `autocomplete="off"`, `pageshow`에서 모든 값을 상태로 다시 쓴다. 이유: 브라우저가 예전 선택을 되살려 화면과 ZIP이 달라졌다.
 - **파일 불러오기:** CRLF·CR을 LF로 바꿔 저장한다.
