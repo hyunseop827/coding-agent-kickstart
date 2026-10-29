@@ -1005,8 +1005,9 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
         assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await assertNoHorizontalOverflow(page, 'filled form');
-        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island.
-        if (label === 'mobile') for (const width of [421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
+        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
+        // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
+        if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
           const island = document.querySelector('.bar-left').getBoundingClientRect();
           return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
         }), true, `the workspaces fit their island at ${width}px`));

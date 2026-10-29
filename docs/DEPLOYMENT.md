@@ -49,7 +49,7 @@ E2E와 `windows`로 배포를 막지 않는다(사용자 결정). 막으려면 C
 
 | 헤더 | 값 | 이유 |
 | --- | --- | --- |
-| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` | 페이지가 쓰는 것(같은 출처의 스크립트·CSS·글꼴, 빈 `data:` 아이콘)만 연다. API 요청이 없어 `connect-src 'none'` |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` | 페이지가 쓰는 것(같은 출처의 스크립트·CSS·글꼴, 인라인 SVG 파비콘(`data:`, [UI_THEME](UI_THEME.md) 로고))만 연다. API 요청이 없어 `connect-src 'none'` |
 | `X-Content-Type-Options` | `nosniff` | 선언과 다른 형식으로 해석하지 않게 |
 | `X-Frame-Options` | `DENY` | 구형 브라우저용 클릭재킹 방지 |
 | `Referrer-Policy` | `no-referrer` | 보낼 이유가 없음 |

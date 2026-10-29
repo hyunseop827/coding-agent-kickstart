@@ -406,5 +406,7 @@ dialog::backdrop{background:var(--overlay)}
 /* Below 440px the workspaces with their check glyphs no longer fit the left island: they drop the glyph. */
 @media(max-width:440px){.ws{min-width:0;padding:0 7px}.ws[data-done=true]::after{display:none}.workspaces{gap:3px;margin-left:0;padding-left:8px}}
 @media(max-width:420px){.intro h1{font-size:19px}.agent-form-row{grid-template-columns:minmax(0,1fr);gap:18px}.role-card,.agent-card,.readonly-role{padding:14px}.template-option{padding:12px}.panel:not(.intro){padding:30px 14px 18px}.intro{padding:20px 14px}.panel-title{left:12px;max-width:calc(100% - 24px)}.package-heading{left:12px;right:10px}.segmented label{padding:0 11px}}
+/* Below 380px the brand with its logo tile leaves too little room: the workspaces get narrower (04 left the island at 360~364px). */
+@media(max-width:380px){.ws{padding:0 5px}}
 /* Smallest phones (320px): the workspaces are left out (설정 진행 says the same). */
 @media(max-width:359px){.workspaces{display:none}}
