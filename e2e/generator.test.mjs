@@ -620,6 +620,27 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
+    if (label === 'desktop') test('without popover support the theme button cycles 시스템 → 라이트 → 다크 and is a plain button', async t => {
+      await withPage(t, {...options, colorScheme:'dark'}, async ({page, observer}) => {
+        await page.addInitScript(() => { delete HTMLElement.prototype.popover; });
+        await openGenerator(page);
+        const button = page.locator('#theme-button');
+        const shown = () => page.evaluate(() => {
+          const item = document.getElementById('theme-button');
+          return {label:item.textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem('workflow-studio.theme'), announced:document.getElementById('announcer').textContent,
+            title:item.getAttribute('title'), attributes:['aria-expanded', 'aria-controls', 'popovertarget'].map(name => item.getAttribute(name))};
+        });
+        const plain = {title:'누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.', attributes:[null, null, null]};
+        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, announced:'', ...plain});
+        for (const [label, theme, stored] of [['테마: 라이트', 'light', 'light'], ['테마: 다크', 'dark', 'dark'], ['테마: 시스템(다크)', 'dark', null]]) {
+          await button.click();
+          assert.deepEqual(await shown(), {label, theme, stored, announced:label, ...plain}, label);
+          assert.equal(await page.locator('#theme-menu').isVisible(), false, 'the menu stays hidden');
+        }
+        assertCleanRun(observer);
+      });
+    });
+
     test('the theme menu still switches the page when browser storage is blocked', async t => {
       await withPage(t, {...options, colorScheme:'light'}, async ({page, observer}) => {
         await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}));
@@ -755,6 +776,18 @@ for (const [label, options] of Object.entries(viewports)) {
         const options = id => page.locator(`#model-choice-${id} option`).allTextContents();
         assert.deepEqual(await options('A'), ['CLI 기본값', 'sonnet', 'opus', 'haiku', '직접 입력…']);
         assert.deepEqual(await options('B'), ['CLI 기본값', '직접 입력…'], 'B uses Codex');
+        // The keyboard steps a closed select one option at a time, each step a change (a typed letter everywhere, the
+        // arrows on Windows and Linux): an alias passed on the way keeps the typed model ID, and 직접 입력… brings it back.
+        const model = id => page.evaluate(([key, agent]) => ({choice:document.getElementById('model-choice-' + agent).value, field:document.getElementById('model-' + agent).value,
+          shown:!document.getElementById('model-custom-' + agent).hidden, stored:JSON.parse(sessionStorage.getItem(key)).agents[agent].model}), [KEY, id]);
+        await page.locator('#model-choice-A').selectOption('_custom');
+        await page.locator('#model-A').fill('claude-sonnet-4-5-20250929');
+        await page.locator('#model-choice-A').focus();
+        await page.keyboard.press('h');
+        assert.deepEqual(await model('A'), {choice:'haiku', field:'claude-sonnet-4-5-20250929', shown:false, stored:'haiku'}, 'a typed letter picks haiku');
+        await page.locator('#model-choice-A').selectOption('_custom');
+        assert.deepEqual(await model('A'), {choice:'_custom', field:'claude-sonnet-4-5-20250929', shown:true, stored:'claude-sonnet-4-5-20250929'}, 'the typed ID comes back');
+        await page.locator('#model-choice-A').selectOption('');
         // 직접 입력… shows the model ID field right under the select, next in the focus order.
         await page.locator('#model-choice-B').selectOption('_custom');
         assert.equal(await page.locator('#model-B').isVisible(), true);
@@ -767,6 +800,9 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#cli-B').selectOption('claude');
         assert.equal(await focusedId(page), 'cli-B', 'changing the CLI keeps focus');
         assert.deepEqual(await options('B'), ['CLI 기본값', 'sonnet', 'opus', 'haiku', '직접 입력…']);
+        // Stepped from CLI 기본값 through every alias to 직접 입력… with nothing typed, the model stays empty, not haiku.
+        for (const value of ['sonnet', 'opus', 'haiku', '_custom']) await page.locator('#model-choice-B').selectOption(value);
+        assert.deepEqual(await model('B'), {choice:'_custom', field:'', shown:true, stored:''}, 'stepped to 직접 입력…');
         await page.locator('#model-choice-B').selectOption('opus');
         assert.equal(await page.locator('#model-B-error').isVisible(), false, 'an alias is fine for Claude Code');
         await page.locator('#cli-B').selectOption('codex');

@@ -81,7 +81,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .theme-menu{display:none;position:fixed;z-index:60;inset:auto;top:64px;right:max(16px,calc((100vw - 1232px) / 2));margin:0;padding:8px;min-width:212px;border:2px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);box-shadow:0 14px 34px var(--shadow);overflow:visible}
 .theme-menu:popover-open{display:block}
 @supports (position-area:bottom){#theme-button{anchor-name:--theme-button}.theme-menu{position-anchor:--theme-button;position-area:bottom span-left;position-try-fallbacks:flip-inline;top:auto;right:auto;margin-top:10px}}
-@supports not (position-area:bottom){@media(max-width:760px){.theme-menu{top:auto;bottom:16px;left:16px;right:16px}}}
+@supports not (position-area:bottom){@media(max-width:760px){.theme-menu{top:auto;bottom:16px;left:16px;right:16px;width:auto}}}
 .theme-options{border:0;margin:0;padding:0;min-width:0;display:grid;gap:4px}
 .theme-legend{padding:2px 10px 6px;font-size:11px;color:var(--muted)}
 .theme-legend::before{content:"\f1fc  ";content:"\f1fc  "/"";color:var(--magenta)}
