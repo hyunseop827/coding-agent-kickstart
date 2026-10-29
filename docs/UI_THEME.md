@@ -74,9 +74,9 @@
 ## 로고
 
 - **고른 것:** 2026-10-29 사용자 결정으로 [로고 후보 2차](mockups/logo-2026-10-29-2/index.html)의 13번 "터미널 창"(터미널 묶음)입니다. 제목 줄의 네 점이 담당 A~D(초록·mauve·노랑·파랑)이고 검은 화면에 프롬프트 `❯_`가 있는 16×16 칸 그림입니다. 칸 배열은 그 파일의 데이터(`t1`)와 같습니다.
-- **상단 바:** 파워라인 브랜드의 이름 칸 맨 앞, 예전 아이콘 글리프 자리에 20px 타일(`--card`, 둥근 모서리 5px)을 두고 그 안에 칸당 1px(16px)로 그립니다. 빈 `aria-hidden` 요소(`.brand-logo`)의 `::before`에 칸마다 `box-shadow` 하나를 두는 방식이라(OS 카드 로고와 같음) 이미지·`data:` URI가 없고 색이 테마를 따릅니다. 칸 크기가 정수 px라 1x·2x 화면에서 모든 화면 픽셀이 칸 색 그대로입니다(2026-10-29 1440·390px, 두 테마에서 잼). 이름 칸이 숨지 않으므로 좁은 화면에서도 보입니다.
+- **상단 바:** 파워라인 브랜드의 이름 칸 맨 앞(이름 앞)에 20px 타일(`--card`, 둥근 모서리 5px)을 두고 그 안에 칸당 1px(16px)로 그립니다. 빈 `aria-hidden` 요소(`.brand-logo`)의 `::before`에 칸마다 `box-shadow` 하나를 두는 방식이라(OS 카드 로고와 같음) 이미지·`data:` URI가 없고 색이 테마를 따릅니다. 칸 크기가 정수 px라 1x·2x 화면에서 모든 화면 픽셀이 칸 색 그대로입니다(2026-10-29 1440·390px, 두 테마에서 잼). 이름 칸이 숨지 않으므로 좁은 화면에서도 보입니다.
 - **역할과 토큰:** `f` 테두리 → `--ink`, `k` 화면 → `--bg`, `a` 프롬프트 → `--pixel-mauve`, `1`~`4` 담당 점 → `--pixel-green`·`--pixel-mauve`·`--pixel-yellow`·`--pixel-blue`, `.` 빈 칸 → 타일(`--card`)이 비침. 갤러리의 Catppuccin 색과 같은 값입니다(라이트는 Latte 원래 값). 이 후보에는 `m`·`d` 칸이 없습니다.
-- **파비콘:** `index.html`의 `<link rel="icon">`에 같은 칸을 인라인 SVG(`data:image/svg+xml,…`, `shape-rendering='crispEdges'`, `<`·`>`·`#` 퍼센트 인코딩)로 둡니다. 역할마다 줄 단위 사각형 경로이고, SVG 안의 `@media (prefers-color-scheme:light)`가 Mocha 값(기본)과 Latte 값을 고릅니다. 그래서 파비콘은 페이지의 테마 메뉴가 아니라 브라우저·OS의 밝기 설정을 따릅니다(파비콘은 페이지 CSS를 받지 못함). `style.css` 밖의 원시 색은 이것과 주소창 색(`theme-color`, `theme.js`)뿐이고, 값은 시험이 위 토큰과 비교합니다. 아이콘이 있어 브라우저가 `/favicon.ico`를 따로 묻지 않습니다. CSP는 [DEPLOYMENT](DEPLOYMENT.md).
+- **파비콘:** `index.html`의 `<link rel="icon">`에 같은 칸을 인라인 SVG(`data:image/svg+xml,…`, `shape-rendering='crispEdges'`, `<`·`>`·`#` 퍼센트 인코딩)로 둡니다. 색마다 경로 하나(그 색 칸들을 높이 1의 사각형으로 이음)라 `2`와 `a`(둘 다 `--pixel-mauve`)는 한 경로(`a`)를 쓰고, 클래스 `g`·`y`·`b`는 역할 `1`·`3`·`4`입니다. SVG 안의 `@media (prefers-color-scheme:light)`가 Mocha 값(기본)과 Latte 값을 고릅니다. 그래서 파비콘은 페이지의 테마 메뉴가 아니라 브라우저·OS의 밝기 설정을 따릅니다(파비콘은 페이지 CSS를 받지 못함). `style.css` 밖의 원시 색은 이것과 주소창 색(`theme-color`, `theme.js`)뿐이고, 값은 시험이 위 토큰과 비교합니다. 아이콘이 있어 브라우저가 `/favicon.ico`를 따로 묻지 않습니다. CSP는 [DEPLOYMENT](DEPLOYMENT.md).
 - 시험: `tests/stage1-page.test.mjs`가 CSS 그림자 목록과 SVG 경로를 칸으로 풀어 후보 13의 배열·역할 토큰과 같은지, SVG가 다른 주소를 부르지 않는지 봅니다.
 
 ## 테마 전환
