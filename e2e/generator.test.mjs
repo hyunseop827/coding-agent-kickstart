@@ -318,7 +318,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
         assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
         assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark light');
-        assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
+        assert.match(await page.locator('link[rel="icon"]').getAttribute('href'), /^data:image\/svg\+xml,%3Csvg /);
         for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-template', '#mode-custom', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command', '#progress-heading', '#progress-count']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
         // Blank: no OS, work mode, count or CLI is chosen, so no agent is on the screen and 설정 진행 says 0/4.
         assert.deepEqual(await visibleIds(page, ['template-pane', 'custom-pane', 'count-2', 'agent-card-A', 'fetch-body']), []);
