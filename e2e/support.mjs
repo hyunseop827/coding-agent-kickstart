@@ -169,7 +169,7 @@ export async function observe(page, origin) {
     // Chromium reports a header it could not apply (an unknown Permissions-Policy feature, a
     // malformed policy) as a console warning, not an error.
     headerWarnings:() => log.console.filter(item => /Permissions-Policy|Content[- ]Security[- ]Policy|Cross-Origin-(?:Opener|Resource)-Policy|Referrer[- ]Policy|X-Frame-Options/i.test(item.text)),
-    // No exception for /favicon.ico: index.html names an empty icon, so the browser does not ask for one.
+    // No exception for /favicon.ico: index.html names an inline SVG icon, so the browser does not ask for one.
     failures:() => log.failed,
     apiRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).pathname.startsWith('/api')),
     foreignRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).origin !== origin),

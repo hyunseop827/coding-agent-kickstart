@@ -318,7 +318,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
         assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
         assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark light');
-        assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), 'data:,');
+        assert.match(await page.locator('link[rel="icon"]').getAttribute('href'), /^data:image\/svg\+xml,%3Csvg /);
         for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-template', '#mode-custom', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command', '#progress-heading', '#progress-count']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
         // Blank: no OS, work mode, count or CLI is chosen, so no agent is on the screen and 설정 진행 says 0/4.
         assert.deepEqual(await visibleIds(page, ['template-pane', 'custom-pane', 'count-2', 'agent-card-A', 'fetch-body']), []);
@@ -1005,8 +1005,9 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
         assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await assertNoHorizontalOverflow(page, 'filled form');
-        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island.
-        if (label === 'mobile') for (const width of [421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
+        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
+        // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
+        if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
           const island = document.querySelector('.bar-left').getBoundingClientRect();
           return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
         }), true, `the workspaces fit their island at ${width}px`));

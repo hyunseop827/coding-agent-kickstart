@@ -154,6 +154,51 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   }
 });
 
+// The logo is candidate 13 (터미널 창) of docs/mockups/logo-2026-10-29-2 (user decision 2026-10-29): a terminal
+// window with agents A-D as the title-bar dots and a ❯_ prompt. Roles: f frame, k screen, a prompt, 1-4 the dots.
+const LOGO_GRID=['................','..ffffffffffff..','.f11f22f33f44ff.','.f11f22f33f44ff.','.ffffffffffffff.','.fkkkkkkkkkkkkf.','.fkkkkkkkkkkkkf.','.fkaakkkkkkkkkf.','.fkkaakkkkkkkkf.','.fkkkaakkkkkkkf.','.fkkaakkkkkkkkf.','.fkaakkkaaaakkf.','.fkkkkkkaaaakkf.','.fkkkkkkkkkkkkf.','..ffffffffffff..','................'];
+const LOGO_TOKENS={f:'ink',k:'bg',a:'pixel-mauve',1:'pixel-green',2:'pixel-mauve',3:'pixel-yellow',4:'pixel-blue'};
+
+test('the brand logo and the favicon draw the chosen 16x16 grid in the theme colors (docs/UI_THEME.md 로고)',()=>{
+  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
+  const tokenBlock=prefix=>Object.fromEntries([...css.split('\n').find(line=>line.startsWith(prefix)).matchAll(/--([a-z-]+):([^;}]+)/g)].map(([,name,value])=>[name,value]));
+  const themes={dark:tokenBlock(':root{color-scheme:dark;'),light:tokenBlock(':root[data-theme=light]{')};
+  const expected=new Map();
+  LOGO_GRID.forEach((row,y)=>[...row].forEach((role,x)=>{if(role!=='.')expected.set(x+','+y,role);}));
+  // Top bar: an aria-hidden tile at the start of the name segment, the grid as 1px box-shadow cells in token colors.
+  assert.match(html,/<span class="pl pl-name"><span class="brand-logo" aria-hidden="true"><\/span>Workflow Studio<\/span>/);
+  assert.match(css,/\.brand-logo\{[^}]*width:20px;height:20px;[^}]*background:var\(--card\)/);
+  const rule=/\.brand-logo::before\{content:"";position:absolute;left:1px;top:1px;width:1px;height:1px;box-shadow:([^}]*)\}/.exec(css);
+  assert.ok(rule,'.brand-logo::before');
+  const cells=rule[1].split(',').map(shadow=>{const match=/^(\d+)px (\d+)px var\(--([a-z-]+)\)$/.exec(shadow);assert.ok(match,shadow);return [Number(match[1])-1+','+(Number(match[2])-1),match[3]];});
+  assert.equal(new Set(cells.map(([cell])=>cell)).size,cells.length,'one shadow a cell');
+  assert.deepEqual(new Map(cells),new Map([...expected].map(([cell,role])=>[cell,LOGO_TOKENS[role]])));
+  // Favicon: one inline SVG with nothing outside it (only the SVG namespace names a URL), percent-encoded.
+  const links=[...html.matchAll(/<link rel="icon" href="([^"]*)">/g)];
+  assert.equal(links.length,1);
+  const href=links[0][1];
+  assert.ok(href.startsWith('data:image/svg+xml,%3Csvg '),'an inline SVG icon');
+  assert.doesNotMatch(href,/[<>#"]/,'<, >, # and quotes are percent-encoded');
+  const svg=decodeURIComponent(href.slice('data:image/svg+xml,'.length));
+  assert.match(svg,/^<svg xmlns='http:\/\/www\.w3\.org\/2000\/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'>/);
+  const inside=svg.replace("xmlns='http://www.w3.org/2000/svg'",'');
+  assert.doesNotMatch(inside,/https?:|\/\/|href|url\(|@import|<image|<script|<foreignObject|\bon[a-z]+=/i,'no other reference');
+  // Each class's fill: Mocha by default, Latte under prefers-color-scheme:light, the same values as the logo's tokens.
+  const style=/<style>([^<]*)<\/style>/.exec(svg)[1];
+  const [mocha,latte]=/^(.*)@media \(prefers-color-scheme:light\)\{(.*)\}$/.exec(style).slice(1);
+  const fills=block=>Object.fromEntries([...block.matchAll(/\.([a-z])\{fill:(#[0-9a-f]{6})\}/g)].map(([,name,value])=>[name,value]));
+  const painted=new Map();
+  for(const [,name,d] of svg.matchAll(/<path class='([a-z])' d='([^']*)'\/>/g))
+    for(const [,x,y,w] of d.matchAll(/M(\d+) (\d+)h(\d+)v1H\1z/g))
+      for(let i=0;i<Number(w);i++){const cell=(Number(x)+i)+','+y;assert.ok(!painted.has(cell),'painted twice '+cell);painted.set(cell,name);}
+  assert.equal(svg.replace(/<path class='[a-z]' d='(?:M\d+ \d+h\d+v1H\d+z)+'\/>/g,'').replace(/<style>[^<]*<\/style>/,''),"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'></svg>",'only styled paths of 1-high runs');
+  assert.deepEqual([...painted.keys()].sort(),[...expected.keys()].sort());
+  for(const [theme,block] of [['dark',mocha],['light',latte]]){
+    const fill=fills(block);
+    for(const [cell,role] of expected)assert.equal(fill[painted.get(cell)],themes[theme][LOGO_TOKENS[role]],`${theme} ${cell} (${role})`);
+  }
+});
+
 test('the page controls follow the order of validateStage1, so the missing-input list and focus move in screen order',()=>{
   const state=createStage1Defaults();
   Object.assign(state,{agentCount:4,project:{name:'',context:CONTEXT_MARKER},commonInstructions:'x'.repeat(5001)});
@@ -178,7 +223,8 @@ test('the page controls follow the order of validateStage1, so the missing-input
 test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside the site policy, and says nothing about the stage-2 start',()=>{
   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['src="./theme.js"',''],['type="module" src="./stage1-app.mjs"','']]);
-  assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(([tag])=>tag),['<link rel="icon" href="data:,">','<link rel="stylesheet" href="./style.css">']);
+  // The icon is an inline SVG (checked in the logo test), so the stylesheet is the only linked file.
+  assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(([tag])=>tag.replace(/href="data:image\/svg\+xml,[^"]*"/,'href="data:image/svg+xml,…"')),['<link rel="icon" href="data:image/svg+xml,…">','<link rel="stylesheet" href="./style.css">']);
   assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
   assert.doesNotMatch(html,/[/"]app\.mjs"|package\.mjs|records\.mjs|connection\.css|-template\.mjs/);
   const text=visibleText(html),description=/<meta name="description" content="([^"]+)">/.exec(html)[1];

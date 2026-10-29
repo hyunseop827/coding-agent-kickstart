@@ -4,7 +4,7 @@
 // holds the page's files only.
 //
 // The policy allows only what the generator page uses today: same-origin classic and module scripts,
-// stylesheets and fonts, the empty data: favicon in index.html, ZIP and JSON downloads made
+// stylesheets and fonts, the inline data: SVG favicon in index.html, ZIP and JSON downloads made
 // from blob: URLs (a download is not a fetch, so no connect-src is needed), and no network
 // requests at all. A page that calls an API on its own origin (a later stage) needs connect-src 'self'.
 // The browser E2E (e2e/) serves dist/ with these same headers and fails on any CSP violation.

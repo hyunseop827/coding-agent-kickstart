@@ -105,8 +105,8 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port+'/workflow-studio/';
   const html=await(await fetch(base)).text();
-  // The empty data: icon is not a request; every file the page loads is relative.
-  const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>url!=='data:,');
+  // The inline data: icon is not a request; every file the page loads is relative.
+  const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>!url.startsWith('data:image/svg+xml,'));
   assert.deepEqual(assets,['./theme.js','./style.css','./stage1-app.mjs'],'the stage-1 page loads its theme script, stylesheet and own controller only');
   for(const asset of assets){assert.ok(asset.startsWith('./'),'browser assets must use relative URLs');const response=await fetch(new URL(asset,base));assert.equal(response.status,200,asset);}
   assert.equal(await readFile(path.join(built.outputDir,'index.html'),'utf8'),await readFile(path.join(root,'web','index.html'),'utf8'));
@@ -169,8 +169,12 @@ test('the generator page stays inside that policy: same-origin files only, no in
     assert.doesNotMatch(html,/\sstyle=/i,'no style attribute');
     assert.doesNotMatch(html,/\son[a-z]+=/i,'no inline event handler');
     assert.doesNotMatch(html,/\b(?:src|href)="(?:https?:)?\/\//i,'no other-origin URL');
-    // img-src data: exists only for the empty icon that stops the browser's own /favicon.ico request.
-    assert.match(html,/<link rel="icon" href="data:,">/);
+    // img-src data: exists only for the inline SVG icon (which also stops the browser's own /favicon.ico request):
+    // the page's one data: URL, an SVG that names no other URL than its namespace.
+    assert.deepEqual([...html.matchAll(/data:[^"]*/g)].length,1,'one data: URL');
+    const icon=/<link rel="icon" href="data:image\/svg\+xml,([^"]*)">/.exec(html);
+    assert.ok(icon,'the icon is an inline SVG');
+    assert.doesNotMatch(decodeURIComponent(icon[1]).replace("xmlns='http://www.w3.org/2000/svg'",''),/https?:|\/\/|href|url\(|@import/i,'the icon loads nothing');
   }
   for(const name of await readdir(publicDirectory))if(name.endsWith('.css')){
     const css=await readFile(path.join(publicDirectory,name),'utf8');
