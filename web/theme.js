@@ -2,7 +2,8 @@
  * painted once in the right theme. The stored choice is system | light | dark; "system" follows the OS.
  * Only an explicit light or dark choice is written to localStorage, under its own key.
  * The top bar's theme button opens a popover (#theme-menu) of real radios, one per mode; adding a theme is
- * a radio there, its tokens in style.css and its entries below. Without popover support the button cycles. */
+ * a radio there, its tokens and its #theme-option-name::before icon rule in style.css, its entries below and its
+ * name in the no-popover button title (e2e checks the same text). Without popover support the button cycles. */
 (function(){
   var KEY='workflow-studio.theme',MODES=['system','light','dark'];
   // BAR_COLORS are the --bg values of style.css (tests/theme-tokens.test.mjs keeps them equal).
@@ -78,6 +79,12 @@
     setTimeout(close,0);
   });
   document.addEventListener('pointerdown',function(event){if(inMenu(event.target))keyChoice=false;});
+  // A press on the menu but off a choice (its legend, padding, the gaps) would move focus to <body>, and then the arrow
+  // keys and Escape's return to the button stop working; focus stays on the checked radio instead.
+  document.addEventListener('mousedown',function(event){
+    var target=event.target;
+    if(inMenu(target)&&!(target.closest&&target.closest('.theme-option')))event.preventDefault();
+  });
   // A click on a choice (also the current one, which changes nothing) closes the menu; the change follows.
   document.addEventListener('click',function(event){
     var target=event.target;

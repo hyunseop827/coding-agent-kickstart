@@ -434,7 +434,9 @@ for (const [label, options] of Object.entries(viewports)) {
             const under = document.elementsFromPoint(x, y).find(item => !item.closest('.topbar'));
             if (!panel.contains(under)) gap.push([Math.round(x), y, under?.id || under?.className || under?.tagName]);
           }
-          return {top:box.top, belowBar:box.top - 14 >= bar.bottom - 1, onTop:panel.contains(hit), gap, pinned:panel.dataset.pinned, cover:getComputedStyle(document.querySelector('.progress-cover')).display,
+          // The corner notches outside the window's rounded top corners are the strip too, not what scrolls under it.
+          const notch = [box.left + 2, box.right - 2].map(x => document.elementFromPoint(x, box.top + 2)?.className);
+          return {top:box.top, belowBar:box.top - 14 >= bar.bottom - 1, onTop:panel.contains(hit), gap, notch, pinned:panel.dataset.pinned, cover:getComputedStyle(document.querySelector('.progress-cover')).display,
             zip:Math.round(document.querySelector('#download-zip').getBoundingClientRect().top)};
         });
         // data-pinned follows the scroll event, which comes with the next frame: every read after a scroll waits for it.
@@ -444,11 +446,11 @@ for (const [label, options] of Object.entries(viewports)) {
         const rest = await pinned();
         // At rest the strip is not drawn: the space and the panel shadows above the window stay as they are.
         assert.deepEqual([rest.pinned, rest.cover], ['false', 'none'], 'no strip at rest');
-        for (const y of [500, 1100]) {
+        for (const y of [500, 650, 800, 1100]) {
           await page.evaluate(value => scrollTo(0, value), y);
           await settle();
           const now = await pinned();
-          assert.deepEqual([now.top, now.belowBar, now.onTop, now.gap, now.pinned, now.cover], [84, true, true, [], 'true', 'block'], `pinned at scrollY ${y}`);
+          assert.deepEqual([now.top, now.belowBar, now.onTop, now.gap, now.notch, now.pinned, now.cover], [84, true, true, [], ['progress-cover', 'progress-cover'], 'true', 'block'], `pinned at scrollY ${y}`);
           assert.ok(Math.abs(now.zip - (rest.zip - y)) <= 1, `ZIP 다운로드 flows with the page at scrollY ${y}`);
         }
         // A control reached by focus from anywhere on the page stops below 설정 진행, not behind it.
@@ -472,7 +474,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.setViewportSize({width:1280, height:720});
         await page.evaluate(() => scrollTo(0, 900));
         await settle();
-        assert.deepEqual(await pinned().then(now => [now.top, now.gap]), [84, []]);
+        assert.deepEqual(await pinned().then(now => [now.top, now.gap, now.notch]), [84, [], ['progress-cover', 'progress-cover']]);
         await page.locator('#download-zip').focus();
         assert.equal(await page.evaluate(() => { const box = document.activeElement.getBoundingClientRect(); return box.top - 6 >= document.querySelector('#progress-panel').getBoundingClientRect().bottom && box.bottom + 6 <= innerHeight; }), true, 'ZIP 다운로드 below 설정 진행 at 1280x720');
         // A low screen (a phone in landscape, or desktop zoom) has no room under 설정 진행, so nothing sticks there:
@@ -551,6 +553,21 @@ for (const [label, options] of Object.entries(viewports)) {
         await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
         assert.equal(await other.locator('#theme-button').textContent(), '테마: 다크', 'the other tab follows the choice');
         await other.close();
+        // A press on the menu off a choice (the legend, the padding) keeps focus on the checked radio: the arrow keys
+        // still choose and Escape still closes it and returns focus to the button.
+        await button.click();
+        await waitMenu(true);
+        await page.locator('.theme-legend').click();
+        assert.equal(await page.evaluate(() => document.activeElement?.value), 'dark', 'a click on the legend keeps focus on the choice');
+        await page.keyboard.press('ArrowUp');
+        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'light', focus:'light'});
+        const menuBox = await menu.boundingBox();
+        await page.mouse.click(menuBox.x + 4, menuBox.y + menuBox.height - 4);
+        await page.keyboard.press('ArrowDown');
+        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'dark', focus:'dark'});
+        await page.keyboard.press('Escape');
+        await waitMenu(false);
+        assert.equal(await focusedId(page), 'theme-button', 'Escape returns focus to the button after a click on the padding');
         // Space opens it too; up twice is back to system (nothing stays stored, the OS scheme counts again); Enter closes.
         await page.keyboard.press('Space');
         await waitMenu(true);
