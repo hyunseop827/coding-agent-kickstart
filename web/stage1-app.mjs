@@ -5,8 +5,9 @@ import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.
 /** Stage-1 page controller (docs/STAGE1_DESIGN.md 8). Controls are found by id and events are
  * delegated to the document, so a render never replaces a form control: agent slots, panes and
  * cards are shown or hidden in place, and hidden slots keep their text. The state is saved under
- * STAGE1_STORAGE_KEY only; the stage-2 keys (workflow-studio.config.v1/v2) are never read, written
- * or removed. */
+ * STAGE1_STORAGE_KEY in this tab's sessionStorage only and read back only on a reload or a back/forward
+ * visit, so every other visit starts blank; the same key left in localStorage by earlier versions is
+ * removed. The stage-2 keys (workflow-studio.config.v1/v2) are never read, written or removed. */
 const UNREADABLE_KEY=STAGE1_STORAGE_KEY+'.unreadable';
 // An unreadable value goes to the first of .unreadable, .unreadable.2 … .unreadable.9 that is free
 // (or already holds it), so an earlier kept value is never overwritten.
@@ -19,9 +20,6 @@ const TEXT_TARGETS={'project-context':['project','context'],'common-instructions
   ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-doc-'+id,['agents',id,'roleDocument']]]))};
 
 let state=createStage1Blank(),storage=null,saveBlocked=false,startNotice=null;
-// What this page last read from or wrote to STAGE1_STORAGE_KEY. Another tab that writes the key makes
-// this page stale: it stops saving, so its older settings never overwrite the other tab's newer ones.
-let lastStored=null,staleTab=false;
 let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
 const templateRadios=[],treeFolders=new Map();
 
@@ -38,16 +36,22 @@ function keepUnreadable(raw){
   return false;
 }
 function load(){
-  try{storage=window.localStorage;}catch{storage=null;}
+  // Settings earlier versions kept in localStorage would come back on every visit; they go once, unread.
+  try{const old=window.localStorage;if(old.getItem(STAGE1_STORAGE_KEY)!==null)old.removeItem(STAGE1_STORAGE_KEY);}catch{}
+  try{storage=window.sessionStorage;}catch{storage=null;}
   let raw=null;
   try{if(storage)raw=storage.getItem(STAGE1_STORAGE_KEY);}catch{storage=null;}
   if(!storage){startNotice='이 브라우저에서는 설정을 저장할 수 없습니다.';return;}
-  lastStored=raw;
   if(raw===null)return;
+  // Only a reload or a back/forward visit continues the tab's work. Coming back to the address in the same
+  // tab, a link or a bookmark starts blank (2026-10-29 user decision); the tab's old settings go, unread.
+  let visit;
+  try{visit=performance.getEntriesByType('navigation')[0]?.type;}catch{}
+  if(visit!=='reload'&&visit!=='back_forward'){try{storage.removeItem(STAGE1_STORAGE_KEY);}catch{}return;}
   try{state=normalizeStage1State(JSON.parse(raw));return;}catch{state=createStage1Blank();}
   // Keep what could not be read before anything overwrites it.
   if(!keepUnreadable(raw)){saveBlocked=true;startNotice='저장된 설정을 읽지 못했습니다. 그 내용을 지키려고 이 화면의 설정은 저장하지 않습니다.';return;}
-  try{storage.removeItem(STAGE1_STORAGE_KEY);lastStored=null;}catch{}
+  try{storage.removeItem(STAGE1_STORAGE_KEY);}catch{}
   startNotice='저장된 설정을 읽지 못해 새로 시작합니다. 이전 내용은 따로 보관했습니다.';
 }
 
@@ -57,27 +61,12 @@ function setText(element,text){if(element.textContent!==text)element.textContent
 function showNoSaveState(){
   if(saveBlocked)setText($('save-state'),'저장하지 않음 · 읽지 못한 설정을 보관 중');
   else if(!storage)setText($('save-state'),'이 브라우저에서는 저장할 수 없습니다');
-  else if(staleTab)setText($('save-state'),'저장하지 않음 · 다른 탭에서 설정이 바뀌었습니다(새로 고치면 불러옵니다)');
   else return false;
   return true;
 }
-/** True (and the page says so once) when another tab wrote other settings since this page read or wrote them.
- * A removed key holds nothing to lose, so this page may write it again. */
-function checkStale(){
-  if(staleTab)return true;
-  if(!storage||saveBlocked)return false;
-  let current;
-  try{current=storage.getItem(STAGE1_STORAGE_KEY);}catch{return false;}
-  if(current===null||current===lastStored)return false;
-  staleTab=true;
-  showNoSaveState();
-  notify('다른 탭에서 설정이 바뀌었습니다. 이 탭의 변경은 저장하지 않습니다. 새로 고치면 그 설정을 불러옵니다.');
-  return true;
-}
 function save(){
-  if(showNoSaveState()||checkStale())return;
-  const text=JSON.stringify(state);
-  try{storage.setItem(STAGE1_STORAGE_KEY,text);lastStored=text;setText($('save-state'),'이 브라우저에 저장됨');}
+  if(showNoSaveState())return;
+  try{storage.setItem(STAGE1_STORAGE_KEY,JSON.stringify(state));setText($('save-state'),'이 탭에 저장됨');}
   catch{setText($('save-state'),'저장하지 못했습니다 · 저장 공간을 확인하세요');}
 }
 
@@ -531,8 +520,5 @@ document.addEventListener('change',onChange);
 document.addEventListener('click',onClick);
 // Second guard against browser form restoration (autocomplete="off" is the first): pageshow comes after
 // any restored values, and on a back/forward visit, so every control is set from the state once more.
-window.addEventListener('pageshow',()=>{applyValues();render();checkStale();});
-// Another tab saved settings: this page stops saving (see checkStale). pageshow checks again after a
-// back/forward visit, when such an event may have come while the page was away.
-window.addEventListener('storage',event=>{if(event.key===STAGE1_STORAGE_KEY||event.key===null)checkStale();});
+window.addEventListener('pageshow',()=>{applyValues();render();});
 if(startNotice)notify(startNotice);

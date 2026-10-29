@@ -209,15 +209,25 @@ function pageElements(page){
 }
 
 let scenario=0;
-/** Opens stage1-app.mjs on a fake page. `storage` is a Map of the browser storage; `failing` names keys
- * whose setItem throws; `blocked` makes the localStorage accessor throw; `readFails` makes getItem throw. */
-async function openPage(t,{stored={},failing=[],blocked=false,readFails=false}={}){
-  const page={clicks:[],downloads:[],writes:[],clipboard:[],listeners:{},windowListeners:{}};
-  const storage=new Map(Object.entries(stored)),elements=pageElements(page);
-  const localStorage={
+/** Opens stage1-app.mjs on a fake page. `storage` is a Map of this tab's sessionStorage (`stored`: what a
+ * reload of the tab finds) and `local` one of the browser's localStorage (`local`: what earlier versions and
+ * stage 2 left there). `writes` lists sessionStorage writes and `localWrites` localStorage ones. `failing`
+ * names sessionStorage keys whose setItem throws; `blocked` makes both accessors throw, `localBlocked` and
+ * `sessionBlocked` only one; `readFails` makes sessionStorage getItem throw. `navigation` is how the page
+ * was reached (performance navigation type): a reload when the tab already holds something, else a new visit. */
+async function openPage(t,{stored={},local:localStored={},failing=[],blocked=false,localBlocked=blocked,sessionBlocked=blocked,readFails=false,
+  navigation=Object.keys(stored).length?'reload':'navigate'}={}){
+  const page={clicks:[],downloads:[],writes:[],localWrites:[],clipboard:[],listeners:{},windowListeners:{}};
+  const storage=new Map(Object.entries(stored)),local=new Map(Object.entries(localStored)),elements=pageElements(page);
+  const sessionStorage={
     getItem:key=>{if(readFails)throw new Error('SecurityError');return storage.has(key)?storage.get(key):null;},
     setItem:(key,value)=>{page.writes.push(['set',key]);if(failing.includes(key))throw new Error('QuotaExceededError');storage.set(key,String(value));},
     removeItem:key=>{page.writes.push(['remove',key]);storage.delete(key);},
+  };
+  const localStorage={
+    getItem:key=>local.has(key)?local.get(key):null,
+    setItem:(key,value)=>{page.localWrites.push(['set',key]);local.set(key,String(value));},
+    removeItem:key=>{page.localWrites.push(['remove',key]);local.delete(key);},
   };
   page.document={
     activeElement:null,body:new FakeElement(page,'body'),
@@ -227,12 +237,14 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false}={
     addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
   };
   const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);}};
-  Object.defineProperty(window,'localStorage',{get(){if(blocked)throw new Error('SecurityError');return localStorage;}});
-  const originals=Object.fromEntries(['document','window','navigator','setTimeout'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  Object.defineProperty(window,'sessionStorage',{get(){if(sessionBlocked)throw new Error('SecurityError');return sessionStorage;}});
+  Object.defineProperty(window,'localStorage',{get(){if(localBlocked)throw new Error('SecurityError');return localStorage;}});
+  const originals=Object.fromEntries(['document','window','navigator','setTimeout','performance'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   const createObjectURL=URL.createObjectURL,revokeObjectURL=URL.revokeObjectURL,nativeTimeout=globalThis.setTimeout;
   const define=(name,value)=>Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
   define('document',page.document);define('window',window);
   define('navigator',{clipboard:{writeText:async text=>{page.clipboard.push(text);}}});
+  define('performance',{getEntriesByType:type=>type==='navigation'?[{type:navigation}]:[]});
   define('setTimeout',(callback,ms,...args)=>{const timer=nativeTimeout(callback,ms,...args);timer.unref?.();return timer;});
   URL.createObjectURL=blob=>{page.downloads.push(blob);return 'blob:fixture-'+page.downloads.length;};
   URL.revokeObjectURL=()=>{};
@@ -249,8 +261,6 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false}={
   const click=id=>fire('click',$(id));
   // The browser's pageshow (after load, and on a back/forward visit).
   const pageshow=persisted=>{for(const listener of page.windowListeners.pageshow??[])listener({persisted});};
-  // Another tab writing the shared storage: the value changes, then this page gets a storage event.
-  const otherTab=(key,value,{event=true}={})=>{if(value===null)storage.delete(key);else storage.set(key,value);if(event)for(const listener of page.windowListeners.storage??[])listener({key});};
   // 파일 불러오기 for `target` with a file whose text is `text`.
   const importText=async(target,text,name='file.md')=>{
     const button=new FakeElement(page,'button');button.dataset.importTarget=target;
@@ -259,13 +269,14 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false}={
     await fire('change',$('text-file'));
     for(let i=0;i<20;i++)await Promise.resolve();
   };
-  return {...page,storage,$,fire,type,choose,select,click,pageshow,otherTab,importText,saved:()=>JSON.parse(storage.get(KEY))};
+  return {...page,storage,local,$,fire,type,choose,select,click,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))};
 }
 const STAGE_TWO={[V1]:'{"schemaVersion":1,"stage":"two"}',[V2]:'{"schemaVersion":2,"stage":"two"}'};
 function assertStageTwoUntouched(page){
-  assert.equal(page.storage.get(V1),STAGE_TWO[V1]);
-  assert.equal(page.storage.get(V2),STAGE_TWO[V2]);
+  assert.equal(page.local.get(V1),STAGE_TWO[V1]);
+  assert.equal(page.local.get(V2),STAGE_TWO[V2]);
   assert.deepEqual(page.writes.filter(([,key])=>key!==KEY&&key!==UNREADABLE&&!/^workflow-studio\.stage1\.v1\.unreadable\.[2-9]$/.test(key)),[],'only the stage-1 keys are written');
+  assert.deepEqual(page.localWrites.filter(write=>write.join()!=='remove,'+KEY),[],'in localStorage only the old stage-1 key is removed');
 }
 const listText=page=>page.$('validation-errors').children[0]?.children.map(item=>item.textContent)??[];
 
@@ -279,7 +290,7 @@ function progress(page){
 }
 
 test('a first visit opens blank without writing: nothing is chosen, 설정 진행 says 0/4 and the ZIP button looks unavailable',async t=>{
-  const page=await openPage(t,{stored:STAGE_TWO});
+  const page=await openPage(t,{local:STAGE_TWO});
   assert.deepEqual(page.writes,[],'opening the page writes nothing');
   for(const id of ['os-macos','os-windows','os-linux','mode-template','mode-custom','count-1','count-2','count-3','count-4'])assert.equal(page.$(id).checked,false,id);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true]);
@@ -303,7 +314,7 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   await page.choose('count-2');
   await page.type('role-name-A','설계');
   await page.select('cli-B','claude');
-  assert.equal(page.$('save-state').textContent,'이 브라우저에 저장됨');
+  assert.equal(page.$('save-state').textContent,'이 탭에 저장됨');
   const saved=page.saved();
   assert.equal(saved.os,'windows');assert.equal(saved.project.name,'내 앱');assert.equal(saved.agents.A.roleName,'설계');assert.equal(saved.agents.B.cli,'claude');
   assert.equal(page.$('folder-preview-name').textContent,'내 앱/');
@@ -378,7 +389,7 @@ test('a saved state comes back with its radios, values and agent slots',async t=
   const state=createStage1Defaults();
   Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:4,commonInstructions:'공통'});
   AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex','claude'][index],model:index===1?'opus':''}));
-  const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:JSON.stringify(state)}});
+  const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:JSON.stringify(state)}});
   assert.equal(page.$('os-macos').checked,true);assert.equal(page.$('os-windows').checked,false);
   assert.equal(page.$('count-4').checked,true);assert.equal(page.$('count-2').checked,false);
   assert.equal(page.$('project-name').value,'앱');assert.equal(page.$('project-context').value,'설명');assert.equal(page.$('common-instructions').value,'공통');
@@ -400,7 +411,7 @@ test('a saved state comes back with its radios, values and agent slots',async t=
 
 test('an unreadable saved state is moved to the .unreadable key before the page starts fresh',async t=>{
   for(const raw of ['{not json','{"format":"workflow-studio.stage1","version":9}','null','[]']){
-    const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:raw}});
+    const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:raw}});
     assert.equal(page.storage.get(UNREADABLE),raw,raw);
     assert.equal(page.storage.has(KEY),false,'moved, not copied');
     assert.deepEqual(page.writes,[['set',UNREADABLE],['remove',KEY]]);
@@ -417,7 +428,7 @@ test('an unreadable saved state is moved to the .unreadable key before the page 
 });
 
 test('an earlier kept value is never overwritten: the next unreadable value goes to the next free .unreadable key',async t=>{
-  const second=await openPage(t,{stored:{...STAGE_TWO,[KEY]:'second-bad',[UNREADABLE]:'first-bad-backup'}});
+  const second=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:'second-bad',[UNREADABLE]:'first-bad-backup'}});
   assert.equal(second.storage.get(UNREADABLE),'first-bad-backup','the earlier copy stays');
   assert.equal(second.storage.get(UNREADABLE+'.2'),'second-bad');
   assert.equal(second.storage.has(KEY),false);
@@ -438,7 +449,7 @@ test('an earlier kept value is never overwritten: the next unreadable value goes
 });
 
 test('when the unreadable state cannot be kept, the page does not overwrite it',async t=>{
-  const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:'{broken'},failing:[UNREADABLE]});
+  const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:'{broken'},failing:[UNREADABLE]});
   assert.equal(page.storage.get(KEY),'{broken');
   assert.match(page.$('toast').textContent,/저장하지 않습니다/);
   assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중','said from the start, not only after the first change');
@@ -455,13 +466,22 @@ test('blocked or full browser storage leaves a working page that says it cannot 
     assert.equal(page.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다','the status line says so from the start, not the default');
     assert.deepEqual(page.writes,[]);
   }
+  // Only localStorage blocked: the old key cannot be looked at, but the tab still saves.
+  const localOnly=await openPage(t,{localBlocked:true});
+  await localOnly.type('project-name','앱');
+  assert.equal(localOnly.$('save-state').textContent,'이 탭에 저장됨');
+  assert.equal(localOnly.saved().project.name,'앱');
+  // Only sessionStorage blocked: the page cannot save, and says so.
+  const sessionOnly=await openPage(t,{sessionBlocked:true,local:{[KEY]:'{"old":true}'}});
+  assert.equal(sessionOnly.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
+  assert.equal(sessionOnly.local.has(KEY),false,'the old key still goes');
   const blocked=await openPage(t,{blocked:true});
   await blocked.type('project-name','앱');
   assert.equal(blocked.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
   assert.equal(blocked.$('folder-preview-name').textContent,'앱/');
   const full=await openPage(t,{failing:[KEY]});
   // Nothing has failed yet, so the page keeps its own line (the fake DOM holds no markup text, hence '').
-  assert.match(html,/<p id="save-state" class="save-state" role="status">이 브라우저에 자동 저장<\/p>/);
+  assert.match(html,/<p id="save-state" class="save-state" role="status">이 탭에만 자동 저장\(새로 들어오면 빈 화면\)<\/p>/);
   assert.equal(full.$('save-state').textContent,'','the controller leaves the default line');
   await full.type('project-name','앱');
   assert.equal(full.$('save-state').textContent,'저장하지 못했습니다 · 저장 공간을 확인하세요');
@@ -508,7 +528,7 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
 });
 
 test('download lists what is missing in screen order and focuses it, then downloads the ZIP and updates the start guide',async t=>{
-  const page=await openPage(t,{stored:STAGE_TWO});
+  const page=await openPage(t,{local:STAGE_TWO});
   assert.equal(page.$('download-zip').getAttribute('aria-disabled'),'true');
   await page.click('download-zip');
   assert.equal(page.downloads.length,0);
@@ -653,52 +673,43 @@ test('back/forward cannot leave the radios and selects on a choice the state doe
   assert.deepEqual(page.writes,[['set',KEY]],'pageshow writes nothing');
 });
 
-test('another tab that saves other settings stops this tab from saving over them, and the page says so',async t=>{
+test('settings stay in this tab only: a new visit opens blank, and settings an earlier version left in localStorage are removed unread',async t=>{
   const state=createStage1Defaults();
-  Object.assign(state,{os:'macos',project:{name:'앱',context:''}});
-  const raw=JSON.stringify(state);
-  // With the storage event: this tab stops saving at once.
-  const page=await openPage(t,{stored:{...STAGE_TWO,[KEY]:raw}});
-  await page.type('role-name-A','설계');
-  assert.equal(page.$('save-state').textContent,'이 브라우저에 저장됨');
-  const newer=JSON.stringify({...page.saved(),agents:{...page.saved().agents,A:{...page.saved().agents.A,roleName:'다른 탭의 이름',roleDocument:'다른 탭에서 오래 쓴 문서'}}});
-  page.otherTab(KEY,newer);
-  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 다른 탭에서 설정이 바뀌었습니다(새로 고치면 불러옵니다)');
-  assert.match(page.$('toast').textContent,/다른 탭에서 설정이 바뀌었습니다\. 이 탭의 변경은 저장하지 않습니다/);
-  assert.match(page.$('announcer').textContent,/새로 고치면 그 설정을 불러옵니다/);
-  const writes=page.writes.length;
-  await page.choose('os-windows');
-  await page.type('project-name','이 탭의 이름');
-  assert.equal(page.storage.get(KEY),newer,'the other tab\'s settings stay');
-  assert.equal(page.writes.length,writes,'nothing written');
-  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 다른 탭에서 설정이 바뀌었습니다(새로 고치면 불러옵니다)');
-  // The page still works from its own settings.
-  assert.equal(page.$('folder-preview-name').textContent,'이 탭의 이름/');
-  assertStageTwoUntouched(page);
-  // Without an event (missed while the page was away): the next save looks first and stops too.
-  const missed=await openPage(t,{stored:{[KEY]:raw}});
-  missed.otherTab(KEY,newer,{event:false});
-  await missed.type('project-name','덮어쓰면 안 됨');
-  assert.equal(missed.storage.get(KEY),newer);
-  assert.match(missed.$('save-state').textContent,/다른 탭에서 설정이 바뀌었습니다/);
-  // pageshow (a back/forward visit) also looks.
-  const restored=await openPage(t,{stored:{[KEY]:raw}});
-  restored.otherTab(KEY,newer,{event:false});
-  restored.pageshow(true);
-  assert.match(restored.$('save-state').textContent,/다른 탭에서 설정이 바뀌었습니다/);
-  // Another tab's write of the same settings, or a removed key, loses nothing: saving goes on.
-  const same=await openPage(t,{stored:{[KEY]:raw}});
-  same.otherTab(KEY,raw);
-  await same.type('project-name','계속 저장');
-  assert.equal(same.saved().project.name,'계속 저장');
-  same.otherTab(KEY,null);
-  await same.type('project-name','다시 저장');
-  assert.equal(same.saved().project.name,'다시 저장');
-  assert.equal(same.$('save-state').textContent,'이 브라우저에 저장됨');
-  // Other keys (the stage-2 ones, .unreadable) do not matter.
-  same.otherTab(V2,'{"schemaVersion":2}');
-  await same.type('project-name','또 저장');
-  assert.equal(same.saved().project.name,'또 저장');
+  Object.assign(state,{os:'windows',project:{name:'예전 앱',context:''}});
+  const old=JSON.stringify(state);
+  // A new visit: the old localStorage settings are not restored, and they go.
+  const visit=await openPage(t,{local:{...STAGE_TWO,[KEY]:old}});
+  assert.equal(visit.local.has(KEY),false,'removed from localStorage');
+  assert.deepEqual(visit.localWrites,[['remove',KEY]]);
+  assert.deepEqual(visit.writes,[],'nothing written to this tab yet');
+  assert.deepEqual(['os-macos','os-windows'].map(id=>visit.$(id).checked),[false,false]);
+  assert.equal(visit.$('project-name').value,'');
+  assert.equal(visit.$('progress-count').textContent,'0/4');
+  assertStageTwoUntouched(visit);
+  // What this tab saves goes to sessionStorage only.
+  await visit.choose('os-macos');
+  assert.equal(visit.saved().os,'macos');
+  assert.equal(visit.local.has(KEY),false,'nothing goes back to localStorage');
+  assert.equal(visit.$('save-state').textContent,'이 탭에 저장됨');
+  // A reload or a back/forward visit of the same tab finds its own settings.
+  for(const navigation of ['reload','back_forward']){
+    const again=await openPage(t,{stored:{[KEY]:visit.storage.get(KEY)},navigation});
+    assert.equal(again.$('os-macos').checked,true,navigation);
+    assert.deepEqual(again.localWrites,[],'no old key, nothing removed');
+  }
+  // Any other visit in the same tab (the address again, a link, a bookmark, an unknown type) starts blank,
+  // and the tab's old settings go unread.
+  for(const navigation of ['navigate','prerender',null]){
+    const fresh=await openPage(t,{stored:{[KEY]:visit.storage.get(KEY)},navigation});
+    assert.deepEqual(['os-macos','os-windows'].map(id=>fresh.$(id).checked),[false,false],String(navigation));
+    assert.equal(fresh.storage.has(KEY),false);
+    assert.deepEqual(fresh.writes,[['remove',KEY]]);
+    assert.equal(fresh.$('toast').hidden,true,'unread, so nothing to say');
+  }
+  // An unreadable old localStorage value goes too, without a toast: it is never read.
+  const broken=await openPage(t,{local:{[KEY]:'{not json'}});
+  assert.equal(broken.local.has(KEY),false);
+  assert.equal(broken.$('toast').hidden,true);
 });
 
 test('an imported file with CRLF or CR line ends is kept as the field shows it (LF), so the ZIP matches the screen',async t=>{
