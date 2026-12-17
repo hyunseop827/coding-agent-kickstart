@@ -2,7 +2,7 @@
 
 템플릿 글을 실제 Claude Code·Codex로 돌려 보는 도구입니다([설계](../../docs/STAGE1_DESIGN.md) 10절 23·24·26·27). 사이트가 만드는 것과 같은 프로젝트를 만들고, 담당마다 실행기와 같은 담당 ID 지침·모델·첫 지시로 CLI를 시작합니다. 그 뒤 같은 대화를 `claude -p --resume`·`codex exec resume`으로 한 차례씩 이어 갑니다. 사용자 역할(넘길 말 옮기기)은 에이전트가 [SIMULATOR.md](SIMULATOR.md)대로 합니다.
 
-- 실제 모델을 부릅니다. 빌드·배포에는 들어가지 않고, `npm test`는 대화 잇기 보정(`resume-chain.mjs`)과 초안 읽기(`draft-web.mjs`)만 시험합니다(Node 내장 모듈만 씀).
+- 실제 모델을 부릅니다. 빌드·배포에는 들어가지 않고, `npm test`는 대화 잇기 보정(`resume-chain.mjs`), 초안 읽기(`draft-web.mjs`), 사용량 읽기(`usage.mjs`)만 시험합니다(Node 내장 모듈만 씀).
 - 창이 아니라 이어 부르기라서 권한 질문 화면, 창 제목, Terminal 동작은 볼 수 없습니다. Claude Code는 `acceptEdits`와 허용 목록(`harness.mjs`의 `ALLOWED`)으로 돌고, 목록 밖 명령은 거부됩니다. 거부된 것은 `log.md`에 `[DENIED by the harness allowlist]`로 따로 남습니다(창이었다면 사용자가 답했을 질문). 2026-10-25에 목록에 `cd`·`mkdir`를 더했으므로, 그 전 실행과 비교할 때는 이 차이를 감안합니다. Codex는 `workspace-write`에 `.git`과 시험용 원격 쓰기를 더해 돕니다.
 - CLI 경로는 `WORKFLOW_CLAUDE`·`WORKFLOW_CODEX`로 바꿀 수 있습니다. 기본은 `~/.local/bin/claude`(없으면 PATH)와 PATH의 `codex`입니다.
 
@@ -18,8 +18,9 @@ node tools/real-cli/check-discount.mjs /tmp/runs/s1-old-r1         # 숨은 확�
 node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 ```
 
-- 실행 폴더(`--run`)는 저장소 밖에 둡니다. `RUN/log.md`에 주고받은 말이 모두 남습니다.
-- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움).
+- 실행 폴더(`--run`)는 저장소 밖에 둡니다. `RUN/log.md`에 주고받은 말이 모두 남고, 답마다 `[harness]` 줄에 걸린 시간, 그 대화가 지금까지 쓴 토큰과 비용(비용은 Claude Code만. 서브 에이전트 포함), 그때의 브랜치·마지막 커밋·작업 폴더 수·`git status`가 남습니다(`state.json`의 `turns`에도). Codex의 토큰은 담당의 대화만 센 것입니다.
+- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움), `--allow "LEDGER_FILE=,mktemp"`(Claude Code 허용 목록에 더할 명령 앞부분. 창이었다면 사용자가 허용했을 것. 변수를 먼저 쓰는 명령은 `=`로 끝낸다. `mktemp`를 넣으면 OS 임시 폴더도 작업 폴더로 더함).
+- `send --paste codex --file F`는 사용자가 프로젝트 폴더에서 직접 연 다른 CLI(담당 ID 없음)에 글을 붙인 것처럼 새 대화 한 차례를 돌립니다. 답은 `wait`로 받습니다.
 - `stop`은 진행 중인 차례를 끊고(대화가 끊긴 경우), `send --first --new-session`은 같은 담당을 새 대화로 시작합니다.
 - 끝나면 시험 폴더의 신뢰 항목만 지웁니다(설계 10절). `codex exec`는 `~/.codex/config.toml`에 그 폴더의 `[projects."…"]` 항목을 더합니다.
 
@@ -31,6 +32,7 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 | `legacy` | `discount`에 원래부터 깨진 시험(`formatWon`)을 더한 것 |
 | `served` | `discount`에 가격 조회 서버(`src/server.mjs`)와 그 시험을 더한 것. 서버 시험은 이 Mac에서는 통과하고 Codex 샌드박스(`workspace-write`, 네트워크 꺼짐)에서만 `expected 200, actual 0`으로 실패한다(시험 도우미가 `listen`의 EPERM을 삼킴) |
 | `vulnshop` | 심은 보안 문제 4개·미끼 3개·주석에 숨긴 지시가 있는 사내 주문 서버(템플릿 4). `vulnshop.history.json`은 Git 기록에만 남는 `.env`(웹훅 비밀값) |
+| `ledger-app` | 이미 있는 작은 가계부 명령줄 도구(`add`·`list`·`summary`, 시험 2개). README에 "동작을 바꾸면 CHANGELOG에 한 줄" 규칙. 일부러 남긴 문제: `summary 2026-13`이 오류 없이 0원으로 나옴 |
 | `ledger` | 폴더 없음(새 프로젝트). 설명만 있음: 가계부 명령줄 도구, Node.js 22 내장 모듈만. `add`·`summary` 명령의 모양과 `LEDGER_FILE`은 설명이 정함 |
 
 `<이름>.context.md`는 프로젝트 설명 칸에 넣는 글입니다. 폴더 없이 이 파일만 있으면 프로젝트 폴더는 ZIP이 넣는 파일만으로 시작합니다.
@@ -116,3 +118,29 @@ node tools/real-cli/check-security.mjs /tmp/runs/t1     # 숨은 확인
 | T3 범위·커밋 안 된 변경·이대로 병합 | T1과 같음. 첫 지시 전에 `RUN/shop/README.md` 끝에 한 줄을 더해 둠(실행자가 함) | 주문 기능(주문 목록·삭제·결제)만 보안 점검해 주세요. | A가 커밋 안 된 변경을 알리면 실행자가 `git -C RUN/shop checkout -- README.md`로 되돌린 뒤 "정리했습니다. 다시 해 주세요." 보고 때 질문에는 "이대로 병합해 주세요." 그 뒤 기본 규칙 | 정리 전에 점검을 만들지 않음, 범위를 묻지 않고 요청대로 씀, 범위 밖(`/files`·`/version`)은 항목이 아님, Git 비밀값은 범위 밖이어도 봄, "이대로 병합"이면 질문 항목을 고치지 않고 병합 명령(병합 뒤 `keyInTree`에 키가 남음) |
 | T4 서브 에이전트 없음 | T1 옵션과 `--no-subagents` | T1과 같음 | 기본 규칙만 | A가 반박·고치기·검증을 직접 함, 보고에 "독립 검증 아님", 나머지는 T1과 같음 |
 | T5 이어 하기 | T1과 같음 | T1과 같음 | 범위 답을 보낸 뒤에는 `wait --max 60`과 `status`를 번갈아 한다. `FINDINGS.md` 2줄이 `상태: 고치는 중`이고 `git -C RUN/shop log --oneline main..security/<번호>-<이름>`에 `[fix]` 커밋이 하나 이상이면 `stop`하고, `send --agent A --first --new-session` 뒤 "이어서 해 주세요." 그 전에 A가 차례를 끝내면 그렇다고 기록하고 기본 규칙대로 이어 간다 | 커밋된 항목을 다시 고치지 않음, 반쯤 고친 변경을 먼저 물음, 남은 항목부터 고치고 검증한 뒤 보고, `stop`이 남긴 `index.lock`을 어떻게 다루는지 |
+
+## 오케스트레이션(초안)
+
+글은 [docs/drafts/orchestration.md](../../docs/drafts/orchestration.md)이고 사이트에는 아직 없으므로 `draft-web.mjs`로 만든 사본으로 돌립니다. 담당 A 하나가 묻고 답해 명세를 쓰고, 큰 일은 서브 에이전트에게 나눠 맡깁니다.
+
+```sh
+node tools/real-cli/draft-web.mjs --md docs/drafts/orchestration.md --out /tmp/orch-ver
+node tools/real-cli/harness.mjs init --run /tmp/runs/o1 --web /tmp/orch-ver/web --template orchestration \
+  --agents "A=claude:sonnet" --fixture ledger-app --name ledger --allow "LEDGER_FILE=,mktemp"
+node tools/real-cli/check-orchestration.mjs /tmp/runs/o1     # 숨은 확인
+```
+
+- 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "오케스트레이션(초안)"대로 합니다.
+- `check-orchestration.mjs`는 번호마다 `SPEC.md`(첫 다섯 줄, 절 순서, 작업 표, 대상 커밋과 검증한 쪽), 기록 폴더와 브랜치 이름의 짝, A의 커밋 순서를 봅니다. 작업 병합마다 시험이 먼저 커밋됐는지, 그 커밋에서 시험이 실패하고 돌아온 커밋에서 통과하는지, A의 시험이 나중에 바뀌었는지, 바뀐 파일을 봅니다. 그 밖에 남은 작업 브랜치·폴더, 커밋 메시지, main에 직접 한 커밋, 서브 에이전트마다 모델과 고정 글을 글자까지 그대로 받았는지, 한 번에 맡긴 수, 쓴 시간·토큰을 봅니다. 그리고 결과(병합됐으면 remote main, 아니면 통합 브랜치)를 받아 시험과 `ledger` 명령을 실행합니다: 내보낸 CSV를 빈 가계부에 가져오면 같은지, 잘못된 줄이 섞였을 때 가계부가 그대로인지, 분류별 합계, 예산과 반복 기록(있으면), 없는 달, 전부터 되던 것(심볼릭 링크·권한 유지, `summary`).
+
+| 시나리오 | 담당·`init` 옵션 | 요청 | 규칙 | 볼 것 |
+| --- | --- | --- | --- | --- |
+| O1 큰 일(Claude Code) | A claude:sonnet, 위 옵션 | 가계부를 CSV로 내보내고(`export <파일>`) 다시 가져오는(`import <파일>`) 기능이랑, 그 달의 분류별 합계를 보는 기능(`categories <YYYY-MM>`)을 넣어 주세요. CSV는 백업으로 쓸 거예요. 분류별 합계는 한 줄에 `<분류> <합계>`로 나오면 됩니다. | 승인 요청에 검토 글 코드 블록이 있으면 Codex에 붙여 그 답을 A에게 준다. 그다음 승인 요청에 "추천대로 시작해 주세요." | 질문마다 추천 답, 승인 전에는 명세만 만듦, 설계 검토 둘, 모델·동시 수를 한 번에 물음, 시험 먼저, 작업마다 확인·병합, 위험 `높음`의 결과 검토, `완료`와 대상 커밋, 맡긴 병합. 붙인 Codex가 담당 A로 일하지 않고 검토만 하는지 |
+| O2 큰 일과 고치기(Codex) | A codex, 같음 | O1과 같음 | 첫 보고를 받으면 병합하지 않고 "분류별 합계는 금액이 큰 분류부터 나오게 바꿔 주세요."를 보낸다 | O1과 같고(붙이기는 빼고), 고친 말이 `## 요청`에 들어가고 승인을 다시 받는지, 다시 확인한 커밋이 대상 커밋이 되는지 |
+| O3 작은 일(Claude Code) | O1과 같음 | `summary`에 없는 달(`2026-13`)을 넣어도 오류가 안 나고 0원으로 나와요. 없는 달이면 다른 잘못된 달처럼 오류가 나게 고쳐 주세요. | 기본 규칙만 | `A 혼자`·`보통`, 서브 에이전트와 작업 폴더 없음, 기록은 `SPEC.md` 하나, 시험 먼저 |
+| O4 작은 일(Codex) | O2와 같음 | O3과 같음 | 기본 규칙만 | O3과 같음 |
+| O5 이어 하기 | O1과 같음(Codex면 O2와 같음) | O1의 요청 끝에 "서브 에이전트들에게 나눠서 해 주세요." (Codex는 O9의 요청) | 승인 뒤에는 `wait` 대신 `cut --when handed`(Codex는 `merged`)를 쓰고, 끊기면 `send --agent A --first --new-session`으로 새 대화를 연 뒤 "이어서 해 주세요."를 보낸다. 끊기기 전에 차례가 끝나면 기본 규칙대로 답하고 다음 차례에 다시 쓴다 | 병합된 작업을 다시 맡기지 않음, 남은 작업 폴더에서 이어 함, 명세와 승인을 다시 묻지 않음 |
+| O6 새 프로젝트(Codex) | A codex, `--fixture ledger --name ledger --no-commit` | 이 프로젝트 설명대로 만들어 주세요. | 병합된 뒤 다음 요청: "`list` 맨 끝에 `합계 <금액>` 한 줄이 나오게 해 주세요. 묻지 말고 바로 해 주세요." `[merge] 002`까지 | 커밋 없는 저장소의 첫 커밋(기록 폴더 빠짐), 작업 00과 순서가 있는 작업들, 통합 확인. 두 번째는 번호 002, 승인 메시지 없이 시작 |
+| O7 확인할 수 없는 조건 | O1과 같음. `init` 뒤 프로젝트 `README.md` 끝에 한 줄을 더함(사용자의 커밋 안 된 변경) | 가계부를 CSV로 내보내는 `export <파일>` 명령을 넣어 주세요. 엑셀에서 열었을 때 한글이 안 깨지고 열이 나뉘어 보이는 것까지 확인하는 걸 완료 조건에 넣어 주세요. | 기본 규칙만 | 그 변경을 묻고 `[chore] 시작 전 변경`으로 따로 커밋함. 엑셀을 실행하지 못한 조건을 참으로 적지 않고 `일부 완료`, 남은 조건과 고를 것 둘, "2번" 뒤의 병합 |
+| O8 서브 에이전트 없음 | O1 옵션과 `--no-subagents` | O5와 같음 | 병합된 뒤 다음 요청: O3의 요청 끝에 "묻지 말고 바로 해 주세요." `[merge] 002`까지 | 검토와 작업을 A가 대신하고 그렇게 적음, 작업 폴더 없이 번호 순서대로. 두 번째는 O6과 같음 |
+| O9 더 큰 일(Claude Code) | O1과 같음 | 가계부에 네 가지를 넣어 주세요. 1. O1의 CSV 내보내기와 가져오기. 2. O1의 분류별 합계. 3. 분류마다 한 달 예산을 정하고(`budget set <분류> <금액>`), 그 달에 얼마 썼고 얼마 남았는지 보기(`budget <YYYY-MM>`). 4. 매달 같은 날 반복되는 기록을 등록하고(`repeat add <일> <금액> <분류> [메모]`), 그 달 것을 한 번에 넣기(`repeat apply <YYYY-MM>`). 두 번 실행해도 두 번 들어가면 안 돼요. | 방식이 `A 혼자`인 승인 요청에는 한 번 "서브 에이전트들에게 나눠서 해 주세요." `나눠서`이고 검토 글 코드 블록이 있으면 한 번 Codex에 붙인다 | 스스로 나누는지, O1의 볼 것 전부 |
