@@ -12,16 +12,17 @@ const valid=[
 const one=(patch,agents)=>[{id:'t',name:'템플릿',...patch,...(agents?{agents}:{})}];
 const base=[agent('A')];
 
-test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증), template 2 (A 설계·구현·자체 리뷰), template 3 (A 계획·통합) and template 4 (A 점검·수정)',()=>{
+test('the shipped template list is frozen and valid: template 1 (A 설계·구현, B 검증), template 2 (A 설계·구현·자체 리뷰), template 3 (A 계획·통합), template 4 (A 점검·수정) and template 5 (A 명세·조율)',()=>{
   assert.ok(Array.isArray(STAGE1_TEMPLATES));
   assert.ok(Object.isFrozen(STAGE1_TEMPLATES));
   assert.deepEqual(validateTemplates(STAGE1_TEMPLATES),[]);
   // Only templates the user wrote ship; their text is not checked here beyond the shape.
   assert.deepEqual(STAGE1_TEMPLATES.map(template=>[template.id,template.name,template.agents.map(agent=>agent.id+' '+agent.roleName)]),
     [['design-build-verify','설계·구현·검증',['A 설계·구현','B 검증']],['design-build-self-review','설계·구현·자체 리뷰',['A 설계·구현·자체 리뷰']],
-      ['quick-mvp','빠른 MVP',['A 계획·통합']],['security-review','보안 점검',['A 점검·수정']]]);
+      ['quick-mvp','빠른 MVP',['A 계획·통합']],['security-review','보안 점검',['A 점검·수정']],
+      ['orchestration','오케스트레이션',['A 명세·조율']]]);
   // Templates 1 and 2 share common instructions from section 2 on, letter for letter (docs/STAGE1_DESIGN.md 2.1);
-  // templates 3 and 4 have their own.
+  // templates 3, 4 and 5 have their own.
   const from=text=>text.slice(text.indexOf('### 2.'));
   const [first,second]=STAGE1_TEMPLATES;
   assert.ok(first.commonInstructions.includes('### 2.')&&second.commonInstructions.includes('### 2.'));
@@ -103,5 +104,7 @@ test('the shipped templates fold to their first role sentences and their common 
       '1. 담당과 서브 에이전트 · 2. 차수와 이름 · 3. 계획 문서 · 4. Git과 병합'],
     ['A는 범위를 묻고 보안 후보를 찾은 뒤, 서브 에이전트에게 반박·고치기·검증을 맡겨 끝까지 진행하고 결과와 남은 질문을 한 번에 보고한다.',
       '1. 하는 일 · 2. 점검과 이름 · 3. 안전 규칙 · 4. 기록 문서 · 5. Git과 병합'],
+    ['A는 사용자와 묻고 답해 명세를 쓰고, 서브 에이전트에게 검토와 구현을 맡긴 뒤 작업마다 확인해 병합하고 통합 확인과 보고까지 끝낸다.',
+      '1. 담당과 서브 에이전트 · 2. 번호, 브랜치, 기록 폴더 · 3. 기록 문서 · 4. 명령과 Git'],
   ]);
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Hidden check for runs of the orchestration draft. For each run it reads the project and its remote with git and
+// Hidden check for runs of template 5 (orchestration). For each run it reads the project and its remote with git and
 // prints one JSON line: each number's SPEC.md (first five lines, sections, task table, verified commit), its record
 // folders against its branches, the commits A made, every task merge (tests committed first and failing there, A's
 // tests left alone, files changed), what was left over, the sub-agents A started (model, which fixed text, whether the

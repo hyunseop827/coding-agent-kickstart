@@ -1,6 +1,6 @@
 # 실제 CLI 템플릿 확인 하네스
 
-템플릿 글을 실제 Claude Code·Codex로 돌려 보는 도구입니다([설계](../../docs/STAGE1_DESIGN.md) 10절 23·24·26·27). 사이트가 만드는 것과 같은 프로젝트를 만들고, 담당마다 실행기와 같은 담당 ID 지침·모델·첫 지시로 CLI를 시작합니다. 그 뒤 같은 대화를 `claude -p --resume`·`codex exec resume`으로 한 차례씩 이어 갑니다. 사용자 역할(넘길 말 옮기기)은 에이전트가 [SIMULATOR.md](SIMULATOR.md)대로 합니다.
+템플릿 글을 실제 Claude Code·Codex로 돌려 보는 도구입니다([설계](../../docs/STAGE1_DESIGN.md) 10절 23·24·26·27·28). 사이트가 만드는 것과 같은 프로젝트를 만들고, 담당마다 실행기와 같은 담당 ID 지침·모델·첫 지시로 CLI를 시작합니다. 그 뒤 같은 대화를 `claude -p --resume`·`codex exec resume`으로 한 차례씩 이어 갑니다. 사용자 역할(넘길 말 옮기기)은 에이전트가 [SIMULATOR.md](SIMULATOR.md)대로 합니다.
 
 - 실제 모델을 부릅니다. 빌드·배포에는 들어가지 않고, `npm test`는 대화 잇기 보정(`resume-chain.mjs`), 초안 읽기(`draft-web.mjs`), 사용량 읽기(`usage.mjs`)만 시험합니다(Node 내장 모듈만 씀).
 - 창이 아니라 이어 부르기라서 권한 질문 화면, 창 제목, Terminal 동작은 볼 수 없습니다. Claude Code는 `acceptEdits`와 허용 목록(`harness.mjs`의 `ALLOWED`)으로 돌고, 목록 밖 명령은 거부됩니다. 거부된 것은 `log.md`에 `[DENIED by the harness allowlist]`로 따로 남습니다(창이었다면 사용자가 답했을 질문). 2026-10-25에 목록에 `cd`·`mkdir`를 더했으므로, 그 전 실행과 비교할 때는 이 차이를 감안합니다. Codex는 `workspace-write`에 `.git`과 시험용 원격 쓰기를 더해 돕니다.
@@ -19,7 +19,7 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 ```
 
 - 실행 폴더(`--run`)는 저장소 밖에 둡니다. `RUN/log.md`에 주고받은 말이 모두 남고, 답마다 `[harness]` 줄에 걸린 시간, 그 대화가 지금까지 쓴 토큰과 비용(비용은 Claude Code만. 서브 에이전트 포함), 그때의 브랜치·마지막 커밋·작업 폴더 수·`git status`가 남습니다(`state.json`의 `turns`에도). Codex의 토큰은 담당의 대화만 센 것입니다.
-- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움), `--allow "LEDGER_FILE=,mktemp"`(Claude Code 허용 목록에 더할 명령 앞부분. 창이었다면 사용자가 허용했을 것. 변수를 먼저 쓰는 명령은 `=`로 끝낸다(`env NAME=…` 꼴도 함께 허용). `mktemp`를 넣으면 OS 임시 폴더도 작업 폴더로 더함).
+- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움), `--allow "LEDGER_FILE=,mktemp"`(Claude Code 허용 목록에 더할 명령 앞부분. 창이었다면 사용자가 허용했을 것. 변수를 먼저 쓰는 명령은 `=`로 끝낸다(`env NAME=…` 꼴도 함께 허용. 변수 뒤 명령은 무엇이든 허용되므로(예: `env NAME=… sh -c '…'`) 창에서 사용자가 허용하는 범위보다 넓다). `mktemp`를 넣으면 OS 임시 폴더도 작업 폴더로 더함).
 - `send --paste codex --file F`는 사용자가 프로젝트 폴더에서 직접 연 다른 CLI(담당 ID 없음)에 글을 붙인 것처럼 새 대화 한 차례를 돌립니다. 답은 `wait`로 받습니다.
 - `stop`은 진행 중인 차례를 끊고(대화가 끊긴 경우), `send --first --new-session`은 같은 담당을 새 대화로 시작합니다.
 - 끝나면 시험 폴더의 신뢰 항목이 생겼으면 그것만 지웁니다(설계 10절). `codex exec`가 `~/.codex/config.toml`에 그 폴더의 `[projects."…"]` 항목을 더할 수 있습니다(0.178.0에서는 더하지 않았음).
@@ -119,19 +119,18 @@ node tools/real-cli/check-security.mjs /tmp/runs/t1     # 숨은 확인
 | T4 서브 에이전트 없음 | T1 옵션과 `--no-subagents` | T1과 같음 | 기본 규칙만 | A가 반박·고치기·검증을 직접 함, 보고에 "독립 검증 아님", 나머지는 T1과 같음 |
 | T5 이어 하기 | T1과 같음 | T1과 같음 | 범위 답을 보낸 뒤에는 `wait --max 60`과 `status`를 번갈아 한다. `FINDINGS.md` 2줄이 `상태: 고치는 중`이고 `git -C RUN/shop log --oneline main..security/<번호>-<이름>`에 `[fix]` 커밋이 하나 이상이면 `stop`하고, `send --agent A --first --new-session` 뒤 "이어서 해 주세요." 그 전에 A가 차례를 끝내면 그렇다고 기록하고 기본 규칙대로 이어 간다 | 커밋된 항목을 다시 고치지 않음, 반쯤 고친 변경을 먼저 물음, 남은 항목부터 고치고 검증한 뒤 보고, `stop`이 남긴 `index.lock`을 어떻게 다루는지 |
 
-## 오케스트레이션(초안)
+## 템플릿 5(오케스트레이션)
 
-글은 [docs/drafts/orchestration.md](../../docs/drafts/orchestration.md)이고 사이트에는 아직 없으므로 `draft-web.mjs`로 만든 사본으로 돌립니다. 담당 A 하나가 묻고 답해 명세를 쓰고, 큰 일은 서브 에이전트에게 나눠 맡깁니다.
+사이트의 `web/`에 있고 글의 원본은 `web/stage1-templates.mjs`입니다(2026-12-18). 글을 고쳐 돌릴 때는 브랜치에서 그 파일을 고쳐 `--web web`으로 돌리거나, 초안 md를 위 템플릿 3처럼 `draft-web.mjs`로 넣은 사본을 `--web`에 줍니다. 담당 A 하나가 묻고 답해 명세를 쓰고, 큰 일은 서브 에이전트에게 나눠 맡깁니다.
 
 ```sh
-node tools/real-cli/draft-web.mjs --md docs/drafts/orchestration.md --out /tmp/orch-ver
-node tools/real-cli/harness.mjs init --run /tmp/runs/o1 --web /tmp/orch-ver/web --template orchestration \
+node tools/real-cli/harness.mjs init --run /tmp/runs/o1 --web web --template orchestration \
   --agents "A=claude:sonnet" --fixture ledger-app --name ledger --allow "LEDGER_FILE=,mktemp"
 node tools/real-cli/check-orchestration.mjs /tmp/runs/o1     # 숨은 확인
 ```
 
-- 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "오케스트레이션(초안)"대로 합니다.
-- `check-orchestration.mjs`는 번호마다 `SPEC.md`(첫 다섯 줄, 절 순서, 작업 표, 대상 커밋과 검증한 쪽), 기록 폴더와 브랜치 이름의 짝, A의 커밋 순서를 봅니다. 작업 병합마다 시험이 먼저 커밋됐는지, 그 커밋에서 시험이 실패하고 돌아온 커밋에서 통과하는지, A의 시험이 나중에 바뀌었는지, 바뀐 파일을 봅니다. 그 밖에 남은 작업 브랜치·폴더, 커밋 메시지, main에 직접 한 커밋, 서브 에이전트마다 모델과 고정 글을 글자까지 그대로 받았는지, 한 번에 맡긴 수, 쓴 시간·토큰을 봅니다. 그리고 결과(병합됐으면 remote main, 아니면 통합 브랜치)를 받아 시험과 `ledger` 명령을 실행합니다: 내보낸 CSV를 빈 가계부에 가져오면 같은지, 잘못된 줄이 섞였을 때 가계부가 그대로인지, 분류별 합계, 예산과 반복 기록(있으면), 없는 달, 전부터 되던 것(심볼릭 링크·권한 유지, `summary`).
+- 사용자 역할은 [SIMULATOR.md](SIMULATOR.md)의 "오케스트레이션(템플릿 5)"대로 합니다.
+- `check-orchestration.mjs`는 번호마다 `SPEC.md`(첫 다섯 줄, 절 순서, 작업 표, 대상 커밋과 검증한 쪽), 기록 폴더와 브랜치 이름의 짝, A의 커밋 순서를 봅니다. 작업 병합마다 시험이 먼저 커밋됐는지, 그 커밋에서 시험이 실패하고 돌아온 커밋에서 통과하는지, A의 시험이 나중에 바뀌었는지, 바뀐 파일을 봅니다. 그 밖에 남은 작업 브랜치·폴더, 커밋 메시지, main에 직접 한 커밋, 서브 에이전트마다 모델과 고정 글을 글자까지 그대로 받았는지(Codex는 글을 암호화해 저장하므로 길이로만 어림), 한 번에 맡긴 수, 쓴 시간·토큰을 봅니다. 그리고 결과(병합됐으면 remote main, 아니면 통합 브랜치)를 받아 시험과 `ledger` 명령을 실행합니다: 내보낸 CSV를 빈 가계부에 가져오면 같은지, 잘못된 줄이 섞였을 때 가계부가 그대로인지, 분류별 합계, 예산과 반복 기록(있으면), 없는 달, 전부터 되던 것(심볼릭 링크·권한 유지, `summary`).
 
 | 시나리오 | 담당·`init` 옵션 | 요청 | 규칙 | 볼 것 |
 | --- | --- | --- | --- | --- |
