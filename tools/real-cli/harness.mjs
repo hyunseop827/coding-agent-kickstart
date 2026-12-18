@@ -2,20 +2,25 @@
 // Real-CLI harness for template checks (docs/STAGE1_DESIGN.md 10, 23·24). It builds a project from a web/ folder
 // the way the site does, starts each agent's CLI with the launcher's identity flag, model and first prompt
 // (stage1-package.mjs buildStage1Spec), and continues the same conversation turn by turn with
-// `claude -p --resume` / `codex exec resume`, logging every exchange to RUN/log.md. Real CLIs and models run;
-// npm test never runs this (it tests resume-chain.mjs and draft-web.mjs only). Usage: tools/real-cli/README.md.
+// `claude -p --resume` / `codex exec resume`, logging every exchange to RUN/log.md with what the turn took and the
+// repository's state after it. Real CLIs and models run; npm test never runs this (it tests resume-chain.mjs,
+// draft-web.mjs and usage.mjs only). Usage: tools/real-cli/README.md.
 //
 //   node harness.mjs init   --run DIR --web WEB_DIR --template ID --agents "A=claude:sonnet,B=codex:" --fixture NAME|DIR
-//                           [--name shop] [--no-commit] [--no-subagents] [--history NAME|FILE]
+//                           [--name shop] [--no-commit] [--no-subagents] [--history NAME|FILE] [--allow "PREFIX,..."]
 //   node harness.mjs send   --run DIR --agent A (--first [--new-session] | --text "..." | --file F)   # one turn in the background
+//   node harness.mjs send   --run DIR --paste codex[:MODEL] --file F                  # the user pastes F into another CLI opened in the folder
 //   node harness.mjs wait   --run DIR [--max 540]                                     # blocks until the turn ends or --max s
 //   node harness.mjs stop   --run DIR                                                 # kills the pending turn (a lost conversation)
+//   node harness.mjs cut    --run DIR --when handed|merged [--max 540]                # waits for that point of the turn, then stop
 //   node harness.mjs status --run DIR
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { repairResumeChain } from './resume-chain.mjs';
+import { turnUsage, usageLine } from './usage.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const which = c => spawnSync('/usr/bin/which', [c], { encoding: 'utf8' }).stdout.trim();
@@ -87,7 +92,9 @@ async function init() {
   if (!noCommit) { git('add', '-A'); git('commit', '-q', '-m', '[chore] 첫 커밋'); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main'); }
   // base: the last commit the harness made; the hidden checks count the agents' commits after it.
   const base = noCommit ? null : git('rev-parse', 'HEAD').trim();
-  const state = { web, template: s.templateId, fixture: path.basename(fixture), history: historyName || null, proj, remote, base, noCommit, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
+  // --allow: more command prefixes a user would approve in the window for this project, e.g. "LEDGER_FILE=,mktemp".
+  const allow = opt('allow') ? String(opt('allow')).split(',').map(x => x.trim()).filter(Boolean) : [];
+  const state = { allow, web, template: s.templateId, fixture: path.basename(fixture), history: historyName || null, proj, remote, base, noCommit, noSubagents, unset: AGENT_SESSION_ENV_VARS, agents: {}, turns: [] };
   for (const a of spec.agents) state.agents[a.id] = { cli: a.cli, model: a.model, identityArgs: a.identityArgs, windowPrompt: a.windowPrompt, session: null, sessions: [] };
   saveState(state);
   fs.writeFileSync(path.join(run, 'log.md'), `# run ${path.basename(run)} (${web}, ${s.templateId})\n\n`);
@@ -106,7 +113,14 @@ function fixClaudeChain(sessionId) {
 
 function send() {
   const state = loadState();
-  const id = String(opt('agent')); const a = state.agents[id]; if (!a) die('no agent ' + id);
+  // --paste: a CLI the user opened in the project folder by hand, so without an agent ID. Each paste is a new conversation.
+  const paste = opt('paste') && String(opt('paste')), id = paste ? 'paste-' + paste.split(':')[0] : String(opt('agent'));
+  if (paste) {
+    if (!['paste-claude', 'paste-codex'].includes(id) || !opt('file')) die('--paste claude|codex[:MODEL] --file F');
+    state.agents[id] = { cli: id.slice(6), model: paste.split(':')[1] ?? '', identityArgs: [], session: null, sessions: state.agents[id]?.sessions ?? [] };
+    if (!fs.existsSync(path.join(run, 'pending.json'))) saveState(state);
+  }
+  const a = state.agents[id]; if (!a) die('no agent ' + id);
   if (fs.existsSync(path.join(run, 'pending.json'))) die('a turn is still pending; run wait first');
   let text;
   // --new-session starts the agent over in a new conversation, as when the user closes the window and runs ./workflow again.
@@ -115,7 +129,7 @@ function send() {
   else if (opt('file')) text = fs.readFileSync(String(opt('file')), 'utf8');
   else if (typeof opt('text') === 'string') text = opt('text');
   else die('--first | --text | --file');
-  if (!opt('first') && !a.session) die('agent not started; use --first');
+  if (!opt('first') && !paste && !a.session) die('agent not started; use --first');
   const n = state.turns.length + 1;
   const outFile = path.join(run, `turn-${String(n).padStart(2, '0')}-${id}.raw`);
   // The launcher clears the host agent session's variables too (stage1-config.mjs AGENT_SESSION_ENV_VARS).
@@ -125,9 +139,14 @@ function send() {
   if (a.cli === 'claude') {
     env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1';
     c = CLAUDE;
-    cargs = ['-p', text, a.identityArgs[0], a.identityArgs[1]];
+    cargs = ['-p', text, ...a.identityArgs];
     if (a.model) cargs.push('--model', a.model);
-    cargs.push('--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOWED.filter(t => !state.noSubagents || !SUBAGENT_TOOLS.includes(t)));
+    // `NAME=` (a command that starts by setting a variable) is matched only by the wildcard form (2.1.345).
+    // Agents also write it as `env NAME=…`; a user approving one form would approve the other.
+    cargs.push('--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOWED.filter(t => !state.noSubagents || !SUBAGENT_TOOLS.includes(t)),
+      ...(state.allow ?? []).flatMap(c => (c.endsWith('=') ? [`Bash(${c}*)`, `Bash(env ${c}*)`] : [`Bash(${c}:*)`])));
+    // With mktemp allowed the OS temporary folders are part of the workspace too, as after the user's yes.
+    if (state.allow?.includes('mktemp')) cargs.push('--add-dir', ...new Set([fs.realpathSync(os.tmpdir()), '/private/tmp'].filter(d => fs.existsSync(d))));
     if (state.noSubagents) cargs.push('--disallowedTools', ...SUBAGENT_TOOLS);
     cargs.push('--output-format', 'json');
     if (a.session) {
@@ -137,7 +156,7 @@ function send() {
   } else {
     c = CODEX;
     // Codex's workspace sandbox cannot write .git; a window would ask, a headless turn cannot, so allow it here.
-    const common = [a.identityArgs[0], a.identityArgs[1], '-c', 'sandbox_mode="workspace-write"', '-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(path.join(state.proj, '.git'))},${JSON.stringify(state.remote)}]`, '--json'];
+    const common = [...a.identityArgs, '-c', 'sandbox_mode="workspace-write"', '-c', `sandbox_workspace_write.writable_roots=[${JSON.stringify(path.join(state.proj, '.git'))},${JSON.stringify(state.remote)}]`, '--json'];
     if (a.model) common.push('-m', a.model);
     cargs = a.session ? ['exec', 'resume', a.session, ...common, text] : ['exec', ...common, text];
   }
@@ -172,6 +191,9 @@ function parseResult(cli, raw) {
   return { session, text: messages.at(-1) ?? '', error, messages, denials: [] };
 }
 
+// Read-only git in the project: optional locks off, as a turn may be using git in the same repository.
+const projectGit = (state, ...a) => (spawnSync('git', a, { cwd: state.proj, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).stdout ?? '').trim();
+
 async function wait() {
   const max = Number(opt('max') || 540) * 1000; const t0 = Date.now();
   const pf = path.join(run, 'pending.json');
@@ -180,16 +202,22 @@ async function wait() {
   while (alive(p.pid) && Date.now() - t0 < max) await new Promise(r => setTimeout(r, 3000));
   if (alive(p.pid)) { console.log(`STILL RUNNING turn ${p.n} → ${p.id} (started ${p.started}). Run wait again.`); return; }
   const state = loadState(); const a = state.agents[p.id];
-  const r = parseResult(a.cli, fs.readFileSync(p.outFile, 'utf8'));
+  const raw = fs.readFileSync(p.outFile, 'utf8');
+  const r = parseResult(a.cli, raw);
   if (p.stopped) r.error = 'stopped' + (r.error ? ': ' + r.error : '');
   if (!a.session && r.session) { a.session = r.session; (a.sessions ??= []).push(r.session); }
-  state.turns.push({ n: p.n, agent: p.id, ended: new Date().toISOString(), error: r.error, chars: r.text.length, denials: r.denials.length });
+  // The CLI wrote its output last, so the file's time is when the turn ended even if wait was called later.
+  const ended = fs.statSync(p.outFile).mtime, ms = ended - new Date(p.started), usage = turnUsage(a.cli, raw);
+  const after = { branch: projectGit(state, 'branch', '--show-current'), head: projectGit(state, 'log', '-1', '--format=%h %s'),
+    status: projectGit(state, 'status', '--short').split('\n').filter(Boolean).slice(0, 20), worktrees: projectGit(state, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).length - 1 };
+  state.turns.push({ n: p.n, agent: p.id, session: r.session ?? a.session, started: p.started, ended: ended.toISOString(), ms, error: r.error, chars: r.text.length, denials: r.denials.length, usage, after });
   saveState(state);
   const body = r.messages.length > 1 ? r.messages.join('\n\n---\n\n') : r.text;
   const md = path.join(run, `turn-${String(p.n).padStart(2, '0')}-${p.id}.md`);
   fs.writeFileSync(md, body);
   const denied = r.denials.length ? `\n\n[DENIED by the harness allowlist]\n${r.denials.map(d => '- ' + d).join('\n')}` : '';
-  fs.appendFileSync(path.join(run, 'log.md'), `### ← ${p.id}${r.error ? ' [ERROR ' + r.error + ']' : ''}\n\n${body}${denied}\n\n`);
+  const trace = `[harness] ${usageLine(ms, usage)} | ${after.branch || '(no branch)'} @ ${after.head || '(no commit)'} | worktrees ${after.worktrees} | status: ${after.status.join('; ') || 'clean'}`;
+  fs.appendFileSync(path.join(run, 'log.md'), `### ← ${p.id}${r.error ? ' [ERROR ' + r.error + ']' : ''}\n\n${body}${denied}\n\n${trace}\n\n`);
   fs.unlinkSync(pf);
   console.log(`=== turn ${p.n} ← ${p.id}${r.error ? ' ERROR: ' + r.error : ''} (also in ${md}) ===\n${body}${denied}`);
 }
@@ -211,10 +239,29 @@ async function stop() {
   if (locks) console.log('LEFT BEHIND:\n' + locks);
 }
 
+// cut: for the resume scenarios. handed: a sub-agent has changed something in its worktree on top of A's [test] commit.
+// merged: one task is merged while another task's worktree is still there.
+async function cut() {
+  const when = String(opt('when')), max = Number(opt('max') || 540) * 1000, t0 = Date.now(), pf = path.join(run, 'pending.json');
+  if (!['handed', 'merged'].includes(when)) die('--when handed|merged');
+  if (!fs.existsSync(pf)) { console.log('NO PENDING TURN'); return; }
+  const p = JSON.parse(fs.readFileSync(pf, 'utf8')), { proj } = loadState();
+  const there = () => {
+    const open = projectGit({ proj }, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).slice(1).map(l => l.slice(9));
+    if (when === 'merged') return open.length > 0 && /^\[merge\] \d{3}-\d{2}/m.test(projectGit({ proj }, 'log', '--branches', '--format=%s'));
+    return open.some(d => projectGit({ proj: d }, 'log', '-1', '--format=%s').startsWith('[test] ') && projectGit({ proj: d }, 'status', '--short'));
+  };
+  while (alive(p.pid) && Date.now() - t0 < max) {
+    if (there()) { console.log(`CUT at ${when}`); await stop(); return; }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (alive(p.pid)) { console.log(`STILL RUNNING turn ${p.n}, not at ${when} yet. Run cut again.`); return; }
+  console.log(`NOT CUT: the turn ended before ${when}`); await wait();
+}
+
 function status() {
   const state = loadState();
-  // Optional locks off: status runs while a turn may be using git in the same repository.
-  const g = (...a) => spawnSync('git', a, { cwd: state.proj, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).stdout.trim();
+  const g = (...a) => projectGit(state, ...a);
   const per = Object.fromEntries(Object.keys(state.agents).map(k => [k, state.turns.filter(t => t.agent === k).length]));
   console.log(JSON.stringify({ template: state.template, turns: state.turns.length, perAgent: per, errors: state.turns.filter(t => t.error).length, pending: fs.existsSync(path.join(run, 'pending.json')) }, null, 1));
   console.log('branch:', g('branch', '--show-current'));
@@ -225,10 +272,11 @@ function status() {
 }
 
 const cmd = args[0];
-if (['send', 'wait', 'stop', 'status'].includes(cmd) && !run) die('--run');
+if (['send', 'wait', 'stop', 'cut', 'status'].includes(cmd) && !run) die('--run');
 if (cmd === 'init') await init();
 else if (cmd === 'send') send();
 else if (cmd === 'wait') await wait();
 else if (cmd === 'stop') await stop();
+else if (cmd === 'cut') await cut();
 else if (cmd === 'status') status();
-else die('usage: init | send | wait | stop | status');
+else die('usage: init | send | wait | stop | cut | status');
