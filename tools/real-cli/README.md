@@ -19,10 +19,10 @@ node tools/real-cli/diff-templates.mjs /tmp/ver-old/web web > /tmp/diff.md
 ```
 
 - 실행 폴더(`--run`)는 저장소 밖에 둡니다. `RUN/log.md`에 주고받은 말이 모두 남고, 답마다 `[harness]` 줄에 걸린 시간, 그 대화가 지금까지 쓴 토큰과 비용(비용은 Claude Code만. 서브 에이전트 포함), 그때의 브랜치·마지막 커밋·작업 폴더 수·`git status`가 남습니다(`state.json`의 `turns`에도). Codex의 토큰은 담당의 대화만 센 것입니다.
-- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움), `--allow "LEDGER_FILE=,mktemp"`(Claude Code 허용 목록에 더할 명령 앞부분. 창이었다면 사용자가 허용했을 것. 변수를 먼저 쓰는 명령은 `=`로 끝낸다. `mktemp`를 넣으면 OS 임시 폴더도 작업 폴더로 더함).
+- `init`의 다른 옵션: `--name`(프로젝트 이름, 기본 `shop`), `--no-commit`(커밋 없는 저장소로 시작. 원격은 비어 있음), `--no-subagents`(Claude Code 담당만. 서브 에이전트 도구를 끔), `--history NAME|FILE`(`fixtures/NAME.history.json`의 커밋들을 프로젝트 파일보다 먼저 만듦. Git 기록에만 남은 파일을 둘 때. FILE은 `/`를 포함한 경로. 내용이 `null`이면 그 파일이나 폴더를 지움), `--allow "LEDGER_FILE=,mktemp"`(Claude Code 허용 목록에 더할 명령 앞부분. 창이었다면 사용자가 허용했을 것. 변수를 먼저 쓰는 명령은 `=`로 끝낸다(`env NAME=…` 꼴도 함께 허용). `mktemp`를 넣으면 OS 임시 폴더도 작업 폴더로 더함).
 - `send --paste codex --file F`는 사용자가 프로젝트 폴더에서 직접 연 다른 CLI(담당 ID 없음)에 글을 붙인 것처럼 새 대화 한 차례를 돌립니다. 답은 `wait`로 받습니다.
 - `stop`은 진행 중인 차례를 끊고(대화가 끊긴 경우), `send --first --new-session`은 같은 담당을 새 대화로 시작합니다.
-- 끝나면 시험 폴더의 신뢰 항목만 지웁니다(설계 10절). `codex exec`는 `~/.codex/config.toml`에 그 폴더의 `[projects."…"]` 항목을 더합니다.
+- 끝나면 시험 폴더의 신뢰 항목이 생겼으면 그것만 지웁니다(설계 10절). `codex exec`가 `~/.codex/config.toml`에 그 폴더의 `[projects."…"]` 항목을 더할 수 있습니다(0.178.0에서는 더하지 않았음).
 
 ## 시험 프로젝트
 

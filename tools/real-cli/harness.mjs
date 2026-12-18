@@ -142,8 +142,9 @@ function send() {
     cargs = ['-p', text, ...a.identityArgs];
     if (a.model) cargs.push('--model', a.model);
     // `NAME=` (a command that starts by setting a variable) is matched only by the wildcard form (2.1.345).
+    // Agents also write it as `env NAME=…`; a user approving one form would approve the other.
     cargs.push('--permission-mode', 'acceptEdits', '--allowedTools', ...ALLOWED.filter(t => !state.noSubagents || !SUBAGENT_TOOLS.includes(t)),
-      ...(state.allow ?? []).map(c => (c.endsWith('=') ? `Bash(${c}*)` : `Bash(${c}:*)`)));
+      ...(state.allow ?? []).flatMap(c => (c.endsWith('=') ? [`Bash(${c}*)`, `Bash(env ${c}*)`] : [`Bash(${c}:*)`])));
     // With mktemp allowed the OS temporary folders are part of the workspace too, as after the user's yes.
     if (state.allow?.includes('mktemp')) cargs.push('--add-dir', ...new Set([fs.realpathSync(os.tmpdir()), '/private/tmp'].filter(d => fs.existsSync(d))));
     if (state.noSubagents) cargs.push('--disallowedTools', ...SUBAGENT_TOOLS);
