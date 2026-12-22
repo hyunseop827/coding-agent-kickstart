@@ -6,7 +6,7 @@
 :root{color-scheme:dark;--bg:#11111b;--surface:#1e1e2e;--card:#181825;--input:#11111b;--ink:#cdd6f4;--muted:#a6adc8;--subtle:#9399b2;--line:#45475a;--field-line:#7f849c;--scroll:#7f849c;--accent:#cba6f7;--accent-dark:#b4befe;--on-accent:#11111b;--danger:#f38ba8;--danger-bg:#2d1d29;--danger-line:#74405a;--warn:#f9e2af;--warn-bg:#29261f;--file:#cdd6f4;--select-bg:#313244;--toast-bg:#181825;--overlay:#11111bcc;--shadow:#0000008c;--red:#f38ba8;--green:#a6e3a1;--yellow:#f9e2af;--blue:#89b4fa;--magenta:#cba6f7;--cyan:#89dceb;--orange:#fab387;--seg-ink:#11111b;--lavender:#b4befe;--teal:#94e2d5;--track:#45475a;--tile:#151521;--wall-mauve:#cba6f742;--wall-blue:#89b4fa33;--wall-pink:#f5c2e726;--wall-teal:#94e2d521;--wall-dot:#cdd6f40f;--pixel-green:#a6e3a1;--pixel-yellow:#f9e2af;--pixel-orange:#fab387;--pixel-red:#f38ba8;--pixel-mauve:#cba6f7;--pixel-blue:#89b4fa;--pixel-teal:#94e2d5;--pixel-pink:#f5c2e7;--tux-body:#313244;--tux-belly:#eef0fa;--tux-line:#7f849c;--tux-beak:#f9e2af;--tux-feet:#fab387}
 :root[data-theme=light]{color-scheme:light;--bg:#dce0e8;--surface:#eff1f5;--card:#e6e9ef;--input:#ffffff;--ink:#4c4f69;--muted:#595c73;--subtle:#5e6174;--line:#bcc0cc;--field-line:#797c91;--scroll:#797c91;--accent:#7629d6;--accent-dark:#5c1fae;--on-accent:#ffffff;--danger:#c10e34;--danger-bg:#f9e2e7;--danger-line:#e2a0ae;--warn:#895712;--warn-bg:#f6ecd9;--file:#4c4f69;--select-bg:#d5d9e3;--toast-bg:#e6e9ef;--overlay:#4c4f6980;--shadow:#4c4f6930;--red:#c10e34;--green:#2d701e;--yellow:#895712;--blue:#0a54e8;--magenta:#7629d6;--cyan:#036992;--orange:#aa3f01;--seg-ink:#ffffff;--lavender:#2747fc;--teal:#116c71;--track:#ccd0da;--tile:#f8f9fb;--wall-mauve:#8839ef29;--wall-blue:#1e66f524;--wall-pink:#ea76cb24;--wall-teal:#1792991f;--wall-dot:#4c4f6914;--pixel-green:#40a02b;--pixel-yellow:#df8e1d;--pixel-orange:#fe640b;--pixel-red:#d20f39;--pixel-mauve:#8839ef;--pixel-blue:#1e66f5;--pixel-teal:#179299;--pixel-pink:#ea76cb;--tux-body:#232634;--tux-belly:#ffffff;--tux-line:#8c8fa1;--tux-beak:#f2b33d;--tux-feet:#fe640b}
 /* One stack for the whole page: the bundled Latin face first, then fixed per-OS fallbacks (Hangul has no bundled face yet). */
-:root{--font:"JetBrains Mono Nerd","JetBrainsMono Nerd Font Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",monospace;--radius:14px;--bar-space:84px}
+:root{--font:"JetBrains Mono Nerd","JetBrainsMono Nerd Font Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",monospace;--radius:14px;--bar-space:84px;--page:1488px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-width:thin;scrollbar-color:var(--scroll) transparent;scroll-padding-top:var(--bar-space);scroll-padding-bottom:16px}
 [hidden]{display:none!important}
@@ -35,12 +35,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Wallpaper: soft color fields and a dot grid behind the floating panels (tokens only, no image). Text never
    sits on it: every text is on a panel or a bar with its own background. */
-:root{--wallpaper:radial-gradient(var(--wall-dot) 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(55vw 55vh at 8% 0%,var(--wall-mauve),transparent 62%),radial-gradient(45vw 50vh at 100% 12%,var(--wall-blue),transparent 60%),radial-gradient(70vw 55vh at 78% 105%,var(--wall-pink),transparent 62%),radial-gradient(45vw 45vh at -5% 92%,var(--wall-teal),transparent 60%)}
-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--wallpaper)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(var(--wall-dot) 1px,transparent 1.5px) 0 0/22px 22px,radial-gradient(55vw 55vh at 8% 0%,var(--wall-mauve),transparent 62%),radial-gradient(45vw 50vh at 100% 12%,var(--wall-blue),transparent 60%),radial-gradient(70vw 55vh at 78% 105%,var(--wall-pink),transparent 62%),radial-gradient(45vw 45vh at -5% 92%,var(--wall-teal),transparent 60%)}
 
 /* Top bar (a Waybar): two pill islands. Left, the powerline brand and the four steps as workspaces (filled
    when done); right, the theme and usage buttons. Sticky on wide screens. */
-.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:10px 14px;padding:14px max(16px,calc((100% - 1232px) / 2)) 12px}
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:10px 14px;padding:14px max(16px,calc((100% - var(--page)) / 2)) 12px}
 /* Behind the islands a light, blurred band softens what scrolls under the bar; it fades out over its lower 30px so
    the dots and glows of the wallpaper still show and the islands read as floating on it (the mask uses only the
    alpha of the token). It ends at the bar's bottom edge: lower, it would blur the stuck 설정 진행 title chip. */
@@ -82,7 +81,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
    bar's right end on wide screens, and on narrow ones (the bar wraps and scrolls away) it is a sheet at the bottom of
    the screen, so it never covers the theme or 사용법 button. Each mode is a real radio (hidden, its label drawn): icon, name,
    a short note and a check on the chosen one. Without popover support the menu stays hidden and the button cycles. */
-.theme-menu{display:none;position:fixed;z-index:60;inset:auto;top:64px;right:max(16px,calc((100vw - 1232px) / 2));margin:0;padding:8px;min-width:212px;border:2px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);box-shadow:0 14px 34px var(--shadow);overflow:visible}
+.theme-menu{display:none;position:fixed;z-index:60;inset:auto;top:64px;right:max(16px,calc((100vw - var(--page)) / 2));margin:0;padding:8px;min-width:212px;border:2px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);box-shadow:0 14px 34px var(--shadow);overflow:visible}
 .theme-menu:popover-open{display:block}
 @supports (position-area:bottom){#theme-button{anchor-name:--theme-button}.theme-menu{position-anchor:--theme-button;position-area:bottom span-left;position-try-fallbacks:flip-inline;top:auto;right:auto;margin-top:10px}}
 @supports not (position-area:bottom){@media(max-width:760px){.theme-menu{top:auto;bottom:16px;left:16px;right:16px;width:auto}}}
@@ -103,7 +102,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 #guide-button::before{content:"\f059  ";content:"\f059  "/"";color:var(--cyan)}
 
 /* Floating panels (windows): rounded, with a gap between them and the title as a chip on the top border. */
-main{max-width:1264px;margin:0 auto;padding:22px 16px 0}
+main{max-width:calc(var(--page) + 32px);margin:0 auto;padding:22px 16px 0}
 .panel{position:relative;background:var(--surface);border:2px solid var(--line);border-radius:var(--radius);padding:32px 26px 24px;box-shadow:0 14px 34px var(--shadow);min-width:0}
 .form-section:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent),0 14px 34px var(--shadow)}
 .panel-title{position:absolute;top:0;left:20px;transform:translateY(-50%);display:inline-flex;align-items:center;gap:10px;height:28px;max-width:calc(100% - 40px);padding:0 14px 0 0;border-radius:999px;background:var(--input);border:1px solid var(--line);font-size:13px;font-weight:600;line-height:1;white-space:nowrap;overflow:hidden;z-index:2}
@@ -133,13 +132,15 @@ main{max-width:1264px;margin:0 auto;padding:22px 16px 0}
 .intro p:not(.prompt-line){color:var(--muted);margin-bottom:0;font-size:13px}
 .intro p:not(.prompt-line)::before{content:"# ";content:"# "/"";color:var(--subtle)}
 
-/* Layout: the four steps on the left; on the right 설정 진행 (pinned) over the files, ZIP 다운로드 and the start guide. */
-.workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+/* Layout. Two columns: the four steps; on the right 설정 진행 over the files, ZIP 다운로드 and the start guide, all moving
+   with the page. Wide screens (below) give 설정 진행 a column of its own and narrow ones have one column. The document
+   order is always steps, 설정 진행, files; 설정 진행 has nothing to focus, so the focus order is the same everywhere. */
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:auto 1fr;grid-template-areas:"steps progress" "steps files";gap:34px 24px;align-items:start}
 /* The skip link's target takes focus (tabindex=-1) only so that Tab goes on from it; it is not a control. Without this,
    a click on blank space focuses it and the next key (an arrow or Page Down to scroll) gave it the browser's own
    focus ring: a thin light-blue frame around the whole workspace, stepped at the right column. */
 #builder-workspace:focus{outline:none}
-.editor-column{display:grid;gap:34px;min-width:0}
+.editor-column{grid-area:steps;display:grid;gap:34px;min-width:0}
 .field{display:block;font-size:12px;margin-bottom:18px}
 .field:last-child{margin-bottom:0}
 .field>label{display:block}
@@ -257,29 +258,10 @@ label:has(#os-linux)::after{box-shadow:35px 5px var(--tux-line),40px 5px var(--t
 .field select:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}
 #agent-cards>.agent-card:last-child,#role-cards>.role-card:last-child{margin-bottom:14px}
 
-/* The right column: 설정 진행 is its own small window pinned under the top bar on wide screens; ZIP 미리보기 (the whole
-   tree, never cut), ZIP 다운로드 with the save line, and 시작 안내 flow with the page under it, without a scroll box or
-   faded edges. The column runs the full height of the workspace, so 설정 진행 stays pinned until the workspace ends.
-   What scrolls passes under 설정 진행, so a focused control in the column stops below it (scroll-margin-top, the
-   window's height and a gap) instead of behind it. 설정 진행 starts on the same line as 01 개발 OS. */
-.export-column{display:flex;flex-direction:column;gap:34px;align-self:stretch;min-width:0;--progress-space:260px}
-.progress-panel{position:sticky;top:var(--bar-space);z-index:5}
-/* Where 설정 진행 does not stick (below) it is position:relative like every panel (its title chip hangs on it) and has no
-   z-index (axe-core would still stack it by its z-index). */
-/* While 설정 진행 is stuck under the top bar (data-pinned, set by stage1-app.mjs), a strip painted with the wallpaper
-   itself (fixed to the screen like body::before, so it lines up with it) reaches from the top of the screen down to the
-   window, under the top bar: what scrolls under 설정 진행 never shows again between the bar and the window. At rest it is
-   not drawn, so the space and the panel shadows above the window stay as they are. Its ends reach --edge past the
-   window and fade out there; beside the window's top corners those ends round off downward (radial fades that meet the
-   side fades), so the shadows of what passes under fade in without a step. Its lowest var(--radius) band paints only
-   those ends and the two corner notches outside the window's rounded top corners (radial cut-outs), so what scrolls
-   under never shows in the notches and the window's border and title chip stay as they are. While pinned the window's
-   shadow starts below its top edge, so the strip never slices it. It is an empty aria-hidden element, not ::before: a
-   pseudo-element with a background on the panel leaves axe unable to judge the contrast of every text in it. */
-.progress-cover{--edge:12px;display:none;position:absolute;left:calc(-2px - var(--edge));right:calc(-2px - var(--edge));bottom:calc(100% + 2px - var(--radius));height:calc(var(--bar-space) + var(--radius));background:var(--wallpaper),var(--bg);background-attachment:fixed;--fade:linear-gradient(90deg,transparent,var(--bg) var(--edge),var(--bg) calc(100% - var(--edge)),transparent);--notch:radial-gradient(circle var(--radius) at 100% 100%,transparent calc(var(--radius) - .5px),var(--bg) var(--radius));--notch-end:radial-gradient(circle var(--radius) at 0 100%,transparent calc(var(--radius) - .5px),var(--bg) var(--radius));--side:radial-gradient(circle var(--edge) at 100% 0,var(--bg),transparent var(--edge));--side-end:radial-gradient(circle var(--edge) at 0 0,var(--bg),transparent var(--edge));-webkit-mask-image:var(--fade),var(--notch),var(--notch-end),var(--side),var(--side-end);mask-image:var(--fade),var(--notch),var(--notch-end),var(--side),var(--side-end);-webkit-mask-size:100% calc(100% - var(--radius)),var(--radius) var(--radius),var(--radius) var(--radius),var(--edge) var(--radius),var(--edge) var(--radius);mask-size:100% calc(100% - var(--radius)),var(--radius) var(--radius),var(--radius) var(--radius),var(--edge) var(--radius),var(--edge) var(--radius);-webkit-mask-position:0 0,var(--edge) 100%,calc(100% - var(--edge)) 100%,0 100%,100% 100%;mask-position:0 0,var(--edge) 100%,calc(100% - var(--edge)) 100%,0 100%,100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
-.progress-panel[data-pinned=true] .progress-cover{display:block}
-.progress-panel[data-pinned=true]{box-shadow:0 24px 30px -16px var(--shadow)}
-.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:var(--progress-space)}
+/* The right column: ZIP 미리보기 (the whole tree, never cut), ZIP 다운로드 with the save line, and 시작 안내 flow with the
+   page, without a scroll box or faded edges. */
+.export-column{grid-area:files;display:flex;flex-direction:column;gap:34px;min-width:0}
+.progress-panel{grid-area:progress}
 .progress-panel{padding:26px 20px 18px}
 .progress-summary{display:flex;align-items:center;gap:14px;margin-bottom:12px}
 .donut{--p:0;display:grid;place-items:center;flex:none;width:60px;height:60px;border-radius:50%;background:conic-gradient(var(--green) calc(var(--p) * 1%),var(--track) 0)}
@@ -393,14 +375,20 @@ dialog::backdrop{background:var(--overlay)}
 #preview-filename{padding:12px;border-bottom:1px solid var(--line);color:var(--accent);font-size:11px;overflow-wrap:anywhere}
 #preview-text{padding:16px;margin:0;font-size:11px;line-height:1.8}
 
-@media(max-width:1180px){.workspace{grid-template-columns:minmax(0,1fr) 340px}.pl-dir,.pl-sep-dir{display:none}.pl-sep-name{background:var(--select-bg)}}
-@media(max-width:980px){.workspace{grid-template-columns:minmax(0,1fr) 300px;gap:20px}.pl-git,.pl-sep-git{display:none}.pl-sep-name{background:transparent;margin-right:8px}.os-cards{gap:10px}.panel:not(.intro){padding:30px 18px 20px}.command{gap:5px;padding:10px}}
-@media(min-width:761px) and (max-width:980px){.export-column .progress-panel{padding:26px 18px 18px}.export-column .export-panel{padding:30px 18px 4px}.export-column .next-steps{padding:30px 18px 18px}}
-/* Narrow: one column, the bars and the right column scroll with the page. */
-@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);gap:34px}.progress-panel{position:relative;top:auto;z-index:auto}.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:0}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
-/* Low screens (phones in landscape, desktop zoom): nothing sticks, like the narrow layout, because 설정 진행 and the
-   top bar would cover most of the screen. */
-@media(min-width:761px) and (max-height:600px){:root{--bar-space:16px}.topbar{position:static}.topbar::before{display:none}.progress-panel{position:relative;top:auto;z-index:auto}.export-column :is(button,summary,a,input,select,textarea){scroll-margin-top:0}}
+/* Wide: 설정 진행 has the left column to itself, pinned under the top bar until the workspace ends. Nothing else is in
+   that column, so nothing passes under it (pinned over the files it covered ZIP 다운로드). All three columns start on the
+   same line. The column is narrow and has height to spare, so the donut stands over its text and each value goes on
+   the line under its step. When only the text is enlarged the column grows with it (28ch), as far as the steps keep
+   520px: at a fixed width its lines wrapped and the window ran off the bottom of the screen. */
+@media(min-width:1181px){.workspace{grid-template-columns:minmax(216px,max(28ch,min(16vw,236px))) minmax(520px,1fr) clamp(340px,27vw,380px);grid-template-rows:auto;grid-template-areas:"progress steps files"}.progress-panel{position:sticky;top:var(--bar-space);padding:28px 18px 18px}.progress-summary{flex-direction:column;gap:10px;margin-bottom:16px;text-align:center}.progress-list{gap:8px}.progress-list li{flex-wrap:wrap;row-gap:0}.progress-value{order:1;flex:0 0 100%;max-width:none;padding-left:calc(2ch + 8px)}}
+@media(max-width:1180px){.pl-dir,.pl-sep-dir{display:none}.pl-sep-name{background:var(--select-bg)}}
+@media(max-width:980px){.workspace{grid-template-columns:minmax(0,1fr) 300px;column-gap:20px}.pl-git,.pl-sep-git{display:none}.pl-sep-name{background:transparent;margin-right:8px}.os-cards{gap:10px}.panel:not(.intro){padding:30px 18px 20px}.command{gap:5px;padding:10px}}
+@media(min-width:761px) and (max-width:980px){.workspace .progress-panel{padding:26px 18px 18px}.export-column .export-panel{padding:30px 18px 4px}.export-column .next-steps{padding:30px 18px 18px}}
+/* Narrow: one column, and the top bar scrolls with the page too. */
+@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"steps" "progress" "files"}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
+/* Low screens (phones in landscape, desktop zoom): nothing sticks, like the narrow layout, because the top bar would
+   cover much of the screen and 설정 진행 (about 370px high) might not fit under it. */
+@media(min-width:761px) and (max-height:600px){:root{--bar-space:16px}.topbar{position:static}.topbar::before{display:none}.progress-panel{position:relative;top:auto}}
 /* Phone: the OS cards stack, the logo tile on the left of each. */
 @media(max-width:560px){.draft-label{display:none}.os-cards{grid-template-columns:minmax(0,1fr)}.os-card{grid-template-columns:112px auto minmax(0,1fr) auto;grid-template-rows:112px;padding:8px 14px 8px 8px}.os-card::before{grid-column:1;grid-row:1;margin:0}.os-card::after{left:calc(64px - var(--art-w) / 2 - 5px);top:calc(50% - var(--art-h) / 2 - 5px)}label:has(#os-windows)::after{left:26.5px;top:calc(50% - 37.5px)}.os-card .soon-badge{top:10px;transform:none}.fetch{grid-template-columns:minmax(0,1fr)}.swatches{grid-template-columns:repeat(8,minmax(0,1fr))}}
 /* Below 440px the workspaces with their check glyphs no longer fit the left island: they drop the glyph. */

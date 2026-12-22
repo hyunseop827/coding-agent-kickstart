@@ -180,9 +180,8 @@ let axeSource;
 /** Runs axe-core on the whole current page and returns its violations and the checks it could
  * not decide ("incomplete", to be reviewed by hand), each with the CSS selectors of the nodes.
  * An undecided node also carries why axe could not decide (`reason`, its message key such as
- * "nonBmp"), where it is (`place`: topbar, dialog, file-tree or page), whether it is inside an
- * aria-hidden element (`hidden`), and whether it is where the pinned 설정 진행 window (with the wallpaper strip above
- * it) lies over other content of the right column that scrolled under it (`pinned`).
+ * "nonBmp"), where it is (`place`: topbar, dialog, file-tree or page) and whether it is inside an
+ * aria-hidden element (`hidden`).
  * The script goes in through the DevTools protocol, so the page's CSP does not block it. */
 export async function runAxe(page) {
   axeSource ??= await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
@@ -190,19 +189,11 @@ export async function runAxe(page) {
   return page.evaluate(async () => {
     const result = await window.axe.run(document, {resultTypes:['violations', 'incomplete']});
     const brief = rules => rules.map(rule => ({id:rule.id, impact:rule.impact, help:rule.help, nodes:rule.nodes.map(node => node.target.join(' '))}));
-    const panel = document.querySelector('#progress-panel'), cover = panel?.querySelector('.progress-cover');
-    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    let pinnedBox = null;
-    if (panel && getComputedStyle(panel).position === 'sticky') {
-      const box = panel.getBoundingClientRect(), strip = cover?.getClientRects().length ? cover.getBoundingClientRect() : box; // the strip only while drawn
-      pinnedBox = {left:Math.min(box.left, strip.left), right:Math.max(box.right, strip.right), top:Math.min(box.top, strip.top), bottom:box.bottom};
-      if (![...document.querySelectorAll('.export-column > :not(#progress-panel)')].some(item => overlaps(item.getBoundingClientRect(), pinnedBox))) pinnedBox = null;
-    }
     const why = node => {
       const element = node.target.length === 1 ? document.querySelector(node.target[0]) : null;
       const place = element?.closest('.topbar') ? 'topbar' : element?.closest('dialog') ? 'dialog' : element?.closest('#file-tree') ? 'file-tree' : 'page';
       return {target:node.target.join(' '), reason:[...node.any, ...node.all, ...node.none].find(check => check.data?.messageKey)?.data.messageKey ?? null,
-        place, hidden:Boolean(element?.closest('[aria-hidden="true"]')), pinned:Boolean(element?.closest('.export-column') && pinnedBox && overlaps(element.getBoundingClientRect(), pinnedBox))};
+        place, hidden:Boolean(element?.closest('[aria-hidden="true"]'))};
     };
     return {version:window.axe.version, violations:brief(result.violations), incomplete:result.incomplete.map(rule => ({...brief([rule])[0], why:rule.nodes.map(why)}))};
   });

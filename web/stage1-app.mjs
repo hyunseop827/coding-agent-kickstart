@@ -560,18 +560,6 @@ function onClick(event){
   else if(button.id==='guide-button')$('guide-dialog').showModal();
 }
 
-/** Marks 설정 진행 as pinned while it is stuck under the top bar, moved off its place at the top of the column (where
- * it does not stick it never moves off it); only then does style.css draw the wallpaper strip between the bar and the
- * window. A page without layout has nothing to measure. */
-function markPinned(){
-  const panel=$('progress-panel'),column=panel.parentElement;
-  if(!column?.getBoundingClientRect)return;
-  // Only a sticky panel can be stuck; the non-sticky layouts (narrow or low screens) never are.
-  const sticky=typeof getComputedStyle!=='function'||getComputedStyle(panel).position==='sticky';
-  const stuck=String(sticky&&panel.getBoundingClientRect().top-column.getBoundingClientRect().top>0.5);
-  if(panel.dataset.pinned!==stuck)panel.dataset.pinned=stuck;
-}
-
 load();
 renderTemplateOptions();
 applyValues();
@@ -581,9 +569,6 @@ showNoSaveState();
 document.addEventListener('input',onInput);
 document.addEventListener('change',onChange);
 document.addEventListener('click',onClick);
-markPinned();
-window.addEventListener('scroll',markPinned,{passive:true});
-window.addEventListener('resize',markPinned);
 // Second guard against browser form restoration (autocomplete="off" is the first): pageshow comes after
 // any restored values, and on a back/forward visit, so every control is set from the state once more.
 window.addEventListener('pageshow',()=>{applyValues();render();});
