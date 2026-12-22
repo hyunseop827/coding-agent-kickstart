@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unlinkSync,rmSync,realpathSync,chmodSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unlinkSync,rmSync,realpathSync,chmodSync,symlinkSync,openSync,copyFileSync} from 'node:fs';
 import {spawn,spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -418,12 +418,18 @@ while [ ! -e ${sq(stop)} ]; do sleep 0.2; done
   const starter=path.join(dir,'start.sh');
   writeFileSync(starter,`cd ${sq(root)} && ./workflow > ${sq(dir)}/out 2>&1; echo "$?" > ${sq(dir)}/status; while [ ! -e ${sq(stop)} ]; do sleep 0.2; done\n`);
   const env={...process.env,PATH:bin+':'+process.env.PATH,CLAUDECODE:'1',KEEP_ME:'kept',workflow_file:starter};
-  // Ubuntu's own choice is ptyxis; without the name of a desktop it takes any app.
+  // On Ubuntu's desktop it opens ptyxis; without the name of a desktop it takes any app.
   if(app==='xdg-terminal-exec')env.XDG_CURRENT_DESKTOP='ubuntu:GNOME';
   const [command,...args]=['xdg-terminal-exec','x-terminal-emulator'].includes(app)?['/bin/sh',starter]:[app,...COMMANDS[app](starter,'0')];
-  const first=spawn(command,args,{env,detached:true,stdio:'ignore'});
-  first.on('error',()=>{});
+  const said=openSync(path.join(dir,'said'),'w'),first=spawn(command,args,{env,detached:true,stdio:['ignore',said,said]});
+  first.on('error',()=>{});first.unref();
   t.after(async()=>{
+    // Nobody can look at the screen there: what the app wrote, the last processes with their names, and a picture.
+    if(!t.passed){
+      console.log(`== ${app} wrote:\n${read('said')}== processes:\n`+spawnSync('/bin/sh',['-c','ps -eo pid,ppid,sid,etimes,comm,args --sort=start_time | tail -n 40 | cut -c1-200'],{encoding:'utf8'}).stdout);
+      const screen=process.env.WORKFLOW_TEST_SCREEN;
+      if(screen)copyFileSync(screen,path.join(path.dirname(screen),app+'.xwd'));
+    }
     writeFileSync(stop,'');await new Promise(done=>setTimeout(done,1000));
     try{process.kill(-first.pid);}catch{}
     rmSync(dir,{recursive:true,force:true});
@@ -436,6 +442,7 @@ while [ ! -e ${sq(stop)} ]; do sleep 0.2; done
     const log=await until(()=>read(cli+'.log').endsWith('\nend\n')&&read(cli+'.log'),20);
     assert.ok(log,id+' did not start its CLI');
     for(const line of ['cwd='+real,'claudecode=unset','keep=kept','tty=yes'])assert.ok(log.includes(`\n${line}\n`),`${id} ${line}\n${log}`);
+    if(app==='xdg-terminal-exec')assert.ok(log.includes('\nabove=ptyxis-agent\n'),log);
     assert.match(log,new RegExp(`\\narg=You are agent ${id}\\.`));
     assert.equal(BigInt('0x'+log.match(/^SigIgn:\s*(\w+)$/m)[1])&2n,0n,id+' ignores Ctrl+C\n'+log);
   }
