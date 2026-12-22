@@ -394,14 +394,18 @@ for(const app of APPS)test(`real ${app}: ./workflow inside it opens one window p
   mkdirSync(parent);mkdirSync(bin);
   const {root}=writeProject(parent,stage1State({os:'linux',context:'설명',clis:['claude','codex']})),real=realpathSync(root);
   mkdirSync(path.join(root,'.git'));
+  // The launcher throws away what the app writes. This copy keeps it, for a failure.
+  const file=path.join(root,'workflow'),said=path.join(dir,'said'),quiet='"$@") </dev/null >/dev/null 2>&1';
+  let text=readFileSync(file,'utf8'),shown=app;
+  assert.equal(text.split(quiet).length,2);
+  text=text.replace(quiet,()=>`"$@") </dev/null >>${sq(said)} 2>&1`);
   // The launcher asks the app behind this link. xdg-terminal-exec comes first, so this copy does not know it.
-  let shown=app;
   if(app==='x-terminal-emulator'){
     shown=path.basename(realpathSync(hostTool(app))).replace(/\.wrapper$/,'');
-    const file=path.join(root,'workflow'),text=readFileSync(file,'utf8');
     assert.ok(text.includes(' in xdg-terminal-exec '+app));
-    writeFileSync(file,text.replace(' in xdg-terminal-exec '+app,' in '+app));
+    text=text.replace(' in xdg-terminal-exec '+app,' in '+app);
   }
+  writeFileSync(file,text);
   // Each CLI notes what it got and the processes above it, and stays until the test ends.
   for(const cli of ['claude','codex']){
     writeFileSync(path.join(bin,cli),`#!/bin/sh
@@ -421,14 +425,14 @@ while [ ! -e ${sq(stop)} ]; do sleep 0.2; done
   // On Ubuntu's desktop it opens ptyxis; without the name of a desktop it takes any app.
   if(app==='xdg-terminal-exec')env.XDG_CURRENT_DESKTOP='ubuntu:GNOME';
   const [command,...args]=['xdg-terminal-exec','x-terminal-emulator'].includes(app)?['/bin/sh',starter]:[app,...COMMANDS[app](starter,'0')];
-  const said=openSync(path.join(dir,'said'),'w'),first=spawn(command,args,{env,detached:true,stdio:['ignore',said,said]});
+  const keep=openSync(said,'a'),first=spawn(command,args,{env,detached:true,stdio:['ignore',keep,keep]});
   first.on('error',()=>{});first.unref();
   t.after(async()=>{
     // Nobody can look at the screen there: what the app wrote, the last processes with their names, and a picture.
     if(!t.passed){
       console.log(`== ${app} wrote:\n${read('said')}== processes:\n`+spawnSync('/bin/sh',['-c','ps -eo pid,ppid,sid,etimes,comm,args --sort=start_time | tail -n 40 | cut -c1-200'],{encoding:'utf8'}).stdout);
       const screen=process.env.WORKFLOW_TEST_SCREEN;
-      if(screen)copyFileSync(screen,path.join(path.dirname(screen),app+'.xwd'));
+      if(screen&&existsSync(screen))copyFileSync(screen,path.join(path.dirname(screen),app+'.xwd'));
     }
     writeFileSync(stop,'');await new Promise(done=>setTimeout(done,1000));
     try{process.kill(-first.pid);}catch{}
