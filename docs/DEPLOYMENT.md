@@ -71,6 +71,6 @@ curl -s -o /dev/null -w '%{http_code}\n' https://ai-workflow-studio.hs827.worker
 - 첫 응답에 위 7개 헤더가 값까지 그대로 있고 `strict-transport-security`는 없다.
 - 둘째 명령은 `404`다(`_headers`는 파일로 제공되지 않음).
 - 공개 파일이 로컬 `npm run build` 결과(`dist/`, `_headers` 제외)와 바이트 단위로 같다.
-- Cloudflare 빌드가 통과했는지는 그 커밋의 검사 목록에 `Workers Builds: ai-workflow-studio`로 나온다(`gh api repos/{owner}/{repo}/commits/<커밋>/check-runs`). 공개 파일이 바뀌지 않은 push는 이것으로만 배포됐는지 안다.
+- Cloudflare 빌드가 통과했는지는 그 커밋의 검사 목록에서 본다: `gh api "repos/{owner}/{repo}/commits/<커밋>/check-runs" --jq '.check_runs[]|[.name,.conclusion]|@tsv'`. `Workers Builds: ai-workflow-studio`가 `success`면 통과, 값이 비어 있으면 아직 도는 중이다. 공개 파일이 바뀌지 않은 push는 이 목록이나 Cloudflare 대시보드로만 배포됐는지 안다.
 - Windows PowerShell에서는 `curl` 대신 `curl.exe`, `/dev/null` 대신 `NUL`을 쓴다.
 - 이 확인을 언제 하는지는 [AGENTS.md](../AGENTS.md) 4절에 있다.

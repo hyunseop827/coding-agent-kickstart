@@ -169,6 +169,7 @@ const SCRIPT=hostTool('script'),CAT=hostTool('cat'),SLEEP=hostTool('sleep');
 // util-linux script -c runs the command through $SHELL, so on Linux script itself always gets /bin/sh and
 // the caller's SHELL (a test may point it at a stub) is exported inside the command instead. It also passes the input
 // on while the command is already writing, so an echo of it would turn up anywhere in the output: no echo there.
+// The macOS script keeps the echo, so an assertion has to hold with and without the typed input in the output.
 function scriptArgs(command,shell){
   return process.platform==='darwin'?['-q','/dev/null',...command]:['-qe','-E','never','-c','SHELL='+sq(shell)+'; export SHELL; exec '+command.map(sq).join(' '),'/dev/null'];
 }
