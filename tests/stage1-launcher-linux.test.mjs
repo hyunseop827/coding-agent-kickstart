@@ -36,7 +36,7 @@ const COMMANDS={
   'xfce4-terminal':file=>['--disable-server','-x','/bin/sh',file],
   'mate-terminal':file=>['--disable-factory','-x','/bin/sh',file],
   lxterminal:file=>['--no-remote','-e','/bin/sh',file],
-  qterminal:()=>['-e','/bin/sh','$workflow_file'],
+  qterminal:()=>['-w','/','-e','/bin/sh','$workflow_file'],
   'cosmic-term':file=>['-e','/bin/sh',file],
   velocitty:file=>['--new-window','--','/bin/sh',file],
   tilix:file=>['--new-process','-e','/bin/sh '+sq(file)],
@@ -214,7 +214,7 @@ test('each terminal app is asked for a window in its own way; the window runs th
     for(const [index,id] of ['A','B'].entries()){
       const [detach,terminal,cli]=after.slice(index*3,index*3+3),args=command(windowFile(s.real,id),id);
       assert.deepEqual(detach.args,['-f',name,...args],name);
-      assert.deepEqual([terminal.args,terminal.cwd,terminal.tty],[args,'/','no'],name);
+      assert.deepEqual([terminal.args,terminal.cwd,terminal.tty],[args,s.real,'no'],name);
       assert.deepEqual([cli.cwd,cli.args.at(-1).slice(0,16)],[s.real,'You are agent '+id+'.'],name);
       for(const call of [terminal,cli]){
         for(const variable of POSIX_ENV_VARS)assert.equal(call.env[variable],'<unset>',name+' '+variable);
@@ -238,8 +238,9 @@ test('what the user exported under a name that the script uses never reaches a w
   const s=project(t,{state:{count:4,clis:['claude','codex','codex','codex'],models:['opus','','','']},parents:['konsole'],stubs:{terminals:{konsole:'runs'}}});
   const script=readFileSync(path.join(s.root,'workflow'),'utf8');
   const names=new Set([...script.matchAll(/(?:^|[\s;({])([A-Za-z_]\w*)=/gm),...script.matchAll(/\b(?:for|read -r) ([A-Za-z_]\w*)/g)].map(match=>match[1]));
-  assert.ok(['MODEL','L4','name','id','workflow_file'].every(name=>names.has(name)));
+  assert.ok(['CR','MODEL','L4','name','id','workflow_file'].every(name=>names.has(name)));
   names.delete('IFS');
+  assert.ok(script.lastIndexOf('\nunset AGENTS ')<script.indexOf('\nIFS='),'they go before the script sets the first one');
   for(const shell of SHELLS){
     const before=calls(s.log).length,result=run(s,{shell,env:{...s.env,...Object.fromEntries([...names].map(name=>[name,'from-user']))}});
     assert.deepEqual([result.status,result.stderr],[0,''],shellName(shell)+'\n'+result.stdout);

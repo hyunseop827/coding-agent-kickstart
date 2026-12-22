@@ -131,10 +131,10 @@ jobs:
           WORKFLOW_TEST_TERMINALS: >-
             xterm gnome-terminal ptyxis kgx konsole xfce4-terminal mate-terminal lxterminal
             qterminal tilix terminator kitty alacritty ghostty xdg-terminal-exec x-terminal-emulator
-        shell: bash
         run: |
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" dbus-run-session -- \
-            node --test --test-name-pattern="^real " tests/stage1-launcher-linux.test.mjs | tee real.log
+            node --test --test-name-pattern="^real " --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=spec --test-reporter-destination=real.log tests/stage1-launcher-linux.test.mjs
           grep -q ' real x-terminal-emulator: ' real.log
 
   # Browser E2E of the built generator (headless Chromium, 1440px and 390px), served with the

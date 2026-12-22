@@ -15,7 +15,7 @@ const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENT
 
 /** What only the macOS launcher does: windows open with open(1) in the app ./workflow runs in (Ghostty, otherwise Terminal). */
 const MACOS={
-  uname:'Darwin',ext:'command',names:'',rmMore:'',shellLine:'',windowSign:'',find:'',
+  uname:'Darwin',ext:'command',forget:'',rmMore:'',shellLine:'',windowSign:'',find:'',
   get other(){return {uname:LINUX.uname,label:OS_LABELS.linux};},
   top:String.raw`# The agent windows open in the app ./workflow runs in, read once before anything changes the environment:
 # Ghostty sets TERM_PROGRAM=ghostty; anything else (Terminal, tmux, an editor, iTerm2, none) gets Terminal.
@@ -72,10 +72,12 @@ done
  * runs in, asks that app for a window in its own way and waits until the window script says it runs. */
 const LINUX={
   uname:'Linux',ext:'sh',rmMore:' ".workflow/runtime/start/$1.opened"',
-  // Every variable of the script. The windows inherit its environment, so one that the user exported under the same
-  // name (MODEL, say) would reach the CLIs with the script's value.
-  names:' AGENTS CLAUDE_PATH CLI CLIS CODEX_PATH CONTEXT CR ENV_VARS FILES GIT GIT_PATH ID_FLAG ID_TEXT L1 L2 L3 L4 MARKER MODE MODEL OS_NAME P PICK Q ROOT SETUP SETUP_PROMPT T WINDOW_APP WINDOW_PROMPT'
-    +' absent answer arg c candidate d dir f failed id label lost n name opened path_line pid rest run stat title title_env tries workflow_file',
+  forget:`# Every variable of this script, before the first one is set. The windows inherit this environment: one that the user
+# exported under the same name (MODEL, say) would reach the CLIs with the value it gets here.
+unset AGENTS CLAUDE_PATH CLI CLIS CODEX_PATH CONTEXT CR ENV_VARS FILES GIT GIT_PATH ID_FLAG ID_TEXT L1 L2 L3 L4 MARKER MODE
+unset MODEL OS_NAME P PICK Q ROOT SETUP SETUP_PROMPT T WINDOW_APP WINDOW_PROMPT absent answer arg c candidate d dir f failed
+unset id label lost n name opened path_line pid rest run stat title title_env tries workflow_file
+`,
   get other(){return {uname:MACOS.uname,label:OS_LABELS.macos};},
   top:'',
   functions:String.raw`# Sets T to the command of the terminal app with this process or command name if it is installed, or to nothing.
@@ -130,10 +132,11 @@ open_terminal(){
     gnome-terminal) set -- --window -- "$@" ;;
     velocitty) set -- --new-window -- "$@" ;;
     # These replace $NAME (konsole: capitals only, qterminal: any) or ${D}{NAME} and $$ (ptyxis, through systemd) in the
-    # arguments, so the file goes along in a variable. qterminal puts it in itself; before 1.0 it splits at spaces.
+    # arguments, so the file goes along in a variable. qterminal puts it in itself; before 1.0 it splits at spaces. It
+    # replaces $NAME in its folder too, and runs nothing in one that does not exist: it starts in /.
     konsole) export workflow_file; set -- --separate -e /bin/sh -c 'exec /bin/sh "$workflow_file"' ;;
     ptyxis) export workflow_file; set -- -- /bin/sh -c 'exec /bin/sh "$workflow_file"' ;;
-    qterminal) export workflow_file; set -- -e /bin/sh '$workflow_file' ;;
+    qterminal) export workflow_file; set -- -w / -e /bin/sh '$workflow_file' ;;
     # One string that the app splits as a shell does: the only form Console 42 knows, and tilix joins several
     # arguments without quoting them.
     kgx) set -- -e "/bin/sh $Q" ;;
@@ -150,10 +153,9 @@ open_terminal(){
     xdg-terminal-exec|foot) ;;
     *) set -- -e "$@" ;;
   esac
-  # What tmux, screen, an editor or a gnome-terminal tab set for their own terminal does not go along. Started in /:
-  # qterminal replaces $NAME in its folder too and runs nothing in one that does not exist.
+  # What tmux, screen, an editor or a gnome-terminal tab set for their own terminal does not go along.
   (clean_env; unset TMUX TMUX_PANE STY TERM_PROGRAM TERM_PROGRAM_VERSION GNOME_TERMINAL_SCREEN GNOME_TERMINAL_SERVICE
-    cd / && exec setsid -f "$WINDOW_APP" "$@") </dev/null >/dev/null 2>&1
+    exec setsid -f "$WINDOW_APP" "$@") </dev/null >/dev/null 2>&1
 }
 # Waits up to 15 seconds for the mark that the window script of agent $1 leaves as soon as it runs.
 window_opened(){
@@ -280,9 +282,9 @@ else say '- 프로젝트 설명: 작성되어 있습니다.'; fi`;
 # It holds validated tokens only; role names are read from .workflow/start/menu.txt.
 # Started as "zsh workflow", zsh splits $FILES and the other word lists only when it emulates sh.
 if [ -n "${D}{ZSH_VERSION-}" ]; then emulate sh; fi
-IFS=$(printf ' \t\nx'); IFS=${D}{IFS%x}
+${os.forget}IFS=$(printf ' \t\nx'); IFS=${D}{IFS%x}
 CR=$(printf '\r')
-unset CDPATH${os.names}
+unset CDPATH
 MARKER=${sq(CONTEXT_MARKER)}
 AGENTS='${ids.join(' ')}'
 CLIS='${clis.join(' ')}'
