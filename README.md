@@ -4,6 +4,8 @@ AI 코딩 에이전트 팀을 위한 설정 사이트입니다. 웹에서 개발
 
 **사이트:** <https://ai-workflow-studio.hs827.workers.dev/>
 
+**상태:** 위 기능은 모두 만들어 배포했습니다(Windows는 실제 PC에서 일부만 확인, [MVP_STATUS](docs/MVP_STATUS.md)). 담당 사이에 넘길 말은 사용자가 옮기며, 담당끼리 스스로 이어서 일하는 단계는 보류입니다([AGENTS.md](AGENTS.md) 2절).
+
 ## 쓰는 법
 
 1. 사이트에서 개발 OS(macOS 또는 Windows), 프로젝트 이름, 프로젝트 설명(선택)을 적습니다.
@@ -41,6 +43,6 @@ npx --prefix e2e playwright install --only-shell chromium
 | [AGENTS.md](AGENTS.md) | 제품·단계·원칙·작업 규칙(에이전트가 먼저 읽음) |
 | [docs/STAGE1_DESIGN.md](docs/STAGE1_DESIGN.md) | 1단계 요구사항과 구현 규칙 |
 | [docs/SCENARIOS.md](docs/SCENARIOS.md) | 1단계 사용 시나리오와 확인 기준 |
-| [docs/MVP_STATUS.md](docs/MVP_STATUS.md) | 현재 상태, 남은 일, 사용자가 할 확인 |
+| [docs/MVP_STATUS.md](docs/MVP_STATUS.md) | 현재 상태, 남은 일, 보류한 것, 사용자가 할 확인 |
 | [docs/UI_THEME.md](docs/UI_THEME.md) | 화면 색 토큰·장식·테마 전환·글꼴 규칙 |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 배포 방법과 보안 헤더 |
