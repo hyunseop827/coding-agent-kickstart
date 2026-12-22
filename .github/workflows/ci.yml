@@ -136,7 +136,7 @@ jobs:
         run: |
           mkdir screens
           export WORKFLOW_TEST_SCREEN="$PWD/screens/Xvfb_screen0"
-          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset -fbdir $PWD/screens" dbus-run-session -- \
+          xvfb-run -a -e screens/xvfb.log -s "-screen 0 1280x1024x24 -noreset -fbdir $PWD/screens" dbus-run-session -- \
             node --test --test-name-pattern="^real " --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=spec --test-reporter-destination=real.log tests/stage1-launcher-linux.test.mjs
           grep -q ' real x-terminal-emulator: ' real.log
@@ -145,7 +145,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: linux-screens
-          path: screens/*.xwd
+          path: screens/
           if-no-files-found: ignore
           retention-days: 14
 
