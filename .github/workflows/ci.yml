@@ -97,8 +97,9 @@ jobs:
 
   # ./workflow of the Linux download inside real terminal apps on a virtual screen, with fake CLIs
   # (docs/STAGE1_DESIGN.md 6, 9): every app has its own way to open a window, and nothing else checks
-  # these command lines against the apps themselves. Not in the list: foot (Wayland only), and
-  # cosmic-term, velocitty and wezterm (not in Ubuntu). Not part of the Cloudflare build.
+  # these command lines against the apps themselves. Not in the list: foot (Wayland only), tilix (not in
+  # Ubuntu's amd64v3 packages, the only ones this runner reads), and cosmic-term, velocitty and wezterm
+  # (not in Ubuntu). Not part of the Cloudflare build.
   linux:
     name: Stage-1 launcher (Linux terminals)
     needs: changes
@@ -118,9 +119,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb dbus fonts-dejavu-core libegl1 libgl1-mesa-dri \
             xterm gnome-terminal ptyxis gnome-console konsole xfce4-terminal mate-terminal lxterminal \
-            qterminal tilix terminator kitty alacritty ghostty
+            qterminal terminator kitty alacritty ghostty
       # The screen is outside the session bus, so apps the bus starts see it. The terminals draw in
-      # software, and gnome-terminal refuses a locale that is not UTF-8. ptyxis brings xdg-terminal-exec.
+      # software, and gnome-terminal refuses a locale that is not UTF-8. ptyxis brings xdg-terminal-exec,
+      # which comes before gnome-terminal: that makes itself the default terminal when it starts.
       # node --test also succeeds when no test has such a name, so the last one has to be in its output.
       - name: Run ./workflow in each terminal app
         env:
@@ -129,13 +131,23 @@ jobs:
           GSK_RENDERER: cairo
           LIBGL_ALWAYS_SOFTWARE: '1'
           WORKFLOW_TEST_TERMINALS: >-
-            xterm gnome-terminal ptyxis kgx konsole xfce4-terminal mate-terminal lxterminal
-            qterminal tilix terminator kitty alacritty ghostty xdg-terminal-exec x-terminal-emulator
+            xterm ptyxis xdg-terminal-exec gnome-terminal kgx konsole xfce4-terminal mate-terminal
+            lxterminal qterminal terminator kitty alacritty ghostty x-terminal-emulator
         run: |
-          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" dbus-run-session -- \
+          mkdir screens
+          export WORKFLOW_TEST_SCREEN="$PWD/screens/Xvfb_screen0"
+          xvfb-run -a -e screens/xvfb.log -s "-screen 0 1280x1024x24 -noreset -fbdir $PWD/screens" dbus-run-session -- \
             node --test --test-name-pattern="^real " --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=spec --test-reporter-destination=real.log tests/stage1-launcher-linux.test.mjs
           grep -q ' real x-terminal-emulator: ' real.log
+      - name: Upload the screen of each app that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-screens
+          path: screens/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Browser E2E of the built generator (headless Chromium, 1440px and 390px), served with the
   # site's security headers (dist/_headers) and checked with axe-core. Playwright and axe-core
