@@ -28,16 +28,14 @@ const viewports = {
   mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
 };
 // axe-core checks it cannot decide by itself, accepted only for these reasons (axe's message keys):
-// color contrast of a text box that another box overlaps, only in a dialog (elmPartiallyObscuring); of text
-// where the pinned 설정 진행 window lies over the right column's content that scrolled under it, on either side
-// (bgOverlap, elmPartiallyObscured, elmPartiallyObscuring: the text under it is not seen, the window is opaque);
-// of text of non-letter glyphs only, only in aria-hidden decorations (nonBmp); and of text over the blurred band
+// color contrast of a text box that another box overlaps, only in a dialog (elmPartiallyObscuring); of text of
+// non-letter glyphs only, only in aria-hidden decorations (nonBmp); and of text over the blurred band
 // behind the top bar, only inside the top bar (pseudoContent: the .topbar::before band on wide screens; the theme
 // menu is a popover in that bar, drawn in the top layer on its own --surface, which axe does not know). The
 // contrast of every text and background color pair of both themes is measured by
 // tests/theme-tokens.test.mjs (numbers in docs/UI_THEME.md). Any other undecided check, reason or place fails.
 const AXE_NEEDS_REVIEW = {
-  'color-contrast':node => ({elmPartiallyObscuring:node.place === 'dialog' || node.pinned, elmPartiallyObscured:node.pinned, bgOverlap:node.pinned, nonBmp:node.hidden, pseudoContent:node.place === 'topbar'})[node.reason] === true,
+  'color-contrast':node => ({elmPartiallyObscuring:node.place === 'dialog', nonBmp:node.hidden, pseudoContent:node.place === 'topbar'})[node.reason] === true,
 };
 // A template list for the template flow (three agents, and one without common instructions); the shipped list is tested as it ships.
 const FIXTURE_TEMPLATES = [
@@ -173,12 +171,14 @@ async function emulateScheme(page, scheme) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))));
 }
 
-/** Runs `check` with the viewport narrowed to `width` (same height), then restores the viewport. */
-async function atWidth(page, width, check) {
+/** Runs `check` with the viewport at `width` x `height`, then restores the viewport. */
+async function atSize(page, width, height, check) {
   const size = page.viewportSize();
-  await page.setViewportSize({width, height:size.height});
+  await page.setViewportSize({width, height});
   try { await check(); } finally { await page.setViewportSize(size); }
 }
+/** The same at `width` only (same height). */
+const atWidth = (page, width, check) => atSize(page, width, page.viewportSize().height, check);
 
 // Measured against the configured width: with mobile emulation Chromium widens the layout
 // viewport (innerWidth) to fit content that overflows, so innerWidth alone hides the problem.
@@ -329,7 +329,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#file-tree .tree-root').textContent(), '프로젝트 이름/');
         // The drawn +/− markers are not read: folder disclosures are named by the folder only.
         assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/']);
-        // Every window title chip sits on its own window's top border (설정 진행 too, pinned or not).
+        // Every window title chip sits on its own window's top border.
         assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.panel-title')].filter(item => item.checkVisibility()).filter(item => {
           const chip = item.getBoundingClientRect(), panel = item.closest('.panel').getBoundingClientRect();
           return Math.abs(chip.top + chip.height / 2 - panel.top) > 3 || chip.left < panel.left || chip.right > panel.right;
@@ -405,14 +405,70 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    if (label === 'desktop') test('the right column: 설정 진행 is a window pinned under the top bar, the rest flows with the page and is never cut, focus stops clear of 설정 진행, and a click on blank space draws no frame', async t => {
+    if (label === 'desktop') test('the columns: 설정 진행 is pinned in a column of its own and nothing passes under it, so ZIP 다운로드 is never covered; the rest flows with the page and is never cut, focus stops clear of the top bar, and a click on blank space draws no frame', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         await fillCustom(page, {os:'macos', name:'column-app', count:4});
-        await page.evaluate(() => scrollTo(0, 0));
-        // At rest 설정 진행 starts on the same line as 01 개발 OS.
-        assert.equal(await page.evaluate(() => document.querySelector('#progress-panel').getBoundingClientRect().top - document.querySelector('#os-section').getBoundingClientRect().top), 0, '설정 진행 and 01 개발 OS start on one line');
-        // No scroll box and no faded edge in the column (the wallpaper strip over 설정 진행 is decoration): the whole file tree shows.
+        // Scrolls the whole page in 40px steps. At every step: 설정 진행's top against where it should be (`pinned`: at rest,
+        // then stuck 84px down, its title chip clear of the top bar and the whole window on screen; otherwise moving with
+        // the page), every window that touches it, and every point of ZIP 다운로드 on screen below the top bar that a
+        // pointer would not hit (the last pixel row is left out: elementFromPoint finds nothing on its lower half).
+        const scan = pinned => page.evaluate(sticks => {
+          const box = item => item.getBoundingClientRect(), panel = document.querySelector('#progress-panel'), zip = document.querySelector('#download-zip');
+          const others = [...document.querySelectorAll('.panel')].filter(item => item !== panel), found = {steps:0, zipSeen:0, moved:[], touching:[], covered:[], cut:[]}, chip = document.querySelector('#progress-heading');
+          scrollTo(0, 0);
+          const rest = box(panel).top, zipRest = box(zip).top;
+          for (let y = 0; y <= document.documentElement.scrollHeight - innerHeight; y += 40, found.steps++) {
+            scrollTo(0, y);
+            const at = box(panel), button = box(zip), bar = Math.max(0, box(document.querySelector('.topbar')).bottom);
+            if (Math.abs(at.top - (sticks ? Math.max(84, rest - y) : rest - y)) > 1 || Math.abs(button.top - (zipRest - y)) > 1) found.moved.push([y, Math.round(at.top), Math.round(button.top)]);
+            if (sticks && (at.bottom > innerHeight || box(chip).top < bar - 1)) found.cut.push([y, Math.round(box(chip).top), Math.round(at.bottom)]);
+            for (const item of others) { const other = box(item); if (other.left < at.right && at.left < other.right && other.top < at.bottom && at.top < other.bottom) found.touching.push([y, item.id || item.className]); }
+            for (const px of [button.left + 24, button.left + button.width / 2, button.right - 24]) for (const py of [button.top + 2, button.top + button.height / 2, button.bottom - 2]) {
+              if (py <= bar || py >= innerHeight - 1) continue;
+              found.zipSeen++;
+              const hit = document.elementFromPoint(px, py);
+              if (hit !== zip) found.covered.push([y, Math.round(px), Math.round(py), hit?.id || hit?.className || hit?.tagName]);
+            }
+          }
+          scrollTo(0, 0);
+          return {...found, steps:found.steps > 5, zipSeen:found.zipSeen > 9};
+        }, pinned);
+        const clean = {steps:true, zipSeen:true, moved:[], touching:[], covered:[], cut:[]};
+        /** At the top of the page, where the windows start: [left, top] of 설정 진행, 01 개발 OS and ZIP 미리보기; and list lines of 설정 진행 whose mark left its name's line. */
+        const places = () => page.evaluate(() => (scrollTo(0, 0), {
+          ...Object.fromEntries([['progress', '#progress-panel'], ['steps', '#os-section'], ['files', '.export-panel']].map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, [Math.round(box.left), Math.round(box.top)]]; })),
+          position:getComputedStyle(document.querySelector('#progress-panel')).position,
+          broken:[...document.querySelectorAll('.progress-list li')].filter(item => Math.abs(item.querySelector('.progress-name').getBoundingClientRect().bottom - item.querySelector('.progress-mark').getBoundingClientRect().bottom) > 4).map(item => item.id),
+        }));
+        // Three columns, from the narrowest width that has them: 설정 진행, the steps and the files start on one line, left to right.
+        for (const [width, height] of [[1440, 900], [1920, 1080], [1280, 720], [1181, 700]]) await atSize(page, width, height, async () => {
+          assert.deepEqual(await scan(true), clean, `three columns at ${width}x${height}`);
+          const {progress, steps, files, position, broken} = await places();
+          assert.deepEqual([position, broken, progress[1] === steps[1], files[1] === steps[1], progress[0] < steps[0], steps[0] < files[0]], ['sticky', [], true, true, true, true], `three columns at ${width}px`);
+          await assertNoHorizontalOverflow(page, `three columns at ${width}px`);
+        });
+        // The page is wider than its content at 1920px: the top bar, the windows and the bottom bar share its two edges.
+        await atSize(page, 1920, 1080, async () => assert.deepEqual(await page.evaluate(() => {
+          const edge = (selector, side) => Math.round(document.querySelector(selector).getBoundingClientRect()[side]);
+          return {left:['.bar-left', '#progress-panel', '.bottom-bar'].map(item => edge(item, 'left') - edge('.intro', 'left')), right:['.top-actions', '.export-panel', '.bottom-bar'].map(item => edge(item, 'right') - edge('.intro', 'right')), margin:edge('.intro', 'left') > 100};
+        }), {left:[0, 0, 0], right:[0, 0, 0], margin:true}));
+        // One column: the steps, 설정 진행, then the files.
+        await atSize(page, 760, 900, async () => {
+          assert.deepEqual(await scan(false), clean, 'one column at 760px');
+          assert.deepEqual(await page.evaluate(() => {
+            const [steps, progress, files] = ['.editor-column', '#progress-panel', '.export-column'].map(selector => document.querySelector(selector).getBoundingClientRect());
+            return {order:steps.bottom < progress.top && progress.bottom < files.top, left:steps.left === progress.left && progress.left === files.left};
+          }), {order:true, left:true}, 'one column at 760px');
+        });
+        // Two columns: 설정 진행 is the first window of the right column and moves with the page.
+        for (const width of [1180, 1000, 761]) await atSize(page, width, 900, async () => {
+          assert.deepEqual(await scan(false), clean, `two columns at ${width}px`);
+          const {progress, steps, files, position, broken} = await places();
+          assert.deepEqual([position, broken, progress[1] === steps[1], progress[0] === files[0], progress[0] > steps[0], files[1] > progress[1]], ['relative', [], true, true, true, true], `two columns at ${width}px`);
+          await assertNoHorizontalOverflow(page, `two columns at ${width}px`);
+        });
+        // No scroll box and no faded edge in the right column: the whole file tree shows.
         assert.deepEqual(await page.evaluate(() => {
           const column = document.querySelector('.export-column'), all = [column, ...column.querySelectorAll('*')];
           const name = item => item.id || item.className || item.tagName;
@@ -423,45 +479,16 @@ for (const [label, options] of Object.entries(viewports)) {
             tree:[getComputedStyle(tree).maxHeight, tree.scrollHeight <= tree.clientHeight + 1, tree.querySelectorAll('li').length],
           };
         }), {scrollers:[], masked:[], tree:['none', true, 15]});
-        // Scrolled, 설정 진행 stays whole under the top bar and on top of what passes under it; ZIP 다운로드 moves with the page.
-        const pinned = () => page.evaluate(() => {
-          const panel = document.querySelector('#progress-panel'), box = panel.getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect();
-          const title = document.querySelector('#progress-title').getBoundingClientRect(), hit = document.elementFromPoint(title.left + 4, title.top + title.height / 2);
-          // From the top of the screen down to the window (under the top bar too) the topmost thing that is not the
-          // top bar is the wallpaper strip, never what scrolls under 설정 진행: checked every 2px at both ends and the middle.
-          const gap = [];
-          for (const x of [box.left + 16, box.left + box.width / 2, box.right - 16]) for (let y = 0; y < box.top; y += 2) {
-            const under = document.elementsFromPoint(x, y).find(item => !item.closest('.topbar'));
-            if (!panel.contains(under)) gap.push([Math.round(x), y, under?.id || under?.className || under?.tagName]);
-          }
-          // The corner notches outside the window's rounded top corners are the strip too, not what scrolls under it.
-          const notch = [box.left + 2, box.right - 2].map(x => document.elementFromPoint(x, box.top + 2)?.className);
-          return {top:box.top, belowBar:box.top - 14 >= bar.bottom - 1, onTop:panel.contains(hit), gap, notch, pinned:panel.dataset.pinned, cover:getComputedStyle(document.querySelector('.progress-cover')).display,
-            zip:Math.round(document.querySelector('#download-zip').getBoundingClientRect().top)};
-        });
-        // data-pinned follows the scroll event, which comes with the next frame: every read after a scroll waits for it.
-        const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-        await page.evaluate(() => scrollTo(0, 0));
-        await settle();
-        const rest = await pinned();
-        // At rest the strip is not drawn: the space and the panel shadows above the window stay as they are.
-        assert.deepEqual([rest.pinned, rest.cover], ['false', 'none'], 'no strip at rest');
-        for (const y of [500, 650, 800, 1100]) {
-          await page.evaluate(value => scrollTo(0, value), y);
-          await settle();
-          const now = await pinned();
-          assert.deepEqual([now.top, now.belowBar, now.onTop, now.gap, now.notch, now.pinned, now.cover], [84, true, true, [], ['progress-cover', 'progress-cover'], 'true', 'block'], `pinned at scrollY ${y}`);
-          assert.ok(Math.abs(now.zip - (rest.zip - y)) <= 1, `ZIP 다운로드 flows with the page at scrollY ${y}`);
-        }
-        // A control reached by focus from anywhere on the page stops below 설정 진행, not behind it.
-        for (const [selector, scroll] of [['#preview-package', 2400], ['#file-tree summary', 2400], ['#download-zip', 2400], ['#copy-command', 2400], ['#download-zip', 0]]) {
-          await page.evaluate(value => scrollTo(0, value), scroll);
+        // A control reached by focus stops below the top bar, not behind it: from far down the page, and when it was on
+        // screen already but under the bar (10px from the top; the browser centers only what is off screen).
+        for (const selector of ['#preview-package', '#file-tree summary', '#download-zip', '#copy-command']) for (const start of ['far down', 'under the bar']) {
+          await page.evaluate(([target, far]) => { document.activeElement.blur(); scrollTo(0, 2400); if (!far) scrollBy(0, document.querySelector(target).getBoundingClientRect().top - 10); }, [selector, start === 'far down']);
           await page.locator(selector).first().focus();
           assert.deepEqual(await page.evaluate(() => {
-            const item = document.activeElement, box = item.getBoundingClientRect(), panel = document.querySelector('#progress-panel').getBoundingClientRect();
+            const item = document.activeElement, box = item.getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect();
             const found = document.elementFromPoint(box.left + Math.min(20, box.width / 2), box.top + box.height / 2);
-            return {clear:box.top - 6 >= panel.bottom || box.bottom + 6 <= panel.top, hit:found === item || item.contains(found), inside:box.bottom + 6 <= innerHeight};
-          }), {clear:true, hit:true, inside:true}, `${selector} from scrollY ${scroll}`);
+            return {clear:box.top - 6 >= bar.bottom, hit:found === item || item.contains(found), inside:box.bottom + 6 <= innerHeight};
+          }), {clear:true, hit:true, inside:true}, `${selector} ${start}`);
         }
         // Blank space: a click focuses the skip-link target (#builder-workspace) and the next key makes that focus
         // "visible", which drew the browser's own light-blue ring around the whole workspace. It draws nothing now.
@@ -470,24 +497,20 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.mouse.click(column.x - 10, 450);
         await page.keyboard.press('ArrowDown');
         assert.deepEqual(await page.evaluate(() => { const item = document.activeElement, style = getComputedStyle(item); return [item.id, item.matches(':focus-visible'), style.outlineStyle, style.borderStyle, style.boxShadow]; }), ['builder-workspace', true, 'none', 'none', 'none']);
-        // Pinned on a common laptop screen too, with ZIP 다운로드 reachable below it.
-        await page.setViewportSize({width:1280, height:720});
-        await page.evaluate(() => scrollTo(0, 900));
-        await settle();
-        assert.deepEqual(await pinned().then(now => [now.top, now.gap, now.notch]), [84, [], ['progress-cover', 'progress-cover']]);
-        await page.locator('#download-zip').focus();
-        assert.equal(await page.evaluate(() => { const box = document.activeElement.getBoundingClientRect(); return box.top - 6 >= document.querySelector('#progress-panel').getBoundingClientRect().bottom && box.bottom + 6 <= innerHeight; }), true, 'ZIP 다운로드 below 설정 진행 at 1280x720');
-        // A low screen (a phone in landscape, or desktop zoom) has no room under 설정 진행, so nothing sticks there:
-        // the focused ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
+        // A low screen (a phone in landscape, or desktop zoom): nothing sticks, with two columns or three. The focused
+        // ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
+        const sticky = () => page.evaluate(() => ['#progress-panel', '.topbar'].map(selector => getComputedStyle(document.querySelector(selector)).position));
+        await atSize(page, 1280, 600, async () => assert.deepEqual(await sticky(), ['relative', 'static'], 'nothing sticks at 1280x600'));
         await page.setViewportSize({width:844, height:390});
         await page.locator('#preview-package').focus();
         await page.keyboard.press('Tab');
         for (let step = 0; step < 40 && await focusedId(page) !== 'download-zip'; step++) await page.keyboard.press('Tab');
         assert.equal(await focusedId(page), 'download-zip');
-        assert.deepEqual(await page.evaluate(() => {
-          const zip = document.querySelector('#download-zip'), box = zip.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return {progress:getComputedStyle(document.querySelector('#progress-panel')).position, bar:getComputedStyle(document.querySelector('.topbar')).position, shown:box.top - 6 >= 0 && box.bottom + 6 <= innerHeight && found === zip};
-        }), {progress:'relative', bar:'static', shown:true});
+        assert.deepEqual(await sticky(), ['relative', 'static'], 'nothing sticks at 844x390');
+        assert.equal(await page.evaluate(() => {
+          const zip = document.querySelector('#download-zip'), box = zip.getBoundingClientRect();
+          return box.top - 6 >= 0 && box.bottom + 6 <= innerHeight && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === zip;
+        }), true, 'the focused ZIP 다운로드 is wholly on screen at 844x390');
         assertCleanRun(observer);
       });
     });
@@ -1011,7 +1034,7 @@ for (const [label, options] of Object.entries(viewports)) {
           const island = document.querySelector('.bar-left').getBoundingClientRect();
           return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
         }), true, `the workspaces fit their island at ${width}px`));
-        // Desktop: 설정 진행 is pinned under the top bar, so while the last field has focus it (4/4) is in view and is
+        // Desktop: 설정 진행 is pinned in its own column, so while the last field has focus it (4/4) is in view and is
         // what a pointer there would hit.
         if (label === 'desktop') {
           await page.locator('#model-C').focus();

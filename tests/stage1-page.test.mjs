@@ -72,8 +72,10 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(html,/<fieldset class="choice-group" aria-describedby="count-error"><legend>담당 에이전트 수<\/legend>/);
   assert.ok(at('mode-error')>at('mode-custom')&&at('mode-error')<at('template-pane'));
   assert.ok(at('count-error')>at('count-4')&&at('count-error')<at('role-cards'));
-  // 설정 진행 is the top of the right column: a heading and a plain list, not a live region. ZIP 다운로드 starts unavailable.
-  assert.ok(at('progress-panel')>at('agents-section')&&at('progress-panel')<at('file-tree'));
+  // 설정 진행 stands after the steps and outside the right column, so on wide screens it can have a column of its own (pinned in
+  // the right column it covered ZIP 다운로드): a heading and a plain list, not a live region. ZIP 다운로드 starts unavailable.
+  const rightColumn=html.indexOf('<aside class="export-column" aria-label="ZIP 미리보기와 시작 안내">');
+  assert.ok(at('progress-panel')>at('agents-section')&&at('progress-agents')<rightColumn&&rightColumn<at('file-tree'));
   assert.match(html,/<h2 class="panel-title" id="progress-heading">설정 진행<\/h2>/);
   const progress=/<section class="progress-panel[\s\S]*?<\/section>/.exec(html)[0];
   assert.doesNotMatch(progress,/role="(?!list")|aria-live/);
@@ -83,7 +85,7 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(html,/<fieldset id="template-list"[^>]*aria-describedby="template-error"/);
   // The model select replaced the old suggestion list.
   assert.doesNotMatch(html,/<datalist|claude-model-aliases/);
-  // The right column: 설정 진행, ZIP 미리보기, 시작 안내 (its 다음 할 일 chip shows only after a download).
+  // The right column: ZIP 미리보기, 시작 안내 (its 다음 할 일 chip shows only after a download).
   assert.match(html,/<h2 class="panel-title" id="package-heading">ZIP 미리보기<\/h2>/);
   assert.doesNotMatch(html,/가져갈 파일|담당 설정|담당 수/);
   assert.match(html,/<li id="step-windows">담당 에이전트 수만큼 새 창이 열리고/);
@@ -102,6 +104,11 @@ test('the page has the stage-1 sections in order and every control the controlle
   // Native dialogs named by their headings (Escape closes them).
   assert.match(html,/<dialog id="guide-dialog" aria-labelledby="guide-dialog-title">/);
   assert.match(html,/<dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title">/);
+});
+
+test('the page, the top bar and the theme menu (where it cannot hang on its button) share one content width',()=>{
+  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
+  for(const rule of [/^main\{max-width:calc\(var\(--page\) \+ 32px\);/m,/^\.topbar\{[^}]*padding:14px max\(16px,calc\(\(100% - var\(--page\)\) \/ 2\)\) 12px\}/m,/^\.theme-menu\{[^}]*right:max\(16px,calc\(\(100vw - var\(--page\)\) \/ 2\)\);/m])assert.match(css,rule);
 });
 
 test('the decorations are hidden from screen readers, every drawn mark has empty alternative text, and nothing moves (docs/UI_THEME.md)',()=>{
