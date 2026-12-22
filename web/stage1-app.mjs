@@ -406,7 +406,7 @@ function renderNextSteps(){
   // "터미널에서 열기" comes with Windows Terminal (Windows 11); the address bar works on Windows 10 too.
   setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
     :mac?['Terminal이나 Ghostty를 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 그 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
-    :linux?['압축을 풀면 생긴 ',{code:folder},' 폴더를 파일 관리자에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고릅니다. 그런 메뉴가 없으면 터미널을 열고 ',{code:'cd '},'(끝에 공백)를 입력한 뒤 폴더를 그 창에 끌어다 놓고 Enter를 누르면 됩니다.']
+    :linux?['압축을 풀면 생긴 ',{code:folder},' 폴더를 파일 관리자에서 오른쪽 클릭해 "터미널에서 열기"를 고릅니다(없으면 그 폴더를 열고 빈 곳을 오른쪽 클릭). 그런 메뉴가 없으면 터미널을 열고 ',{code:'cd '},'(끝에 공백)를 입력한 뒤 폴더를 그 창에 끌어다 놓고 Enter를 누르면 됩니다.']
     :['압축을 풀면 생긴 ',{code:folder},' 폴더에서 터미널을 엽니다.']);
   $('step-run-cmd').hidden=!windows;
   setParts($('step-checks'),ids.length===1

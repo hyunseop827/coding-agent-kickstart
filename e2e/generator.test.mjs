@@ -1209,7 +1209,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(name, `리눅스 ${label}.zip`);
         const {folder} = await assertStageOneZip(page, files);
         assert.match(await page.locator('#step-unzip').textContent(), /파일 관리자에서 오른쪽 클릭해 압축을 풉니다/);
-        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더를 파일 관리자에서 열고`));
+        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더를 파일 관리자에서 오른쪽 클릭해 "터미널에서 열기"를 고릅니다`));
         assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on Linux');
         assert.match(await page.locator('#step-windows').textContent(), /새 터미널 창이 2개 열리고\(\.\/workflow를 실행한 터미널 앱의 창\./);
         assert.match(files.get(`${folder}/README-workflow.md`).toString('utf8'), /^# .* — 작업 폴더 안내 \(Linux\)\n/);

@@ -92,7 +92,7 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   // Linux: the windows open one after another in the terminal ./workflow runs in, whatever the folder name; a window that
   // does not open has a command to paste. A window script ends in .sh; how an ended window looks is up to the terminal.
   assert.match(linux,/\(Linux\)/);
-  assert.match(linux,/\n1\. 이 폴더에서 터미널을 엽니다\. 파일 관리자에서 이 폴더를 열고 빈 곳을 오른쪽 클릭해 "터미널에서 열기"\(파일 관리자마다 이름이 조금 다릅니다\)를 고르거나, 터미널을 열고 `cd `\(끝에 공백 하나\)를 입력한 뒤 이 폴더를 그 창으로 끌어다 놓고 Enter를 누르면 됩니다\. 담당 창은 `\.\/workflow`를 실행한 터미널 앱에서 열립니다\. 실행기가 모르는 앱이면\(편집기 안의 터미널, tmux 등\) 시스템의 기본 터미널에서 엽니다\.\n/);
+  assert.match(linux,/\n1\. 이 폴더에서 터미널을 엽니다\. 파일 관리자에서 이 폴더를 오른쪽 클릭해 "터미널에서 열기"\(파일 관리자마다 이름이 조금 다르고, 없으면 폴더를 열고 빈 곳을 오른쪽 클릭\)를 고르거나, 터미널을 열고 `cd `\(끝에 공백 하나\)를 입력한 뒤 이 폴더를 그 창으로 끌어다 놓고 Enter를 누르면 됩니다\. 담당 창은 `\.\/workflow`를 실행한 터미널 앱에서 열립니다\. 실행기가 모르는 앱이면\(편집기 안의 터미널, tmux 등\) 시스템의 기본 터미널에서 엽니다\.\n/);
   assert.match(linux,/\n4\. 담당 수만큼 새 터미널 창이 차례로 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다\. 각 담당은/);
   assert.match(linux,/`permission denied`가 나올 때:\*\* .*`sh workflow`로 실행하거나, `chmod \+x workflow`/);
   assert.ok(linux.includes("- **담당 창이 열리지 않을 때:** 실행기는 담당마다 창이 실제로 열렸는지 확인하고, 확인하지 못한 담당은 그 담당을 시작하는 명령(`sh '…/.workflow/runtime/start/<ID>.sh'`)을 보여 줍니다. 담당마다 새 터미널 창이나 탭을 열고 그 명령을 붙여 넣으세요. 터미널 앱을 찾지 못했을 때와 화면이 없는 곳(SSH, 데스크톱 없는 서버, WSL 등)에서 실행했을 때도 같습니다.\n"));

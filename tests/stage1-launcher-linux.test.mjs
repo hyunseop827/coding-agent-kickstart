@@ -38,6 +38,7 @@ const COMMANDS={
   lxterminal:file=>['--no-remote','-e','/bin/sh',file],
   qterminal:()=>['-e','/bin/sh','$workflow_file'],
   'cosmic-term':file=>['-e','/bin/sh',file],
+  velocitty:file=>['--new-window','--','/bin/sh',file],
   tilix:file=>['--new-process','-e','/bin/sh '+sq(file)],
   terminator:file=>['-u','-x','/bin/sh',file],
   ghostty:file=>['-e','/bin/sh',file],
@@ -141,7 +142,8 @@ test('the terminal app is the first known one above ./workflow in the process tr
   // The kernel cuts a process name at 15 characters: gnome-terminal-server, wezterm-mux-server.
   for(const [name,expected] of [['gnome-terminal-','gnome-terminal'],['ptyxis-agent','ptyxis'],['ptyxis','ptyxis'],['kgx','kgx'],['konsole','konsole'],['xfce4-terminal','xfce4-terminal'],
     ['mate-terminal','mate-terminal'],['ghostty','ghostty'],['kitty','kitty'],['alacritty','alacritty'],['foot','foot'],['wezterm-gui','wezterm'],['wezterm-mux-ser','wezterm'],['xterm','xterm'],
-    ['qterminal','qterminal'],['cosmic-term','cosmic-term'],['x-terminal-emul','x-terminal-emulator']])
+    ['lxterminal','lxterminal'],['qterminal','qterminal'],['cosmic-term','cosmic-term'],['velocitty','velocitty'],['tilix','tilix'],['terminator','terminator'],
+    ['x-terminal-emul','x-terminal-emulator']])
     for(const parents of [[name],['bash',name],['fish','sudo','odd (name) S 1 x',name,'systemd']]){
       under(s,parents);
       assert.equal(terminalOf(s),expected,parents.join(' < '));
@@ -212,7 +214,7 @@ test('each terminal app is asked for a window in its own way; the window runs th
     for(const [index,id] of ['A','B'].entries()){
       const [detach,terminal,cli]=after.slice(index*3,index*3+3),args=command(windowFile(s.real,id),id);
       assert.deepEqual(detach.args,['-f',name,...args],name);
-      assert.deepEqual([terminal.args,terminal.cwd,terminal.tty],[args,s.real,'no'],name);
+      assert.deepEqual([terminal.args,terminal.cwd,terminal.tty],[args,'/','no'],name);
       assert.deepEqual([cli.cwd,cli.args.at(-1).slice(0,16)],[s.real,'You are agent '+id+'.'],name);
       for(const call of [terminal,cli]){
         for(const variable of POSIX_ENV_VARS)assert.equal(call.env[variable],'<unset>',name+' '+variable);
@@ -224,9 +226,28 @@ test('each terminal app is asked for a window in its own way; the window runs th
   // What tmux, screen and an editor set for their own terminal does not reach the new windows; the display does.
   const records=readFileSync(s.log,'utf8').split('---\n');
   assert.ok(records.some(text=>text.includes('envline=DISPLAY=:0')));
+  // Nor does the variable that hands the window file to some apps reach the CLI.
+  assert.ok(records.some(text=>/^envline=workflow_file=/m.test(text)));
+  for(const text of records)if(/^tool=(?:claude|codex)$/m.test(text))assert.doesNotMatch(text,/^envline=workflow_file=/m);
   for(const name of Object.keys(terminalMarks))assert.doesNotMatch(records.join(''),new RegExp('^envline='+name+'=','m'));
   assert.equal(statSync(windowFile(s.real,'A')).mode&0o777,0o700);
   assert.deepEqual(tree(path.join(s.root,'.workflow/runtime')),['start/','start/A.opened','start/A.sh','start/B.opened','start/B.sh']);
+});
+
+test('what the user exported under a name that the script uses never reaches a window with the value of the script',{skip},t=>{
+  const s=project(t,{state:{count:4,clis:['claude','codex','codex','codex'],models:['opus','','','']},parents:['konsole'],stubs:{terminals:{konsole:'runs'}}});
+  const script=readFileSync(path.join(s.root,'workflow'),'utf8');
+  const names=new Set([...script.matchAll(/(?:^|[\s;({])([A-Za-z_]\w*)=/gm),...script.matchAll(/\b(?:for|read -r) ([A-Za-z_]\w*)/g)].map(match=>match[1]));
+  assert.ok(['MODEL','L4','name','id','workflow_file'].every(name=>names.has(name)));
+  names.delete('IFS');
+  for(const shell of SHELLS){
+    const before=calls(s.log).length,result=run(s,{shell,env:{...s.env,...Object.fromEntries([...names].map(name=>[name,'from-user']))}});
+    assert.deepEqual([result.status,result.stderr],[0,''],shellName(shell)+'\n'+result.stdout);
+    assert.equal(calls(s.log).length,before+12);
+  }
+  const clis=readFileSync(s.log,'utf8').split('---\n').filter(text=>/^tool=(?:claude|codex)$/m.test(text));
+  assert.equal(clis.length,SHELLS.length*4);
+  for(const text of clis)for(const [,name,value] of text.matchAll(/^envline=(\w+)=(.*)$/gm))if(names.has(name))assert.equal(value,'from-user',name);
 });
 
 test('a window that does not open: no more are tried, and each remaining agent gets a command that starts it',{skip},t=>{
@@ -305,7 +326,7 @@ test('a window whose CLI ends with 0 ends; any other status leaves the notice, w
     const s=project(t,{state:{count:1,clis:['codex']},stubs:{windowStatus:status},parents:['xterm']}),label=shellName(shell)+' '+status;
     assert.equal(run(s,{env:{...s.env,SHELL:s.shell}}).status,0,label);
     const before=calls(s.log).length,file=windowFile(s.real,'A');
-    const window=spawnSync(shell??file,shell?[file]:[],{cwd:'/',env:{...s.env,SHELL:s.shell},encoding:'utf8'});
+    const window=spawnSync(shell??file,shell?[file]:[],{cwd:'/',env:s.env,encoding:'utf8'});
     assert.deepEqual([window.status,window.stderr],[0,''],label);
     const notice=`\nCLI가 끝났습니다(종료 코드 ${status}). 이 담당을 다시 시작하려면 .workflow/runtime/start/A.sh 를, 창을 끝내려면 exit 를 입력하세요.\n`;
     assert.equal(window.stdout,'\x1b]0;Workflow A\x07'+(status?notice:''),label);
@@ -328,7 +349,7 @@ test('with a terminal: the setup session runs here first, then the windows open'
 // Only on Linux: the real /proc, setsid and sleep. A script named like a terminal app is its own process name, so the
 // launcher it starts finds it above itself. The build that deploys the site runs this too, so what a build container
 // may lack skips the test instead of failing it.
-const realSkip=process.platform!=='linux'?'Linux only':!hostTool('setsid')?'setsid is not installed'
+const realSkip=process.platform!=='linux'?'Linux only':!hostTool('setsid')||spawnSync(hostTool('setsid'),['-f','true']).status!==0?'setsid -f is not installed'
   :!/^SigIgn:/m.test(readFileSync('/proc/self/status','utf8'))?'/proc shows no signal masks here':false;
 test('on Linux: found through the real /proc, the window is detached from the launcher and does not ignore Ctrl+C',{skip:realSkip},async t=>{
   const s=project(t,{state:{count:2,clis:['codex','codex']}}),file=path.join(s.root,'workflow');
@@ -338,7 +359,7 @@ test('on Linux: found through the real /proc, the window is detached from the la
   writeFileSync(path.join(s.bin,'codex'),`#!/bin/sh\n{ readlink /proc/self/cwd; grep SigIgn /proc/$$/status; IFS= read -r stat < /proc/$$/stat; echo "$stat"; echo end; } > ${sq(s.dir)}/window.$$\n${sq(hostTool('sleep'))} 2\n`);
   symlinkSync(hostTool('readlink'),path.join(s.bin,'readlink'));
   const konsole=path.join(s.bin,'konsole');
-  writeFileSync(konsole,`#!/bin/sh\ncase $1 in\n  -e) shift; exec "$@" ;;\n  start) ./workflow --dry-run; ./workflow; echo "status $?" ;;\nesac\n`);
+  writeFileSync(konsole,`#!/bin/sh\ncase $1 in\n  --separate) shift 2; exec "$@" ;;\n  start) ./workflow --dry-run; ./workflow; echo "status $?" ;;\nesac\n`);
   chmodSync(konsole,0o755);
   const result=spawnSync(konsole,['start'],{cwd:s.root,env:s.env,encoding:'utf8',timeout:60000});
   assert.match(result.stdout,/^terminal=konsole$/m,result.stdout+result.stderr);
@@ -359,17 +380,27 @@ test('on Linux: found through the real /proc, the window is detached from the la
 
 // Only in the CI job `linux`: the real terminal apps named in WORKFLOW_TEST_TERMINALS, on a virtual screen, with fake
 // CLIs. ./workflow is started inside the app, as a user would, so the search, the command line of the app and the
-// windows are all real. For x-terminal-emulator it is started outside any terminal: then the app behind it is used.
+// windows are all real. The two default terminals are used when it is started outside any terminal.
 const APPS=process.platform==='linux'?(process.env.WORKFLOW_TEST_TERMINALS??'').split(' ').filter(Boolean):[];
 const until=async(check,seconds)=>{
   for(const end=Date.now()+seconds*1000;Date.now()<end;await new Promise(done=>setTimeout(done,100))){const value=check();if(value)return value;}
   return null;
 };
 for(const app of APPS)test(`real ${app}: ./workflow inside it opens one window per agent there`,async t=>{
-  const dir=mkdtempSync(path.join(os.tmpdir(),'stage1-app-')),parent=path.join(dir,"한글 it's $HOME (1)"),bin=path.join(dir,'bin'),stop=path.join(dir,'stop');
+  // systemd, which starts what a ptyxis window runs, replaces ${NAME} and $$. xdg-terminal-exec hands it the path itself.
+  const folder=app==='xdg-terminal-exec'?"한글 it's $HOME (1)":"한글 it's $HOME ${HOME} $$ (1)";
+  const dir=mkdtempSync(path.join(os.tmpdir(),'stage1-app-')),parent=path.join(dir,folder),bin=path.join(dir,'bin'),stop=path.join(dir,'stop');
   mkdirSync(parent);mkdirSync(bin);
   const {root}=writeProject(parent,stage1State({os:'linux',context:'설명',clis:['claude','codex']})),real=realpathSync(root);
   mkdirSync(path.join(root,'.git'));
+  // The launcher asks the app behind this link. xdg-terminal-exec comes first, so this copy does not know it.
+  let shown=app;
+  if(app==='x-terminal-emulator'){
+    shown=path.basename(realpathSync(hostTool(app))).replace(/\.wrapper$/,'');
+    const file=path.join(root,'workflow'),text=readFileSync(file,'utf8');
+    assert.ok(text.includes(' in xdg-terminal-exec '+app));
+    writeFileSync(file,text.replace(' in xdg-terminal-exec '+app,' in '+app));
+  }
   // Each CLI notes what it got and the processes above it, and stays until the test ends.
   for(const cli of ['claude','codex']){
     writeFileSync(path.join(bin,cli),`#!/bin/sh
@@ -386,8 +417,9 @@ while [ ! -e ${sq(stop)} ]; do sleep 0.2; done
   const starter=path.join(dir,'start.sh');
   writeFileSync(starter,`cd ${sq(root)} && ./workflow > ${sq(dir)}/out 2>&1; echo "$?" > ${sq(dir)}/status; while [ ! -e ${sq(stop)} ]; do sleep 0.2; done\n`);
   const env={...process.env,PATH:bin+':'+process.env.PATH,CLAUDECODE:'1',KEEP_ME:'kept',workflow_file:starter};
-  const link=app==='x-terminal-emulator',shown=link?path.basename(realpathSync(hostTool(app))).replace(/\.wrapper$/,''):app;
-  const [command,...args]=link?['/bin/sh',starter]:[app,...COMMANDS[app](starter,'0')];
+  // Ubuntu's own choice is ptyxis; without the name of a desktop it takes any app.
+  if(app==='xdg-terminal-exec')env.XDG_CURRENT_DESKTOP='ubuntu:GNOME';
+  const [command,...args]=['xdg-terminal-exec','x-terminal-emulator'].includes(app)?['/bin/sh',starter]:[app,...COMMANDS[app](starter,'0')];
   const first=spawn(command,args,{env,detached:true,stdio:'ignore'});
   first.on('error',()=>{});
   t.after(async()=>{

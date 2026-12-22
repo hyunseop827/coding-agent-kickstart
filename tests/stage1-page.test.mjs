@@ -713,7 +713,7 @@ test('download lists what is missing in screen order and focuses it, then downlo
   await page.choose('os-linux');
   assert.equal(page.$('next-steps-os').textContent,'Linux에서 이렇게 시작합니다.');
   assert.equal(page.$('step-unzip').textContent,'받은 my-app.zip을 파일 관리자에서 오른쪽 클릭해 압축을 풉니다.');
-  assert.match(page.$('step-open').textContent,/^압축을 풀면 생긴 my-app 폴더를 파일 관리자에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고릅니다\. 그런 메뉴가 없으면 터미널을 열고 cd \(끝에 공백\)를 입력한 뒤/);
+  assert.match(page.$('step-open').textContent,/^압축을 풀면 생긴 my-app 폴더를 파일 관리자에서 오른쪽 클릭해 "터미널에서 열기"를 고릅니다\(없으면 그 폴더를 열고 빈 곳을 오른쪽 클릭\)\. 그런 메뉴가 없으면 터미널을 열고 cd \(끝에 공백\)를 입력한 뒤/);
   assert.match(page.$('step-windows').textContent,/^새 터미널 창이 2개 열리고\(\.\/workflow를 실행한 터미널 앱의 창\. 열지 못한 창이 있으면 대신 실행할 명령을 보여 줍니다\), 각 담당이/);
   assert.equal(page.$('step-run-cmd').hidden,true,'Linux has no cmd step');
   assert.doesNotMatch(['step-unzip','step-open','step-run','step-checks','step-windows'].map(id=>page.$(id).textContent).join(' '),/Finder|Ghostty|탐색기|PowerShell|Terminal/);
