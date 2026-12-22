@@ -24,7 +24,7 @@ const QUIT='Claude Code는 `/exit`, Codex는 `/quit`';
 // its Update now/Skip screen comes only without a prompt (docs/STAGE1_DESIGN.md 6). The notice may leave the screen when
 // Codex ends, so the user notes the command first. On Windows npm's command goes to cmd (PowerShell's default policy may
 // block npm's .ps1 shim) but the standalone installer's command starts with powershell and breaks in cmd.
-const codexUpdate=mac=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 알림에 나온 명령을 적어 두었다가, 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+(mac?'새 터미널 창에서 실행하세요.':'실행하세요. 명령이 `powershell`로 시작하면 PowerShell에서, 그 밖에는 cmd(명령 프롬프트)에서 실행합니다.');
+const codexUpdate=windows=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 알림에 나온 명령을 적어 두었다가, 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+(windows?'실행하세요. 명령이 `powershell`로 시작하면 PowerShell에서, 그 밖에는 cmd(명령 프롬프트)에서 실행합니다.':'새 터미널 창에서 실행하세요.');
 const TOPICS='목적, 사용자, 핵심 기능, 기술 스택·플랫폼, 제약, 현재 상태, 실행·검증 명령';
 const SHELL_WRITE='셸 명령(Set-Content, Add-Content, Out-File, >, >>)으로 쓰지 말고 파일 편집 도구(apply_patch)로 쓰세요.';
 const UTF8_READ='`Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요';
@@ -39,10 +39,12 @@ function agentTable(config,{model=false}={}){
   return head+config.agents.map(agent=>`| ${agent.id} | ${cell(agent.roleName)} | ${CLI_LABELS[agent.cli]} |${model?` ${agent.model?cell(agent.model):'CLI 기본값'} |`:''}`).join('\n')+'\n';
 }
 
-// How to see whether the two documents changed since they were read: macOS sh, or PowerShell / Git Bash on Windows.
+// How to see whether the two documents changed since they were read: BSD stat on macOS, GNU stat on Linux, or
+// PowerShell / Git Bash on Windows.
 function modifiedCheck(config){
   // Plain stat, not /usr/bin/stat: Claude Code runs the plain name without asking in its default mode (real CLI, 2026-10-18).
   if(config.os==='macos')return `\n  \`\`\`sh\n  stat -f '%m %N' ${DOCS}\n  \`\`\`\n\n  이 명령이 실패하면(다른 \`stat\`이 먼저 잡힌 경우) \`/usr/bin/stat\`으로 다시 실행하세요.\n`;
+  if(config.os==='linux')return `\n  \`\`\`sh\n  stat -c '%Y %n' ${DOCS}\n  \`\`\`\n`;
   return `\n  \`\`\`powershell\n  Get-Item -LiteralPath ${DOCS.replace(' ',', ')} | Select-Object Name, LastWriteTimeUtc\n  \`\`\`\n\n  Bash(Git Bash)에서는 \`stat -c '%Y %n' ${DOCS}\`입니다.\n`;
 }
 
@@ -121,7 +123,7 @@ ${LANGUAGE}
 export const claudeDocument=()=>'@AGENTS.md\n';
 
 export function readmeDocument(config){
-  const mac=config.os==='macos',multi=config.agents.length>1,folder=config.folderName;
+  const mac=config.os==='macos',linux=config.os==='linux',posix=mac||linux,multi=config.agents.length>1,folder=config.folderName;
   // Ghostty 1.3.1 cannot run a file under a non-ASCII path, so the launcher opens Terminal for this folder
   // when its name has such text; only the folders it is unpacked under are unknown here.
   const ghostty=mac&&!/[^ -~]/.test(folder);
@@ -129,31 +131,36 @@ export function readmeDocument(config){
     ?'Terminal 앱이나 Ghostty를 열고 이 폴더로 이동합니다. `cd `(끝에 공백 하나)를 입력하고 Finder에서 이 폴더를 그 창으로 끌어다 놓은 뒤 Return을 누르면 됩니다. '+(ghostty
       ?'담당 창은 `./workflow`를 실행한 앱에서 열립니다(Ghostty면 Ghostty, 그 밖의 앱은 Terminal). 다만 Ghostty 안의 tmux에서 실행했거나 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Terminal에서 열립니다(Ghostty가 그런 경로의 파일을 실행하지 못합니다).'
       :'담당 창은 Terminal에서 열립니다. 이 폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal에서 엽니다(Ghostty가 그런 경로의 파일을 실행하지 못합니다).')
+    :linux?'이 폴더에서 터미널을 엽니다. 파일 관리자에서 이 폴더를 열고 빈 곳을 오른쪽 클릭해 "터미널에서 열기"(파일 관리자마다 이름이 조금 다릅니다)를 고르거나, 터미널을 열고 `cd `(끝에 공백 하나)를 입력한 뒤 이 폴더를 그 창으로 끌어다 놓고 Enter를 누르면 됩니다. 담당 창은 `./workflow`를 실행한 터미널 앱에서 열립니다. 실행기가 모르는 앱이면(편집기 안의 터미널, tmux 등) 시스템의 기본 터미널에서 엽니다.'
     :'이 폴더에서 PowerShell을 엽니다. 탐색기에서 이 폴더를 열고 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나, 주소 표시줄에 `powershell`을 입력하고 Enter를 누르면 됩니다.';
-  const run=mac?'다음 명령을 실행합니다.\n\n   ```sh\n   ./workflow\n   ```'
+  const run=posix?'다음 명령을 실행합니다.\n\n   ```sh\n   ./workflow\n   ```'
     :'다음 명령을 실행합니다(PowerShell).\n\n   ```powershell\n   ./workflow\n   ```\n\n   cmd(명령 프롬프트)에서는 `workflow`를 입력합니다.';
   const context=multi
     ?'`.workflow/PROJECT_CONTEXT.md`가 비어 있으면 `누구와 정리할까요?`를 묻습니다. 설정한 담당 중에서 고르고, Enter만 누르면 A입니다. 고른 담당이 **지금 터미널에서** 프로젝트에 대해 질문하고 `.workflow/PROJECT_CONTEXT.md`를 씁니다. 정리가 끝나면 그 CLI를 종료하세요('+QUIT+'). 그러면 다음 단계로 넘어갑니다. 문서가 여전히 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`를 묻습니다. 설명이 이미 있으면 이 단계는 건너뜁니다.'
     :'`.workflow/PROJECT_CONTEXT.md`가 비어 있어도 따로 묻지 않습니다. 창에서 시작한 A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다.';
-  // macOS: the app ./workflow runs in (Ghostty, otherwise Terminal); Windows: the system's default terminal.
-  const windows=ghostty?'새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)':mac?'새 Terminal 창':'새 창(Windows 기본 터미널)';
-  const gitMissing=mac?'Git이 없으면 `xcode-select --install`로 Command Line Tools를 설치하면 Git도 함께 설치됩니다.':'Git이 없으면 Git for Windows를 설치하세요.';
-  const reopen=mac?'새 터미널 창':'새 PowerShell 창';
+  // macOS: the app ./workflow runs in (Ghostty, otherwise Terminal); Linux: the terminal it runs in, otherwise the
+  // system's default; Windows: the system's default terminal.
+  const windows=ghostty?'새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)':mac?'새 Terminal 창':linux?'새 터미널 창':'새 창(Windows 기본 터미널)';
+  const gitMissing=mac?'Git이 없으면 `xcode-select --install`로 Command Line Tools를 설치하면 Git도 함께 설치됩니다.':linux?'Git이 없으면 배포판의 패키지 관리자로 설치하세요(예: Ubuntu는 `sudo apt install git`).':'Git이 없으면 Git for Windows를 설치하세요.';
+  const reopen=posix?'새 터미널 창':'새 PowerShell 창';
+  // The file that starts one agent again (macOS and Linux; the launcher writes it).
+  const startFile='`.workflow/runtime/start/<ID>.'+(mac?'command':'sh')+'`';
   // Ghostty asks before it runs each window's file (Ghostty 1.3.1, every time).
   const allow=ghostty?' Ghostty에서 열 때는 Ghostty가 창마다 실행해도 되는지(`Allow Ghostty to execute "…"?`) 물으니 Allow를 누르세요.':'';
-  const trouble=mac?[
+  const trouble=posix?[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다. 이 명령은 되는데 찾지 못한다고 하면 셸 별칭(alias)으로만 등록된 경우입니다. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로(Claude Code는 `~/.local/bin/claude`, `~/.claude/local/claude`도 봅니다) 실행 파일이 있는 폴더를 PATH에 넣으세요.',
     '- **`permission denied`가 나올 때:** 압축을 푼 도구가 실행 권한을 남기지 않은 경우입니다. `sh workflow`로 실행하거나, `chmod +x workflow`를 한 번 실행한 뒤 `./workflow`를 실행하세요.',
-    '- **Terminal·Ghostty가 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱(Terminal 또는 Ghostty)이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 그 앱을 허용한 뒤 다시 실행하세요.',
+    ...(mac?['- **Terminal·Ghostty가 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱(Terminal 또는 Ghostty)이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 그 앱을 허용한 뒤 다시 실행하세요.']:[]),
+    ...(linux?['- **담당 창이 열리지 않을 때:** 실행기는 담당마다 창이 실제로 열렸는지 확인하고, 확인하지 못한 담당은 그 담당을 시작하는 명령(`sh \'…/.workflow/runtime/start/<ID>.sh\'`)을 보여 줍니다. 담당마다 새 터미널 창이나 탭을 열고 그 명령을 붙여 넣으세요. 터미널 앱을 찾지 못했을 때와 화면이 없는 곳(SSH, 데스크톱 없는 서버, WSL 등)에서 실행했을 때도 같습니다.']:[]),
     // Status 0 ends the window script, also for an unintended Ctrl+C on empty input (Codex: one press) or Codex's
-    // trust-screen Quit; a closed agent comes back only as a new conversation from its .command (docs/STAGE1_DESIGN.md 6).
+    // trust-screen Quit; a closed agent comes back only as a new conversation from its start file (docs/STAGE1_DESIGN.md 6).
     // Terminal keeps an ended window unless its profile closes on a clean shell exit (labels as in Terminal's Korean UI).
-    '- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다. Terminal은 설정에 따라 창이 닫히거나 `[프로세스 완료됨]`으로 남습니다(닫히게 하려면 Terminal 설정 → 프로필에서 `기본`으로 표시된 프로필을 고르고, 셸 탭의 `셸 종료 시:`에서 `셸이 완전히 종료된 경우에 닫기`를 고르세요. 영어 화면은 Profiles → Shell → When the shell exits → Close if the shell exited cleanly)'+(ghostty?'. Ghostty는 키를 한 번 더 누르면 닫힙니다.':'.')+' CLI를 끝내는 명령('+QUIT+') 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).',
-    // The window script leaves a shell only when the CLI ends with an error; its notice names the agent's .command.
+    '- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다'+(linux?'(터미널 앱에 따라 창이 닫히거나 끝난 채로 남습니다).':'. Terminal은 설정에 따라 창이 닫히거나 `[프로세스 완료됨]`으로 남습니다(닫히게 하려면 Terminal 설정 → 프로필에서 `기본`으로 표시된 프로필을 고르고, 셸 탭의 `셸 종료 시:`에서 `셸이 완전히 종료된 경우에 닫기`를 고르세요. 영어 화면은 Profiles → Shell → When the shell exits → Close if the shell exited cleanly)'+(ghostty?'. Ghostty는 키를 한 번 더 누르면 닫힙니다.':'.'))+' CLI를 끝내는 명령('+QUIT+') 말고도 입력이 비어 있을 때 Ctrl+C를 누르면(Claude Code는 두 번, Codex는 한 번) 정상 종료하고, Codex 폴더 신뢰 화면에서 `Quit`을 골라도 같습니다. 끝난 담당만 다시 열려면 새 터미널 창에서 이 폴더로 이동해 그 담당의 '+startFile+'를 실행하세요(새 대화로 시작합니다). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).',
+    // The window script leaves a shell only when the CLI ends with an error; its notice names the agent's start file.
     // That file run from the shell is the shell's child, so the restarted CLI comes back to the shell (docs/STAGE1_DESIGN.md 6).
-    '- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 끝내려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.',
+    '- **담당 창에 `CLI가 끝났습니다(종료 코드 N)`가 뜰 때:** 이 안내는 CLI가 오류로 끝났을 때 뜹니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 창은 이 폴더의 셸로 남습니다. 그 셸에서 안내대로 그 담당의 '+startFile+'를 실행하면 그 담당이 처음처럼 다시 시작합니다(`claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다). 창을 끝내려면 `exit`를 입력하세요. 다시 시작한 CLI는 정상 종료해도 창을 끝내지 않고 이 셸로 돌아오며, 또 오류로 끝나면 셸이 하나 더 생겨 `exit`를 한 번 더 입력해야 창이 끝납니다.',
     ...(ghostty?['- **Ghostty가 실행해도 되는지 물을 때:** Ghostty에서 실행하면 Ghostty가 담당 창을 열 때마다 `Allow Ghostty to execute "…"?`를 묻습니다. Allow를 누르세요. Cancel을 누르면 그 담당의 창은 열리지 않습니다. 그때는 새 터미널 창에서 이 폴더로 이동해 그 담당의 `.workflow/runtime/start/<ID>.command`를 실행하세요. 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행해도 됩니다(다시 실행하면 모든 담당 창이 새로 열립니다).']:[]),
-    ...(hasCodex(config)?[codexUpdate(mac)]:[]),
+    ...(hasCodex(config)?[codexUpdate(false)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ]:[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. cmd(명령 프롬프트)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다(PowerShell에서는 설치 방법에 따라 CLI가 스크립트 실행 정책 때문에 실행되지 않을 수 있습니다).',
@@ -162,7 +169,7 @@ export function readmeDocument(config){
     '- **폴더 경로에 `[` 또는 `]`가 있다고 멈출 때:** Windows PowerShell 5.1은 실행기 경로의 `[ ]`를 와일드카드로 읽어 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있어서, `workflow`가 PowerShell을 부르기 전에 멈춥니다. 바깥 폴더까지 포함한 경로에 `[ ]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요.',
     '- **폴더 경로가 `\\\\`로 시작한다고 멈출 때:** 네트워크 공유(`\\\\서버\\공유\\…`, 회사에서 문서 폴더를 공유로 옮겨 둔 경우 포함)나 WSL 폴더(`\\\\wsl.localhost\\…`)는 cmd가 현재 폴더로 쓸 수 없어 실행할 수 없습니다. `C:\\work`처럼 드라이브 문자로 시작하는 폴더로 이 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: `Z:`)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.',
     '- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.',
-    ...(hasCodex(config)?[codexUpdate(mac)]:[]),
+    ...(hasCodex(config)?[codexUpdate(true)]:[]),
     '- **다른 OS용 ZIP이라고 할 때:** 웹에서 개발 OS를 다시 골라 ZIP을 새로 받으세요.',
   ];
   const files=[
@@ -170,9 +177,9 @@ export function readmeDocument(config){
     ...(hasClaude(config)?['- `CLAUDE.md` — Claude Code가 `AGENTS.md`를 읽게 하는 한 줄(`@AGENTS.md`)']:[]),
     '- `.workflow/PROJECT_CONTEXT.md` — 프로젝트 설명(모든 담당이 읽음)',
     '- `.workflow/agents/<ID>.md` — 담당별 역할 문서',
-    ...(mac?[
+    ...(posix?[
       '- `workflow` — 실행기(`./workflow`)',
-      '- `workflow.cmd` — Windows에서 실행하면 이 ZIP이 macOS용이라고 안내합니다',
+      `- \`workflow.cmd\` — Windows에서 실행하면 이 ZIP이 ${OS_LABELS[config.os]}용이라고 안내합니다`,
     ]:[
       '- `workflow.cmd` — 실행 진입 파일(PowerShell `./workflow`, cmd `workflow`)',
       '- `.workflow/start/launch.ps1` — 실행기 본체',
@@ -198,7 +205,7 @@ ${agentTable(config,{model:true})}${config.workflow.templateName?`\n작업 방�
    2. **CLI:** 설정한 CLI(${cliList(config)})가 설치되어 있는지 확인합니다. 없으면 무엇이 없는지 알려 주고 창을 열지 않습니다.
    3. **Git:** Git이 있고 이 폴더가 아직 Git 저장소가 아니면 \`Git 저장소로 만들까요? (git init) [Y/n]\`를 묻습니다. 거절하면 다음부터 묻지 않습니다. Git이 없으면 한 줄 안내만 하고 계속합니다.
    4. **프로젝트 설명:** ${context}
-4. 담당 수만큼 ${windows}이 한 번에 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다.${allow} 각 담당은 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다. 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창(정리 단계에서는 지금 터미널)에서 답하면 담당이 문서를 읽기 시작합니다. Claude Code의 폴더 신뢰 화면은 기본 선택이 \`No, exit\`이라 Enter만 누르면 종료됩니다. 화살표로 \`Yes, I trust this folder\`를 고른 뒤 Enter를 누르세요.
+4. 담당 수만큼 ${windows}이 ${linux?'차례로':'한 번에'} 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다.${allow} 각 담당은 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다. 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창(정리 단계에서는 지금 터미널)에서 답하면 담당이 문서를 읽기 시작합니다. Claude Code의 폴더 신뢰 화면은 기본 선택이 \`No, exit\`이라 Enter만 누르면 종료됩니다. 화살표로 \`Yes, I trust this folder\`를 고른 뒤 Enter를 누르세요.
 
 \`./workflow\`를 다시 실행하면 창이 새로 열립니다.
 

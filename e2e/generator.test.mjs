@@ -1,8 +1,8 @@
 // Browser end-to-end tests of the stage-1 page as deployed: the built dist/ on a static server,
 // opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
 // user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload), check the
-// downloaded macOS and Windows ZIPs entry by entry, unpack the macOS one into a path with a space and
-// Korean text and run its `./workflow --dry-run` with stub commands (no real CLI, no Terminal or Ghostty window).
+// downloaded ZIPs entry by entry, unpack the macOS and the Linux one into a path with a space and Korean
+// text and run its `./workflow --dry-run` with stub commands (no real CLI, no window).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
 // violation fails a test, and axe-core checks accessibility in the main page states. A template list
 // is injected by replacing the page's stage1-templates.mjs module in the browser (page.route).
@@ -311,7 +311,7 @@ async function assertStageOneZip(page, files, {templates} = {}) {
 
 for (const [label, options] of Object.entries(viewports)) {
   describe(`${label} ${options.viewport.width}px`, () => {
-    test('first view: metadata, axe-clean, no horizontal overflow, OS choices by keyboard with Linux disabled, the usage dialog, stage-1 modules only', async t => {
+    test('first view: metadata, axe-clean, no horizontal overflow, OS choices by keyboard, the usage dialog, stage-1 modules only', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         assert.match(await page.title(), /Workflow Studio/);
@@ -345,9 +345,8 @@ for (const [label, options] of Object.entries(viewports)) {
         if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
         await assertNoStageTwoText(page);
 
-        // OS: nothing chosen, Linux shown but disabled; arrow keys move between macOS and Windows only.
-        assert.deepEqual(await page.locator('input[name="target-os"]').evaluateAll(items => items.map(item => [item.value, item.checked, item.disabled])), [['macos', false, false], ['windows', false, false], ['linux', false, true]]);
-        assert.match(await page.locator('label:has(#os-linux)').textContent(), /Linux\s*준비 중/);
+        // OS: nothing chosen; arrow keys move through the three choices and around.
+        assert.deepEqual(await page.locator('input[name="target-os"]').evaluateAll(items => items.map(item => [item.value, item.checked, item.disabled])), [['macos', false, false], ['windows', false, false], ['linux', false, false]]);
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
         await page.keyboard.press('Enter');
@@ -358,9 +357,13 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'os-windows');
         assert.equal(await page.locator('#os-windows').isChecked(), true);
         await page.keyboard.press('ArrowRight');
-        assert.equal(await focusedId(page), 'os-macos', 'the disabled Linux choice is skipped');
+        assert.equal(await focusedId(page), 'os-linux');
+        assert.equal(await page.locator('#os-linux').isChecked(), true);
+        assert.match(await page.locator('#next-steps-os').textContent(), /^Linux에서/);
+        assert.match(await page.locator('#fetch-window').textContent(), /^\.\/workflow를 실행한 터미널 앱$/);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await focusedId(page), 'os-macos', 'and back to the first');
         assert.equal(await page.locator('#os-macos').isChecked(), true);
-        assert.equal(await page.locator('#os-linux').isChecked(), false);
         await page.keyboard.press('Tab');
         assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
         assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).os, 'macos');
@@ -1191,6 +1194,41 @@ for (const [label, options] of Object.entries(viewports)) {
           assert.equal(result.status, 1);
           assert.match(result.stdout + result.stderr, /이 ZIP은 Windows용입니다\. 웹에서 macOS를 골라 다시 받으세요\./);
           assert.deepEqual(calls(stubs.log), []);
+        }
+        assertCleanRun(observer);
+      });
+    });
+
+    test('a Linux ZIP: only workflow executable, its ./workflow --dry-run plans the windows, and the start guide for Linux', async t => {
+      await withPage(t, options, async ({page, observer, tempDir}) => {
+        await openGenerator(page);
+        await fillCustom(page, {os:'linux', name:`리눅스 ${label}`, context:'설명', count:2, clis:['claude', 'codex']});
+        await assertAccessibleInBothThemes(page, 'Linux chosen', []);
+        await assertNoHorizontalOverflow(page, 'Linux chosen');
+        const {name, files} = await downloadZip(page, tempDir);
+        assert.equal(name, `리눅스 ${label}.zip`);
+        const {folder} = await assertStageOneZip(page, files);
+        assert.match(await page.locator('#step-unzip').textContent(), /파일 관리자에서 오른쪽 클릭해 압축을 풉니다/);
+        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더를 파일 관리자에서 열고`));
+        assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on Linux');
+        assert.match(await page.locator('#step-windows').textContent(), /새 터미널 창이 2개 열리고\(\.\/workflow를 실행한 터미널 앱의 창\./);
+        assert.match(files.get(`${folder}/README-workflow.md`).toString('utf8'), /^# .* — 작업 폴더 안내 \(Linux\)\n/);
+        if (process.platform !== 'win32') {
+          const parent = await tempDir('workflow-e2e-zip-');
+          await extractTo(parent, files);
+          const root = path.join(parent, folder), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
+          assert.equal((await stat(path.join(root, 'workflow'))).mode & 0o777, 0o755);
+          await mkdir(home);
+          // Only xterm is installed, so it is the terminal whatever this test itself runs in.
+          const stubs = makeStubs(stubDir, {uname:'Linux', terminals:{xterm:'dead'}});
+          const result = spawnSync(path.join(root, 'workflow'), ['--dry-run'], {cwd:root, env:{...baseEnv(stubs.bin, home), DISPLAY:':0'}, encoding:'utf8', timeout:20000});
+          assert.deepEqual([result.status, result.stderr], [0, ''], result.stdout);
+          assert.deepEqual(result.stdout.trimEnd().split('\n'), [
+            'mode=dry-run', 'os=linux', 'root=' + await realpath(root), 'agents=A B', 'cli.A=claude', 'model.A=', 'cli.B=codex', 'model.B=',
+            'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
+            'git=not-repo', 'context=filled', 'setup=none', 'terminal=xterm', 'window.A=.workflow/runtime/start/A.sh', 'window.B=.workflow/runtime/start/B.sh',
+          ]);
+          assert.deepEqual(calls(stubs.log), [], 'no git, CLI or terminal call');
         }
         assertCleanRun(observer);
       });

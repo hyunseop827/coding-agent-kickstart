@@ -17,7 +17,7 @@ const TEMPLATES=[
 
 test('constants and defaults: no OS, custom mode, two agents with A=claude B=codex C=claude D=codex',()=>{
   assert.equal(STAGE1_FORMAT,'workflow-studio.stage1');
-  assert.deepEqual(AGENT_IDS,['A','B','C','D']);assert.deepEqual(OS_CHOICES,['macos','windows']);assert.deepEqual(CLI_CHOICES,['claude','codex']);
+  assert.deepEqual(AGENT_IDS,['A','B','C','D']);assert.deepEqual(OS_CHOICES,['macos','windows','linux']);assert.deepEqual(CLI_CHOICES,['claude','codex']);
   assert.equal(CONTEXT_MARKER,'<!-- workflow-studio:context-empty -->');
   assert.equal(MODEL_PATTERN.source,String.raw`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$`,'the model rule');
   const defaults=createStage1Defaults();
@@ -62,7 +62,7 @@ test('custom mode without a count, and agents without a CLI, are said in screen 
 });
 
 test('normalization keeps drafts and hidden agent slots, drops unknown keys and leaves a wrong choice blank',()=>{
-  const raw={format:STAGE1_FORMAT,version:1,os:'linux',extra:1,project:{name:' 앞 공백',context:7,secret:'x'},mode:'other',templateId:'',agentCount:5,commonInstructions:null,
+  const raw={format:STAGE1_FORMAT,version:1,os:'freebsd',extra:1,project:{name:' 앞 공백',context:7,secret:'x'},mode:'other',templateId:'',agentCount:5,commonInstructions:null,
     agents:{A:{cli:'gemini',model:' sonnet ',roleName:'설계',roleDocument:'문서',editMode:'project'},C:{cli:'codex',roleName:'숨긴 C',roleDocument:'남김'},D:{cli:'claude'},E:{cli:'claude'}}};
   const state=normalizeStage1State(raw);
   assert.deepEqual(state,{format:STAGE1_FORMAT,version:1,os:null,project:{name:' 앞 공백',context:''},mode:null,templateId:null,agentCount:null,commonInstructions:'',

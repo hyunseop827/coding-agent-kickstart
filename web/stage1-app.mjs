@@ -218,7 +218,7 @@ function renderForm(){
   // Every radio and select has autocomplete="off", so the browser does not restore an old choice after
   // back/forward; they also follow the state on every render (and on pageshow), so the screen and the
   // download cannot disagree.
-  for(const os of ['macos','windows','linux'])$('os-'+os).checked=state.os===os;
+  for(const os of OS_CHOICES)$('os-'+os).checked=state.os===os;
   $('mode-template').checked=state.mode==='template';$('mode-custom').checked=state.mode==='custom';
   for(const count of [1,2,3,4])$('count-'+count).checked=state.agentCount===count;
   for(const radio of templateRadios)radio.checked=state.mode==='template'&&radio.value===state.templateId;
@@ -378,7 +378,7 @@ function renderFetch(){
   setText($('fetch-os'),OS_LABELS[os]);
   $('fetch-cmd').hidden=os!=='windows';
   // The same rule as the start guide: a folder name with non-ASCII text opens Terminal even from Ghostty.
-  setText($('fetch-window'),os!=='macos'?'Windows 기본 터미널':nonAsciiFolder()?'Terminal (폴더 이름에 ASCII 밖 글자)':'./workflow를 실행한 앱 (Terminal · Ghostty)');
+  setText($('fetch-window'),os==='windows'?'Windows 기본 터미널':os==='linux'?'./workflow를 실행한 터미널 앱':nonAsciiFolder()?'Terminal (폴더 이름에 ASCII 밖 글자)':'./workflow를 실행한 앱 (Terminal · Ghostty)');
   const clis=ids.map(id=>state.agents[id].cli);
   setText($('fetch-agents'),!ids.length?'아직 안 고름':`${ids.length}명 · `+(clis.every(Boolean)?[...new Set(clis)].map(cli=>CLI_LABELS[cli]).join(', '):'CLI 아직 안 고름'));
 }
@@ -390,7 +390,7 @@ function downloadKey(){
 /** True while the settings are still those of the ZIP last downloaded: a change that alters the ZIP ends it. */
 function downloadedNow(){return Boolean(lastDownload)&&downloadKey()===lastDownload.key;}
 function renderNextSteps(){
-  const os=state.os,folder=folderName()??'프로젝트 이름',ids=agentIds(),windows=os==='windows',mac=os==='macos';
+  const os=state.os,folder=folderName()??'프로젝트 이름',ids=agentIds(),windows=os==='windows',mac=os==='macos',linux=os==='linux';
   // "<file> 을 내려받았습니다" only while the settings are still those of that ZIP; the steps below always
   // follow the current settings, so after a change they would describe a different ZIP.
   const done=$('next-steps-done'),current=downloadedNow();
@@ -401,10 +401,12 @@ function renderNextSteps(){
   $('next-steps-badge').hidden=!current;
   setText($('next-steps-os'),os?OS_LABELS[os]+'에서 이렇게 시작합니다.':'개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.');
   setParts($('step-unzip'),windows?['받은 ',{code:folder+'.zip'},'을 탐색기에서 "압축 풀기"로 풉니다.']
-    :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
+    :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']
+    :linux?['받은 ',{code:folder+'.zip'},'을 파일 관리자에서 오른쪽 클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
   // "터미널에서 열기" comes with Windows Terminal (Windows 11); the address bar works on Windows 10 too.
   setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
     :mac?['Terminal이나 Ghostty를 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 그 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
+    :linux?['압축을 풀면 생긴 ',{code:folder},' 폴더를 파일 관리자에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고릅니다. 그런 메뉴가 없으면 터미널을 열고 ',{code:'cd '},'(끝에 공백)를 입력한 뒤 폴더를 그 창에 끌어다 놓고 Enter를 누르면 됩니다.']
     :['압축을 풀면 생긴 ',{code:folder},' 폴더에서 터미널을 엽니다.']);
   $('step-run-cmd').hidden=!windows;
   setParts($('step-checks'),ids.length===1
@@ -414,9 +416,10 @@ function renderNextSteps(){
   // macOS opens them in the app ./workflow runs in (Ghostty, otherwise Terminal); Ghostty asks before each one.
   // A path with non-ASCII text opens Terminal even from Ghostty, as the launcher does: known here for the
   // folder name, not for the folders it is unpacked under.
-  const app=!mac?'':nonAsciiFolder()?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
+  // Linux opens them in the terminal ./workflow runs in and prints the command of a window it could not open.
+  const app=linux?'(./workflow를 실행한 터미널 앱의 창. 열지 못한 창이 있으면 대신 실행할 명령을 보여 줍니다)':!mac?'':nonAsciiFolder()?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
     :'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창)';
-  setText($('step-windows'),`새 ${mac?'Terminal ':windows?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
+  setText($('step-windows'),`새 ${mac?'Terminal ':os?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
 }
 
 function render(){

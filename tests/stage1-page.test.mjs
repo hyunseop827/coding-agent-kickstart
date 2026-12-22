@@ -38,10 +38,10 @@ test('the page has the stage-1 sections in order and every control the controlle
     'progress-panel','progress-donut','progress-count','progress-title','progress-note',...['os','project','workflow','agents'].flatMap(step=>['progress-'+step,`progress-${step}-value`,`progress-${step}-mark`,'ws-'+step]),
     'fetch-empty','fetch-body','fetch-host','fetch-os','fetch-cmd','fetch-window','fetch-agents',
     'next-steps-badge','step-unzip','step-open','step-run','step-run-cmd','step-checks','step-windows','copy-command','toast','announcer','guide-dialog','preview-dialog','preview-files','preview-filename','preview-text','text-file'])at(id);
-  // OS: macOS and Windows to choose from, Linux shown but disabled, and nothing chosen by default.
+  // OS: macOS, Windows and Linux to choose from, and nothing chosen by default.
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);
-  assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-linux" value="linux" disabled>Linux <span class="soon-badge">준비 중<\/span>/);
+  assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-linux" value="linux">Linux<\/label>/);
   assert.doesNotMatch(html,/\schecked[\s>=]/,'radios are checked from the saved state by the controller only');
   assert.match(html,/<p id="template-empty"[^>]*>등록된 템플릿이 아직 없습니다\. 직접 작성을 선택하세요\.<\/p>/);
   for(const id of AGENT_IDS){
@@ -149,11 +149,10 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   assert.deepEqual([...new Set(rows.map(y=>apple.find(pixel=>pixel.y===y).token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
   assert.deepEqual([...rule('label:has(#os-windows)').matchAll(/linear-gradient\(var\(--([a-z-]+)\)/g)].map(match=>match[1]),['pixel-red','pixel-green','pixel-blue','pixel-yellow']);
   assert.deepEqual([...new Set(pixels(rule('label:has(#os-linux)')).map(pixel=>pixel.token))].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
-  // Linux is 준비 중: the Tux is dimmed and sits on the same tile as the other logos, without a glow, so the card you
-  // cannot pick never stands out (in either theme); its outline and body differ from the tile.
-  assert.match(css,/\.os-card\.option-disabled::after\{opacity:\.6\}/,'the Linux logo is dimmed');
-  assert.match(css,/label:has\(#os-linux\)\{--glow:transparent;/,'the Tux has no glow');
-  assert.doesNotMatch(css,/label:has\(#os-linux\)::before/,'the Tux tile is the tile of the other cards');
+  // The three cards are alike: the same tile with a glow in one of the pixel colors behind the logo. The Tux has a dark
+  // body, so its outline and body must differ from the tile in either theme.
+  for(const [id,glow] of [['macos','mauve'],['windows','blue'],['linux','yellow']])assert.ok(css.includes(`label:has(#os-${id}){--glow:var(--pixel-${glow});`),id+' glow');
+  assert.doesNotMatch(css,/label:has\(#os-[a-z]+\)::before|option-disabled|soon-badge/,'one tile for every card, none of them disabled');
   for (const block of css.match(/^:root(?:\[data-theme=light\])?\{color-scheme:[^}]*\}/gm)) {
     const token = name => block.match(new RegExp(`--${name}:(#[0-9a-f]+)`))[1];
     assert.notEqual(token('tux-body'), token('tile'), 'the Tux body differs from the tile');
@@ -710,6 +709,19 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // An ASCII folder name: Ghostty opens its own windows or tabs and asks before each; the folders above it may still have Korean.
   await page.type('project-name','my-app');
   assert.match(page.$('step-windows').textContent,/^새 Terminal 창이 2개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창\), 각 담당이/);
+  // Linux: the terminal ./workflow runs in, whatever the folder name, and what happens when a window does not open.
+  await page.choose('os-linux');
+  assert.equal(page.$('next-steps-os').textContent,'Linux에서 이렇게 시작합니다.');
+  assert.equal(page.$('step-unzip').textContent,'받은 my-app.zip을 파일 관리자에서 오른쪽 클릭해 압축을 풉니다.');
+  assert.match(page.$('step-open').textContent,/^압축을 풀면 생긴 my-app 폴더를 파일 관리자에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고릅니다\. 그런 메뉴가 없으면 터미널을 열고 cd \(끝에 공백\)를 입력한 뒤/);
+  assert.match(page.$('step-windows').textContent,/^새 터미널 창이 2개 열리고\(\.\/workflow를 실행한 터미널 앱의 창\. 열지 못한 창이 있으면 대신 실행할 명령을 보여 줍니다\), 각 담당이/);
+  assert.equal(page.$('step-run-cmd').hidden,true,'Linux has no cmd step');
+  assert.doesNotMatch(['step-unzip','step-open','step-run','step-checks','step-windows'].map(id=>page.$(id).textContent).join(' '),/Finder|Ghostty|탐색기|PowerShell|Terminal/);
+  assert.deepEqual(['fetch-host','fetch-os','fetch-window'].map(id=>page.$(id).textContent),['linux','Linux','./workflow를 실행한 터미널 앱']);
+  assert.equal(page.$('fetch-cmd').hidden,true);
+  await page.type('project-name','내 앱');
+  assert.deepEqual([page.$('fetch-window').textContent,page.saved().os],['./workflow를 실행한 터미널 앱','linux'],'a Korean folder name changes nothing on Linux');
+  await page.choose('os-macos');
   // While the name cannot be used the screen does not know it, so it says the general rule.
   await page.type('project-name','');
   assert.match(page.$('step-windows').textContent,/\(Ghostty에서 실행하면 Ghostty 창이나 탭\. .*Ghostty에서도 Terminal 창\)/);

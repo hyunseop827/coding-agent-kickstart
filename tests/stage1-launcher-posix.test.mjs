@@ -55,7 +55,7 @@ const commandPath=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.comma
 const TRAP='trap \':\' INT';
 // The notice names the agent's own .command (relative to the project folder the shell is left in): a bare
 // claude or codex there would start without the agent ID, the model and the first instruction.
-const NOTICE=(status,id)=>`CLI가 끝났습니다(종료 코드 ${status}). 이 담당을 다시 시작하려면 .workflow/runtime/start/${id}.command 를, 창을 닫으려면 exit 를 입력하세요.`;
+const NOTICE=(status,id)=>`CLI가 끝났습니다(종료 코드 ${status}). 이 담당을 다시 시작하려면 .workflow/runtime/start/${id}.command 를, 창을 끝내려면 exit 를 입력하세요.`;
 const ENDING=id=>['s=$?','if [ "$s" -eq 0 ]; then exit 0; fi',`printf '%s\\n' '' "${NOTICE('$s',id)}"`,'exec "${SHELL:-/bin/sh}" -i'];
 const commandTail=text=>{
   const lines=text.trimEnd().split('\n'),at=lines.indexOf(TRAP);
@@ -110,13 +110,13 @@ test('the test PATH is only the stub directory: no Node.js, fake uname, git and 
   for(const name of ['uname','open','git','xcode-select','claude','codex'])assert.equal(probe(name).stdout.trim(),path.join(s.bin,name));
 });
 
-test('the Windows ZIP workflow: macOS and Linux get the Windows note, Git Bash runs workflow.cmd from its folder',{skip},t=>{
+test('the Windows ZIP workflow: macOS and Linux are told which OS to choose, Git Bash runs workflow.cmd from its folder',{skip},t=>{
   const s=project(t,{state:{os:'windows',count:2}});
-  for(const [uname,extra] of [['Darwin',[]],['Linux',['Linux 실행은 아직 준비 중입니다.']]]){
+  for(const [uname,choose] of [['Darwin','macOS'],['Linux','Linux'],['FreeBSD','macOS']]){
     const stubs=makeStubs(path.join(s.dir,'stubs-'+uname),{uname});
     const result=runLauncher(s.root,{args:['--dry-run'],env:baseEnv(stubs.bin,s.home)});
     assert.equal(result.status,1,uname);
-    assert.equal(result.stderr,['이 ZIP은 Windows용입니다. 웹에서 macOS를 골라 다시 받으세요.',...extra].join('\n')+'\n');
+    assert.equal(result.stderr,`이 ZIP은 Windows용입니다. 웹에서 ${choose}를 골라 다시 받으세요.\n`);
     assert.equal(result.stdout,'');
     assert.deepEqual(calls(stubs.log),[]);
   }
@@ -155,7 +155,7 @@ test('OS check: only Darwin goes on; Git Bash, Linux and others stop with exit 1
     ['MINGW64_NT-10.0-26100','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['MSYS_NT-10.0','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['CYGWIN_NT-10.0','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
-    ['Linux','이 ZIP은 macOS용입니다. Linux 실행은 아직 준비 중이라 지금은 macOS와 Windows만 지원합니다.'],
+    ['Linux','이 ZIP은 macOS용입니다. 웹에서 Linux를 골라 다시 받으세요.'],
     ['FreeBSD','이 ZIP은 macOS용입니다. 이 OS(FreeBSD)에서는 실행할 수 없습니다.'],
   ])for(const args of [[],['--dry-run']]){
     const stubs=makeStubs(path.join(s.dir,'stubs-'+uname+args.length),{uname});

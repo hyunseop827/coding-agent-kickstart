@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files,buildStage1Spec} from '../web/stage1-package.mjs';
-import {windowsEntryCmd,windowsLauncherPs1,windowsMacStubCmd,encodePowerShellCommand,WINDOW_CHILD_SCRIPT,WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
+import {windowsEntryCmd,windowsLauncherPs1,windowsStubCmd,encodePowerShellCommand,WINDOW_CHILD_SCRIPT,WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
 import {windowsState,fileOf,writeProject,snapshotJson,snapshotLines,expectedSnapshot,parsePlan,decodePowerShellCommand,findPwsh,powerShellCode,listTree,CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // Format and source checks run everywhere. The behavior checks run launch.ps1 with PowerShell 7
@@ -70,15 +70,18 @@ test('workflow.cmd is ASCII with CRLF and no BOM, enters its folder and returns 
   assert.doesNotMatch(cmd,/!|`/);
 });
 
-test('the macOS ZIP workflow.cmd says so in Korean through an encoded command and has an English fallback',()=>{
-  const cmd=windowsMacStubCmd();
-  assert.match(cmd,/^[\x20-\x7e\r\n]*$/);assert.ok(CRLF_ONLY(cmd));assert.ok(!cmd.startsWith('\uFEFF'));
-  const encoded=cmd.match(/-EncodedCommand ([A-Za-z0-9+/=]+)\r\n/)[1];
-  assert.equal(decodePowerShellCommand(encoded),"Write-Host '이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n");
-  assert.match(cmd,/-NoLogo -NoProfile -NonInteractive -EncodedCommand/);
-  assert.match(cmd,/\r\n>&2 echo This ZIP is for macOS\. On the website, choose Windows and download the ZIP again\.\r\nexit \/b 1\r\n$/);
-  assert.equal(cmd.match(/^exit \/b 1$/gm).length,2,'every path exits with 1');
-  assert.equal(fileOf(buildStage1Files(windowsState({os:'macos'})),'workflow.cmd').content,cmd);
+test('the workflow.cmd of a macOS or Linux ZIP says so in Korean through an encoded command and has an English fallback',()=>{
+  for(const [os,name] of [['macos','macOS'],['linux','Linux']]){
+    const cmd=windowsStubCmd(os);
+    assert.match(cmd,/^[\x20-\x7e\r\n]*$/);assert.ok(CRLF_ONLY(cmd));assert.ok(!cmd.startsWith('\uFEFF'));
+    const encoded=cmd.match(/-EncodedCommand ([A-Za-z0-9+/=]+)\r\n/)[1];
+    assert.equal(decodePowerShellCommand(encoded),`Write-Host '이 ZIP은 ${name}용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n`);
+    assert.match(cmd,/-NoLogo -NoProfile -NonInteractive -EncodedCommand/);
+    assert.ok(cmd.endsWith(`\r\n>&2 echo This ZIP is for ${name}. On the website, choose Windows and download the ZIP again.\r\nexit /b 1\r\n`));
+    assert.equal(cmd.match(/^exit \/b 1$/gm).length,2,'every path exits with 1');
+    assert.equal(fileOf(buildStage1Files(windowsState({os})),'workflow.cmd').content,cmd);
+  }
+  for(const os of ['windows','freebsd',undefined])assert.throws(()=>windowsStubCmd(os));
   assert.equal(fileOf(buildStage1Files(windowsState()),'workflow.cmd').content,windowsEntryCmd());
 });
 

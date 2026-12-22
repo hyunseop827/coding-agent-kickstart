@@ -18,13 +18,22 @@
 - 담당이 1명이면 5번이 없고, 그 담당이 창에서 시작하자마자 설명부터 정리한다.
 - Claude Code가 폴더 신뢰를 물으면 화살표로 `Yes, I trust this folder`를 고른다(기본 선택이 `No, exit`).
 
-## 시나리오 2 — Windows에서 처음 쓰기
+## 시나리오 2 — Windows·Linux에서 처음 쓰기
+
+### Windows
 
 시나리오 1과 같고 다른 점만 적습니다.
 
 - 4번: PowerShell에서는 `./workflow`, cmd에서는 `workflow`.
 - 6번: 창은 기본 터미널(Windows Terminal 또는 콘솔)의 PowerShell 창이다. Claude Code 창의 제목은 `Workflow <X> - Claude Code`다.
 - Codex 담당은 프로젝트 설명·역할 문서를 ASCII 사본(`.workflow/runtime/context/<X>.json`)으로 읽는다.
+
+### Linux
+
+시나리오 1과 같고 다른 점만 적습니다.
+
+- 4번: 파일 관리자의 "터미널에서 열기"나 `cd`로 그 폴더의 터미널을 연다.
+- 6번: 창은 `./workflow`를 실행한 터미널 앱에서 하나씩 열린다. 실행기가 모르는 앱이나 tmux·편집기 안이면 시스템의 기본 터미널에서 열린다. 창이 열린 것을 확인하지 못한 담당은 그 담당을 시작하는 명령을 보여 준다.
 
 ## 시나리오 3 — 예외 상황
 
@@ -35,10 +44,11 @@
 | `git init` 질문에 n | 다음부터 묻지 않는다 |
 | 정리 중 CLI를 Ctrl+C로 끝냄 | 실행기는 살아남아 "그대로 작업 창을 열까요? [y/N]"를 묻는다. Enter는 아니오(종료) |
 | 창에서 응답 중 Ctrl+C | 응답만 멈춘다. Codex는 취소·백그라운드·종료 메뉴를 띄운다(Enter = 취소) |
-| 창에서 `/exit`·`/quit`(빈 입력에서 Ctrl+C: Claude Code는 두 번, Codex는 한 번) | macOS: 창의 셸까지 끝난다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남고, Ghostty는 `Process exited…` 뒤 키를 누르면 닫힌다). Windows: 창이 프로젝트 폴더의 PowerShell로 남는다 |
-| 창의 CLI가 오류로 끝남(예: Claude Code 신뢰 화면에서 `No, exit`) | macOS: 그 담당의 `.command`(다시 시작)와 `exit`(창 닫기)를 알려 주는 `CLI가 끝났습니다(종료 코드 <N>)…` 한 줄과 함께 창이 프로젝트 폴더의 셸로 남는다. 그 셸에서 다시 시작한 담당은 CLI가 끝나면 창을 끝내지 않고 그 셸로 돌아온다. Windows: 창이 PowerShell로 남는다 |
+| 창에서 `/exit`·`/quit`(빈 입력에서 Ctrl+C: Claude Code는 두 번, Codex는 한 번) | macOS: 창의 셸까지 끝난다(Terminal은 설정에 따라 창이 닫히거나 끝난 채로 남고, Ghostty는 `Process exited…` 뒤 키를 누르면 닫힌다). Linux: 창이 닫힌다(터미널 앱에 따라 끝난 채로 남는다). Windows: 창이 프로젝트 폴더의 PowerShell로 남는다 |
+| 창의 CLI가 오류로 끝남(예: Claude Code 신뢰 화면에서 `No, exit`) | macOS·Linux: 그 담당의 `.command`(Linux는 `.sh`, 다시 시작)와 `exit`(창 끝내기)를 알려 주는 `CLI가 끝났습니다(종료 코드 <N>)…` 한 줄과 함께 창이 프로젝트 폴더의 셸로 남는다. 그 셸에서 다시 시작한 담당은 CLI가 끝나면 창을 끝내지 않고 그 셸로 돌아온다. Windows: 창이 PowerShell로 남는다 |
 | 창이 열린 채로 다시 `./workflow` | 창이 새로 열린다 |
 | (Windows) 경로에 `[ ]`가 있음, 또는 `\\`로 시작하는 공유 폴더 | 한국어 안내 후 멈춘다 |
+| (Linux) 화면이 없는 곳(SSH 등)에서 실행함, 터미널 앱을 찾지 못함, 창이 15초 안에 열리지 않음 | 담당마다 실행할 `sh '…/<X>.sh'` 명령을 보여 주고 종료 코드 1로 끝난다. 새 터미널 창에 붙여 넣으면 그 담당이 시작한다 |
 | 프로젝트 설명이나 역할 문서를 고친 뒤 새 작업을 시킴 | 담당이 수정 시각으로 알아채고 바뀐 문서만 다시 읽는다 |
 | 창에서 새 대화(`/clear`, `/new`)를 시작함 | 담당이 자기 ID를 기억하고 문서를 다시 읽는다 |
 | 이 폴더에서 CLI를 직접 켬(첫 지시 없음) | 담당이 어느 담당인지 먼저 묻는다(담당 1명이면 A로 일한다) |

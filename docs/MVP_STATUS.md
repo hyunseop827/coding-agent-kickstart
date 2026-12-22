@@ -8,12 +8,13 @@
 
 | 영역 | 상태 | 근거 |
 | --- | --- | --- |
-| 1단계 기능(웹·ZIP·macOS/Windows 실행기) | 구현·배포됨: a475479(설정 진행 열까지). 2026-12-22 배포 뒤 확인 통과: 보안 헤더 7개 값까지 같음, HSTS 없음, `_headers` 404, 공개 파일 17개가 로컬 빌드와 바이트까지 같음. 담당 1~4명, 템플릿 5개. 동작은 [설계](STAGE1_DESIGN.md), 화면 모양은 [UI_THEME](UI_THEME.md)가 기준이다 | 배포 확인·자동 시험·실제 CLI |
+| 1단계 기능(웹·ZIP·macOS/Windows/Linux 실행기) | 구현됨. 배포된 것은 a475479(설정 진행 열까지)이고, Linux(2026-12-22 사용자 결정)는 로컬 main에 있다. 2026-12-22 배포 뒤 확인 통과: 보안 헤더 7개 값까지 같음, HSTS 없음, `_headers` 404, 공개 파일 17개가 로컬 빌드와 바이트까지 같음. 담당 1~4명, 템플릿 5개. 동작은 [설계](STAGE1_DESIGN.md), 화면 모양은 [UI_THEME](UI_THEME.md)가 기준이다 | 배포 확인·자동 시험·실제 CLI |
 | 단위 시험 `npm test` | 158개 중 133 통과, 25 건너뜀(pwsh 없는 Mac), 실패 0(2026-12-22, a475479와 같은 코드) | 자동 시험 |
 | 브라우저 E2E `npm run test:e2e` | 32개 모두 통과(2026-12-22, a475479와 같은 코드. Playwright 1.64.1, axe-core 4.13.0). 알려진 흔들림: 가끔 1~2개가 `Target crashed`로 멈춘다. 2026-10-29에 조사한 충돌은 모두 같은 Chromium 렌더러 충돌(주소 `0xd4`, 같은 함수들)이고, 접근성 트리를 읽은 뒤 테마를 바꾸는 시험(템플릿 고르기, 틀린 값, 빈 폼)에서 났다. 틀린 값 시험만 20번씩 돌리면 그때의 로컬 main과 브랜치에서 1번씩 났고, 같은 순서를 흉내 낸 페이지에서는 0건이라 원인은 확정 못 했다. 다시 나면 그 시각의 충돌 보고서(`~/Library/Logs/DiagnosticReports/chrome-headless-shell-*.ips`)와 메모리 상태를 함께 본다 | 자동 시험 |
 | GitHub CI(`changes`·`test`·`e2e`·`windows`) | a475479: 네 job 모두 통과(실행 50964633732. `test` 158개 중 146 통과·12 건너뜀, `e2e` 32개 통과, `windows` 133개 중 83 통과·50 건너뜀). 리눅스 job은 `ubuntu-latest`이고 지금 이미지는 Ubuntu 26.04다. 26.04에서 Chromium을 받으려면 Playwright가 1.61.0 이상이어야 한다(지금 1.64.1). 로캘이 없는 리눅스에서는 한글 ZIP 이름이 `download`가 되어 E2E 4개가 실패하고, `LANG=C.UTF-8`이면 통과한다(2026-10 컨테이너로 확인) | CI·자동 시험 |
 | macOS 실제 확인 | 아래 표(8은 안 함). 실행기가 연 창은 공식 설치 Claude Code 2.1.310·npm 설치 Codex 0.163.0, macOS 27.0.1로 2026-10-26에 마지막으로 봤다. 그 뒤 실행기·ZIP 형식·첫 지시 코드는 바뀌지 않았고, ZIP에 들어가는 글은 사람만 읽는 README와 템플릿 글만 바뀌었다(5ed4173부터 a475479까지 git 비교). 그 뒤 나온 CLI 판은 하네스로만 돌렸다(Claude Code 2.1.345, Codex 0.178.0, 표 28) | 실제 CLI |
 | Windows 실제 확인 | 사용자가 일부 확인: PowerShell 5.1의 `./workflow`로 템플릿 1(Claude Code·Codex)이 시작해 두 담당이 문서를 읽음(아래 표). 나머지는 CI(가짜 CLI)만 | 실제 CLI(사용자) |
+| Linux 실제 확인 | 실제 PC와 실제 CLI로는 아직 안 함(사용자가 할 확인 L1). 브라우저 속 에뮬레이터의 Linux 두 곳에서 xterm과 가짜 CLI로만 봤다(아래 "Linux 에뮬레이터"). 다른 터미널 앱을 여는 명령은 앱의 소스로만 확인했고, push하면 CI `linux` job이 터미널 앱 14개를 가상 화면에서 띄워 본다(이 job은 아직 한 번도 돌지 않음) | 자동 시험·추론 |
 | 템플릿 | 5개: "설계·구현·검증"(담당 2명, [시나리오 4](SCENARIOS.md#시나리오-4--템플릿-설계구현검증으로-일하기)), "설계·구현·자체 리뷰"(담당 1명, [시나리오 5](SCENARIOS.md#시나리오-5--템플릿-설계구현자체-리뷰로-일하기)), "빠른 MVP"(담당 1명, [시나리오 6](SCENARIOS.md#시나리오-6--템플릿-빠른-mvp로-일하기)), "보안 점검"(담당 1명, [시나리오 7](SCENARIOS.md#시나리오-7--템플릿-보안-점검으로-일하기)), "오케스트레이션"(담당 1명, [시나리오 8](SCENARIOS.md#시나리오-8--템플릿-오케스트레이션으로-일하기)). 다섯 모두 하네스로 실제 CLI를 병합까지 돌려 확인했다(결과와 한계는 표 23·24·26·27·28과 그 아래 설명). 실제 창에서 병합까지 본 것은 "빠른 MVP"다(2026-10-26 사용자, Ghostty). 기본 권한 모드의 실제 창에서 병합까지 본 템플릿은 아직 없다(템플릿 3~5는 아래 M4·M6·M9, 1·2는 확인 항목이 없음). Windows에서는 템플릿 1이 시작하는 것까지만 봤다(W1·W4·W6·W7) | 자동 시험·배포 확인·실제 CLI |
 | 2~4단계 | 보류(아래 "보류") | — |
 
@@ -54,6 +55,7 @@
 - 검증 하네스(2026-10-19 템플릿 2 검증): Claude Code 2.1.302의 `claude -p --resume`은 A의 직전 답을 맥락에서 뺄 때가 있다(답보다 뒤에 쓰인 attachment 줄 때문). resume 전에 세션 기록의 그 줄을 답 앞으로 옮겨 피했다. Codex 0.163.0은 `--disable multi_agent`로 서브 에이전트가 꺼지지 않았다.
 - 2026-10-24 비교 하네스([tools/real-cli](../tools/real-cli/README.md)): 실행기와 같은 첫 지시·담당 ID 지침으로 `claude -p --resume`(`acceptEdits`와 git·npm·node·stat 등 허용 목록)·`codex exec resume`(`workspace-write`에 `.git`과 시험용 bare 원격 쓰기를 더함)을 이어 부르고, 사용자 역할 에이전트가 넘길 말을 글자 그대로 옮겼다. 허용 목록 때문에 `/usr/bin/stat`·heredoc이 막히고 템플릿 2 서브 에이전트의 셸 명령이 거부된 일이 두 글에 똑같이 있었다. Claude Code 2.1.302, Codex 0.163.0, macOS 27.0.1. 시험 폴더의 Codex 신뢰 항목은 끝난 뒤 지웠다. 처음 비교에서는 대화 잇기 보정이 4번의 실행 기록에 부모 고리를 만들었고, 그중 2번(작업 밖 원인 새 글 r2, 템플릿 2 새 글 r2)은 다음 차례에 앞 대화를 잃었다. 보정을 고친 하네스(`resume-chain.mjs`, 단위 시험)로 그 4번을 모두 다시 돌렸고 세 시나리오의 판정은 그대로였다. 표 23·24의 2026-10-24 내용은 다시 돈 결과 기준이다.
 - 2026-10-24 드문 경로 확인(저장소 밖): 위 비교 하네스에 `/usr/bin/stat` 허용과 OS 임시 폴더(`/tmp`·`$TMPDIR`)의 `--add-dir`을 더했다(서브 에이전트가 임시 스크립트를 쓰게. 창에서는 그때 승인을 묻는 것). 시나리오마다 사용자 역할 에이전트가 정해진 말만 보냈다. 충돌은 사용자가 다른 클론에서 main에 커밋·push해 만들었다. B 쪽 작업 밖 원인은 프로젝트에 이미 있던 loopback 서버 시험으로 만들었다(Codex `workspace-write` 샌드박스가 `listen EPERM`. 실제 창이면 Codex가 샌드박스 밖 실행 승인을 물을 수 있다). heredoc·`cd` 묶음·`python3` 명령은 여전히 막혀 담당이 다른 방법으로 이어 갔다. Claude Code 2.1.302(공식 설치), Codex 0.163.0(npm, Homebrew node), macOS 27.0.1. 시험 폴더의 Codex 신뢰 항목은 끝난 뒤 지웠다. 이 확인은 고치기 전 하네스로 돌았다. 세션 기록을 보면 6번은 모든 차례가 앞 대화를 이었고, `t1-rebut2-conflict`(여러 반박 근거, 충돌 뒤 한 커밋)만 A 두 차례(두 번째 넘길 말, 충돌 풀기 요청)가 앞 대화 없이 시작했다. 그 실행은 고친 하네스(a4bd63a의 `tools/real-cli` 그대로, `--add-dir` 없이, 글은 4c2d22d의 `web/`)로 다시 돌렸고, A 여섯 차례가 모두 앞 대화를 이었다(`[chain patched]` 3번, `[chain unpatched]` 없음). 표 23의 그 실행 내용은 다시 돈 결과 기준이다.
+- Linux 에뮬레이터(2026-12-22): 브라우저에서 도는 JSLinux의 Alpine 3.12(x86, BusyBox sh)와 Fedora 33(riscv64, bash)에서 만든 ZIP의 파일을 풀어 진짜 `./workflow`를 진짜 xterm 창 안에서 실행했다. CLI만 받은 값을 적는 가짜다. 두 곳 모두: 담당 2명의 창이 차례로 열리고 종료 코드 0, 프로젝트 폴더·인자·창 제목이 맞음, 세션 표식은 지워지고 다른 변수는 남음, 창이 Ctrl+C를 무시하지 않음, `terminal=xterm`을 진짜 `/proc`에서 찾음, `DISPLAY`가 없으면 담당마다 명령을 보여 줌. Alpine에서는 폴더 이름 `한글 it's $HOME (1)`, Git 질문·메뉴·정리 세션, 처음 터미널을 닫아도 담당 창이 남는 것, 종료 코드 3 뒤의 안내와 셸도, Fedora에서는 종료 코드 0 뒤 창이 닫히는 것도 봤다.
 - Windows 사용자 확인(2026-10-19): Windows PowerShell 5.1.26100.8875(빌드 26100), Claude Code 2.1.303, Codex 0.163.0(둘 다 PowerShell 명령줄로 설치. 공식·npm 구분은 미확인), 템플릿 1(담당 2명), 프로젝트·폴더 이름은 영어.
 
 ## 남은 일
@@ -61,7 +63,6 @@
 없음. 1단계 완료 기준([AGENTS.md](../AGENTS.md) 2절)은 2026-10-26에 채웠고, 그 뒤에 만든 템플릿 5와 화면 수정도 배포했다. 미룬 것은 아래 "보류"에 있다.
 
 - 아래 파일을 다른 일로 고칠 때 함께 할 것(완료 기준에는 들지 않고, 이것만으로는 고치지 않는다):
-  - `web/stage1-launcher-posix.mjs`: 오류 뒤 창 안내의 "창을 닫으려면 exit 를 입력하세요"를 README처럼 "창을 끝내려면"으로 맞춘다(Terminal은 셸 종료 설정이 없으면 `exit` 뒤에도 창이 남음). 이유: 이것만으로 실행기 실제 확인을 다시 할 만하지 않음(2026-10-26 검토).
   - `web/stage1-templates.mjs`: 템플릿 1~4 앞의 `// Source: ../ai-workflow-templates/…` 주석 네 줄을 지운다. 이유: 저장소 밖 그 초안 폴더는 이 Mac에 없고(2026-12-22) 이 파일이 원본이다([설계](STAGE1_DESIGN.md) 2.1). `tools/real-cli/draft-web.mjs` 맨 위 주석의 "drafts folder outside the repository"도 같다.
 - 실제 확인을 다시 하는 경우는 ZIP에서 바뀐 것으로 정한다(2026-10-26 사용자 결정). 바뀐 것은 바꾸기 전후의 ZIP 생성 파일을 비교해 본다.
   - 실행기 스크립트(`workflow`·`workflow.cmd`·`launch.ps1`·`menu.txt`)나 ZIP 형식: 이 Mac 창 실제 확인(설계 10절 6·7·9·25와 CLI 시작 10~12)을 다시 한다. Windows는 아래 "사용자가 할 확인" W1.
@@ -73,7 +74,7 @@
 
 ## 사용자가 할 확인
 
-에이전트가 이 Mac에서 할 수 없어 사용자가 해야 하는 확인이다(Windows PC, 사람이 화면을 보고 답하거나 눌러야 하는 것. 소프트웨어 설치가 필요한 것은 승인 항목이라 사용자 몫이다, [AGENTS.md](../AGENTS.md) 4절 승인). 에이전트가 이 Mac에서 할 수 있는 확인은 여기 두지 않고 에이전트가 한다([AGENTS.md](../AGENTS.md) 4절 보고, 2026-10-25 사용자 결정). "언제까지"가 1단계인 것만 1단계 완료 기준에 든다. 지금 남은 것은 모두 "공개 전"이고 공개가 보류라, 꼭 해야 하는 것은 없다. Windows에서 쓰게 되면 그 전에 W1부터 하는 것을 추천한다.
+에이전트가 이 Mac에서 할 수 없어 사용자가 해야 하는 확인이다(Windows·Linux PC, 사람이 화면을 보고 답하거나 눌러야 하는 것. 소프트웨어 설치가 필요한 것은 승인 항목이라 사용자 몫이다, [AGENTS.md](../AGENTS.md) 4절 승인). 에이전트가 이 Mac에서 할 수 있는 확인은 여기 두지 않고 에이전트가 한다([AGENTS.md](../AGENTS.md) 4절 보고, 2026-10-25 사용자 결정). "언제까지"가 1단계인 것만 1단계 완료 기준에 든다. 지금 남은 것은 Linux를 처음 쓸 때 하는 L1 말고는 모두 "공개 전"이고 공개가 보류라, 꼭 해야 하는 것은 없다. Windows에서 쓰게 되면 그 전에 W1부터 하는 것을 추천한다.
 
 ### 이 Mac(사람이 직접)
 
@@ -97,18 +98,24 @@
 | W6 | 템플릿 4를 Windows PowerShell 5.1 창에서 Claude Code·Codex로 점검 하나를 병합까지. 볼 것: 셸 명령마다 폴더를 옵션으로 주는지(5.1에는 `&&`가 없음), 비밀값 찾기의 `git log -G'…'`·`git grep`·diff의 `':(exclude)…'` 따옴표가 PowerShell에서 그대로 넘어가는지, Windows Codex가 한국어 `FINDINGS.md`·`THREAT_MODEL.md`를 사본 없이 UTF-8로 읽고 쓰는지, 재현 스크립트가 도는지 | 공개 전 |
 | W7 | 템플릿 5를 Windows PowerShell 5.1 창에서 Claude Code·Codex로 `나눠서` 일 하나를 병합까지. 볼 것: 셸 명령마다 폴더를 옵션으로 주는지(5.1에는 `&&`가 없음), `git worktree add`·`remove`가 되는지, 병합 전 확인의 `':!branches/'`·`':!.workflow/'` 따옴표가 PowerShell에서 그대로 넘어가는지, Windows Codex 서브 에이전트가 작업 폴더의 한국어 `SPEC.md`·`TASK.md`를 사본 없이 UTF-8로 읽는지 | 공개 전 |
 
+### Linux PC
+
+| 번호 | 할 것 | 언제까지 |
+| --- | --- | --- |
+| L1 | 설계 10절 29: 쓰는 터미널에서 `./workflow`를 한 번 실행한다. 담당마다 새 창이 열리고 CLI가 문서를 읽고 기다리면 된다. 창이 안 열리면 화면에 나온 글, 배포판, 터미널 앱 이름과 버전을 알려 준다(그때도 화면에 나온 명령으로 담당을 시작할 수 있다) | Linux에서 처음 쓸 때 |
+
 ## 공개 전에 할 일
 
 공개는 보류다(아래 "보류"). 다시 꺼내면 이 절부터 한다. 1단계 완료 기준에는 들지 않는다(2026-10-24·25 사용자 결정. M4는 2026-10-26 템플릿 3을, M6·W6는 같은 날 템플릿 4를, M9·W7은 2026-12-18 템플릿 5를 넣을 때 공개 전으로 둠). 이유: 혼자 쓰는 동안은 위험이 낮고 Windows는 지금 자주 쓰지 않는다. 10절 3(Windows 보안 설정)·8(macOS nvm)은 보안 설정을 바꾸거나 소프트웨어를 설치해야 한다.
 
-- **사람 확인:** 위 "사용자가 할 확인"의 Windows 항목(W1~W7)과 이 Mac의 M1·M4·M5·M6·M9.
-- **후속: Windows 담당 창 끝 동작을 macOS와 맞추기.** 출처: 2026-10-25 사용자 결정(창의 CLI가 0으로 끝나면 창을 닫고, 아니면 고정 안내 한 줄과 셸을 남김)에 대한 답 "1. 미루기 2. 다"에서 Windows는 미룸. macOS 쪽은 했다(82ca48c와 검토 반영): `.command`가 CLI를 자식으로 실행하고 `s=$?`가 0이면 `exit 0`, 아니면 `CLI가 끝났습니다(종료 코드 <N>). 이 담당을 다시 시작하려면 .workflow/runtime/start/<X>.command 를, 창을 닫으려면 exit 를 입력하세요.` 뒤 셸(설계 6절, 시나리오 3 표, ZIP README 문제 해결, `tests/stage1-launcher-posix.test.mjs`). 지금 Windows 창은 `-NoExit`라 어떻게 끝나든 PowerShell로 남는다(설계 7절). 할 일: 창 스크립트(`web/stage1-launcher-windows.mjs`의 `-NoExit -EncodedCommand` 고정 스크립트)가 CLI 뒤 `$LASTEXITCODE`가 0이면 창을 끝내고, 아니면 같은 뜻의 안내와 PowerShell을 남기게 한다. 먼저 정할 것: `-NoExit`에서 스크립트의 `exit`가 창을 닫는지(아니면 `-NoExit`를 빼고 오류일 때만 대화형 PowerShell을 띄울지), npm `.ps1`·`.cmd` 래퍼를 거쳐도 종료 코드가 그대로 오는지, 실제 종료 코드(사용자가 할 확인 W5), 안내에 쓸 다시 시작 방법(Windows에는 담당별 시작 파일이 없어 지금은 `./workflow`로 모든 창을 다시 여는 것뿐). 함께 고칠 것: 설계 7·10절, 시나리오 3 표의 Windows 쪽, ZIP README Windows 문제 해결, `tests/stage1-launcher-windows.test.mjs`(pwsh 7 시험과 `windows` CI의 PowerShell 5.1)
+- **사람 확인:** 위 "사용자가 할 확인"의 Windows 항목(W1~W7), Linux의 L1, 이 Mac의 M1·M4·M5·M6·M9.
+- **후속: Windows 담당 창 끝 동작을 macOS와 맞추기.** 출처: 2026-10-25 사용자 결정(창의 CLI가 0으로 끝나면 창을 닫고, 아니면 고정 안내 한 줄과 셸을 남김)에 대한 답 "1. 미루기 2. 다"에서 Windows는 미룸. macOS 쪽은 했다(82ca48c와 검토 반영): `.command`가 CLI를 자식으로 실행하고 `s=$?`가 0이면 `exit 0`, 아니면 `CLI가 끝났습니다(종료 코드 <N>). 이 담당을 다시 시작하려면 .workflow/runtime/start/<X>.command 를, 창을 끝내려면 exit 를 입력하세요.` 뒤 셸(설계 6절, 시나리오 3 표, ZIP README 문제 해결, `tests/stage1-launcher-posix.test.mjs`). 지금 Windows 창은 `-NoExit`라 어떻게 끝나든 PowerShell로 남는다(설계 7절). 할 일: 창 스크립트(`web/stage1-launcher-windows.mjs`의 `-NoExit -EncodedCommand` 고정 스크립트)가 CLI 뒤 `$LASTEXITCODE`가 0이면 창을 끝내고, 아니면 같은 뜻의 안내와 PowerShell을 남기게 한다. 먼저 정할 것: `-NoExit`에서 스크립트의 `exit`가 창을 닫는지(아니면 `-NoExit`를 빼고 오류일 때만 대화형 PowerShell을 띄울지), npm `.ps1`·`.cmd` 래퍼를 거쳐도 종료 코드가 그대로 오는지, 실제 종료 코드(사용자가 할 확인 W5), 안내에 쓸 다시 시작 방법(Windows에는 담당별 시작 파일이 없어 지금은 `./workflow`로 모든 창을 다시 여는 것뿐). 함께 고칠 것: 설계 7·10절, 시나리오 3 표의 Windows 쪽, ZIP README Windows 문제 해결, `tests/stage1-launcher-windows.test.mjs`(pwsh 7 시험과 `windows` CI의 PowerShell 5.1)
 - 배포를 막는 시험은 [DEPLOYMENT](DEPLOYMENT.md)에서 공개 전에 다시 정한다(HSTS는 사용자 도메인을 붙일 때 정한다).
 - UI 2차(다국어)·3차(배포 준비)는 [UI_THEME](UI_THEME.md)의 "아직 정하지 않았거나 하지 않은 것"에 있다.
 
 ## 보류
 
-2026-12-22 사용자 결정으로 미룬 것이다. 보류의 뜻과 이유, Linux와 다른 CLI는 [AGENTS.md](../AGENTS.md) 2절에 있다.
+2026-12-22 사용자 결정으로 미룬 것이다. 보류의 뜻과 이유, 다른 CLI는 [AGENTS.md](../AGENTS.md) 2절에 있다.
 
 | 항목 | 지금 | 다시 꺼낼 때 볼 것 |
 | --- | --- | --- |
