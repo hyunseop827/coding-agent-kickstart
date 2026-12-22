@@ -167,9 +167,11 @@ const WRAPPER=String.raw`in=$1 done=$2 cat=$3 sleep=$4; shift 4
 { "$cat" "$in"; n=0; while [ ! -e "$done" ] && [ "$n" -lt 600 ]; do "$sleep" 0.05; n=$((n+1)); done; } | { "$@"; s=$?; : > "$done"; exit $s; }`;
 const SCRIPT=hostTool('script'),CAT=hostTool('cat'),SLEEP=hostTool('sleep');
 // util-linux script -c runs the command through $SHELL, so on Linux script itself always gets /bin/sh and
-// the caller's SHELL (a test may point it at a stub) is exported inside the command instead.
+// the caller's SHELL (a test may point it at a stub) is exported inside the command instead. It also passes the input
+// on while the command is already writing, so an echo of it would turn up anywhere in the output: no echo there.
+// The macOS script keeps the echo, so an assertion has to hold with and without the typed input in the output.
 function scriptArgs(command,shell){
-  return process.platform==='darwin'?['-q','/dev/null',...command]:['-qec','SHELL='+sq(shell)+'; export SHELL; exec '+command.map(sq).join(' '),'/dev/null'];
+  return process.platform==='darwin'?['-q','/dev/null',...command]:['-qe','-E','never','-c','SHELL='+sq(shell)+'; export SHELL; exec '+command.map(sq).join(' '),'/dev/null'];
 }
 let counter=0;
 /** Runs `command` (an argv whose first item is relative to cwd or absolute) inside a terminal. */
