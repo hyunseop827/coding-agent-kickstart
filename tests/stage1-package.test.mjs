@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER,MODEL_PATTERN} from '../web/stage1-config.mjs';
+import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER,MODEL_PATTERN,OS_CHOICES} from '../web/stage1-config.mjs';
 import {buildStage1Files,buildStage1Spec,buildStage1Zip,listStage1Paths,PLACEHOLDER_FOLDER} from '../web/stage1-package.mjs';
 import {isSafePrompt} from '../web/stage1-prompts.mjs';
 import {createStage1Zip} from '../web/stage1-zip.mjs';
@@ -25,7 +25,7 @@ const file=(files,relative)=>files.find(item=>item.path.split('/').slice(1).join
 const SCRIPTS=['workflow','workflow.cmd','.workflow/start/launch.ps1'];
 
 test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu only for 2-4 agents',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3,4])for(const mode of ['custom','template']){
+  for(const os of OS_CHOICES)for(const count of [1,2,3,4])for(const mode of ['custom','template']){
     const label=`${os} ${count} ${mode}`,input=state({os,count,mode});
     const files=buildStage1Files(input,{templates:TEMPLATES});
     assert.deepEqual(files.map(item=>item.path),expectedPaths(os,count).map(item=>'내 프로젝트/'+item),label);
@@ -54,7 +54,7 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
 });
 
 test('CLAUDE.md only when a Claude Code agent exists',()=>{
-  for(const os of ['macos','windows']){
+  for(const os of OS_CHOICES){
     const codex=buildStage1Files(state({os,count:2,clis:['codex','codex']}));
     assert.deepEqual(codex.map(item=>item.path),expectedPaths(os,2,false).map(item=>'내 프로젝트/'+item));
     assert.deepEqual(listStage1Paths(state({os,count:2,clis:['codex','codex']})),codex.map(item=>item.path));
@@ -65,7 +65,7 @@ test('CLAUDE.md only when a Claude Code agent exists',()=>{
 });
 
 test('launcher files keep their formats: sh with LF, ASCII CRLF cmd without BOM, ps1 with BOM and CRLF',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,4]){
+  for(const os of OS_CHOICES)for(const count of [1,4]){
     const files=buildStage1Files(state({os,count}));
     const sh=file(files,'workflow').content,cmd=file(files,'workflow.cmd').content;
     assert.ok(sh.startsWith('#!/bin/sh\n'));assert.doesNotMatch(sh,/\r/);assert.ok(!sh.startsWith('\uFEFF'));
@@ -79,8 +79,8 @@ test('launcher files keep their formats: sh with LF, ASCII CRLF cmd without BOM,
 
 // dash is the strictest POSIX sh commonly installed (Ubuntu /bin/sh); skipped where it is missing.
 const dash=process.platform!=='win32'&&!spawnSync('dash',['-c','exit 0']).error;
-test('both sh scripts pass a dash syntax check',{skip:dash?false:'dash is not available'},()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3]){
+test('every sh script passes a dash syntax check',{skip:dash?false:'dash is not available'},()=>{
+  for(const os of OS_CHOICES)for(const count of [1,2,3]){
     const script=file(buildStage1Files(state({os,count})),'workflow').content;
     const result=spawnSync('dash',['-n'],{input:script,encoding:'utf8'});
     assert.equal(result.status,0,`${os} ${count}: ${result.stderr}`);
@@ -91,7 +91,7 @@ test('both sh scripts pass a dash syntax check',{skip:dash?false:'dash is not av
 // metacharacters; none may reach a launcher script, whatever the launcher itself contains.
 const HOSTILE=["’‘‚‛ZQ1","$(touch ZQ2)","`ZQ3`","a;b&c|ZQ4","%PATH%ZQ5","!x!ZQ6","^ZQ7","'ZQ8\"","ZQ9 고유표식역할","<ZQ10>","ZQ11\\ 고유표식"];
 test('user text never appears in workflow, workflow.cmd or launch.ps1, whatever it contains',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3,4]){
+  for(const os of OS_CHOICES)for(const count of [1,2,3,4]){
     // % [ ] ` are not allowed in a project name (3.3); the other fields still carry %PATH% and backticks.
     const name="’$(ZQ0);&!x!^ #~ {y} (1) 고유표식폴더";
     const input=state({os,count,name,context:HOSTILE.join('\n')});
@@ -108,6 +108,11 @@ test('user text never appears in workflow, workflow.cmd or launch.ps1, whatever 
       for(const text of [name,...HOSTILE,...AGENT_IDS.map(id=>input.agents[id].roleName)])assert.ok(!script.includes(text),label+': '+text);
     }
   }
+});
+
+test('spec: a Linux agent starts with the same CLI options and first instruction as a macOS one',()=>{
+  const agents=os=>buildStage1Spec(resolveStage1(state({os,count:4,clis:['claude','codex','claude','codex']}))).agents;
+  assert.deepEqual(agents('linux'),agents('macos'));
 });
 
 test('spec: validated tokens and fixed ASCII prompts only, documents relative to .workflow/, setup only for 2-4 agents',()=>{
@@ -146,7 +151,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.equal(solo.agents[0].windowPrompt,'You are agent A. Follow the startup steps in AGENTS.md as agent A. Respond to the user in the language of the project documents.');
   assert.equal(solo.agents[0].fallbackWindowPrompt,solo.agents[0].windowPrompt);
   // Defense in depth: an unvalidated configuration is refused.
-  for(const broken of [{...resolved,os:'linux'},{...resolved,agents:[]},{...resolved,agents:[{...resolved.agents[0],model:'bad model'}]},{...resolved,agents:[{...resolved.agents[0],id:'B'}]},{...resolved,agents:[{...resolved.agents[0],cli:'sh'}]}])
+  for(const broken of [{...resolved,os:'freebsd'},{...resolved,agents:[]},{...resolved,agents:[{...resolved.agents[0],model:'bad model'}]},{...resolved,agents:[{...resolved.agents[0],id:'B'}]},{...resolved,agents:[{...resolved.agents[0],cli:'sh'}]}])
     assert.throws(()=>buildStage1Spec(broken));
 });
 
@@ -201,7 +206,7 @@ test('unzip extracts every file of a Korean-named ZIP with workflow executable',
   const os=await import('node:os'),path=await import('node:path');
   const base=await mkdtemp(path.join(os.tmpdir(),'stage1-unzip-'));
   t.after(()=>rm(base,{recursive:true,force:true}));
-  for(const target of ['macos','windows'])for(const name of ['한글앱','내 앱 (1) {x}']){
+  for(const target of OS_CHOICES)for(const name of ['한글앱','내 앱 (1) {x}']){
     const input=state({os:target,count:3,name}),files=buildStage1Files(input),archive=path.join(base,target+'.zip'),out=path.join(base,target+'-'+files.length+'-'+name.length);
     await writeFile(archive,buildStage1Zip(input).bytes);
     for(const env of [{LANG:'C',LC_ALL:'C'},{LANG:'en_US.UTF-8',LC_ALL:'en_US.UTF-8'}]){

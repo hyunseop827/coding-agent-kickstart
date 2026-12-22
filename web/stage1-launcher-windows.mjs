@@ -1,4 +1,4 @@
-import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,CONTEXT_MARKER,MODEL_PATTERN} from './stage1-config.mjs';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,CONTEXT_MARKER,MODEL_PATTERN,OS_LABELS} from './stage1-config.mjs';
 import {isSafePrompt,IDENTITY_FLAGS,CODEX_IDENTITY_KEY} from './stage1-prompts.mjs';
 
 /** Stage-1 Windows scripts (docs/STAGE1_DESIGN.md 7): workflow.cmd starts .workflow/start/launch.ps1
@@ -73,19 +73,20 @@ export function windowsEntryCmd(){
   ]);
 }
 
-const MAC_STUB_SCRIPT="Write-Host '이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n";
-/** workflow.cmd in the macOS ZIP: the Korean notice is an encoded command, so the .cmd stays ASCII. */
-export function windowsMacStubCmd(){
+/** workflow.cmd in the macOS and Linux ZIPs: the Korean notice is an encoded command, so the .cmd stays ASCII. */
+export function windowsStubCmd(os){
+  if(!['macos','linux'].includes(os))throw new Error('Invalid stub OS.');
+  const label=OS_LABELS[os];
   return lines([
     '@echo off',
     'setlocal DisableDelayedExpansion',
-    'rem Workflow Studio: this ZIP is for macOS.',
+    `rem Workflow Studio: this ZIP is for ${label}.`,
     `if not exist "${POWERSHELL}" goto english`,
-    `"${POWERSHELL}" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodePowerShellCommand(MAC_STUB_SCRIPT)}`,
+    `"${POWERSHELL}" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodePowerShellCommand(`Write-Host '이 ZIP은 ${label}용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n`)}`,
     'if errorlevel 1 goto english',
     'exit /b 1',
     ':english',
-    '>&2 echo This ZIP is for macOS. On the website, choose Windows and download the ZIP again.',
+    `>&2 echo This ZIP is for ${label}. On the website, choose Windows and download the ZIP again.`,
     'exit /b 1',
   ]);
 }

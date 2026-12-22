@@ -4,7 +4,7 @@ import {createStage1Zip} from './stage1-zip.mjs';
 import {windowPrompt,setupPrompt,fallbackWindowPrompt,fallbackSetupPrompt,identityArgs} from './stage1-prompts.mjs';
 import {windowDocuments,setupDocuments,readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument} from './stage1-documents.mjs';
 import {posixLauncher,posixWindowsStub} from './stage1-launcher-posix.mjs';
-import {windowsEntryCmd,windowsLauncherPs1,windowsMacStubCmd} from './stage1-launcher-windows.mjs';
+import {windowsEntryCmd,windowsLauncherPs1,windowsStubCmd} from './stage1-launcher-windows.mjs';
 
 /** Stage-1 ZIP contents (docs/STAGE1_DESIGN.md 4): every path starts with `<folder name>/`. */
 export const PLACEHOLDER_FOLDER='프로젝트 이름';
@@ -39,8 +39,8 @@ function layout(os,ids,claude){
     {path:'AGENTS.md',make:c=>agentsDocument(c.config)},
     ...(claude?[{path:'CLAUDE.md',make:()=>claudeDocument()}]:[]),
     {path:'README-workflow.md',make:c=>readmeDocument(c.config)},
-    {path:'workflow',mode:0o755,make:c=>c.config.os==='macos'?posixLauncher(c.spec):posixWindowsStub()},
-    {path:'workflow.cmd',make:c=>c.config.os==='windows'?windowsEntryCmd():windowsMacStubCmd()},
+    {path:'workflow',mode:0o755,make:c=>c.config.os==='windows'?posixWindowsStub():posixLauncher(c.spec)},
+    {path:'workflow.cmd',make:c=>c.config.os==='windows'?windowsEntryCmd():windowsStubCmd(c.config.os)},
     {path:'.workflow/.gitignore',make:()=>'runtime/\n'},
     {path:'.workflow/PROJECT_CONTEXT.md',make:c=>projectContextDocument(c.config)},
     ...ids.map(id=>({path:`.workflow/agents/${id}.md`,make:c=>agentDocument(c.config,agent(c,id))})),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER} from '../web/stage1-config.mjs';
+import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
 import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,windowDocuments,setupDocuments} from '../web/stage1-documents.mjs';
 
 function resolved({os='macos',count=2,clis=['claude','codex','claude','codex'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
@@ -15,8 +15,8 @@ const all=config=>[readmeDocument(config),agentsDocument(config),projectContextD
 const FORBIDDEN=[/node/i,/workflow\.mjs/,/\bnpm\b/,/\brun\b/,/resume/i,/--detach/,/native/i,/자동 인계/,/웹 기록/,/작업 현황/,/대시보드/,/\bdoctor\b/,/--model-a/];
 
 test('README per OS: one ./workflow command, the pre-checks, manual exchange, /model, re-download and troubleshooting',()=>{
-  const mac=readmeDocument(resolved()),windows=readmeDocument(resolved({os:'windows'}));
-  for(const readme of [mac,windows]){
+  const mac=readmeDocument(resolved()),windows=readmeDocument(resolved({os:'windows'})),linux=readmeDocument(resolved({os:'linux'}));
+  for(const readme of [mac,windows,linux]){
     assert.match(readme,/^# 내 프로젝트 — 작업 폴더 안내/);
     assert.match(readme,/\n   \.\/workflow\n/);
     assert.match(readme,/\*\*OS:\*\*/);assert.match(readme,/\*\*CLI:\*\*.*없으면 무엇이 없는지 알려 주고 창을 열지 않습니다/);
@@ -69,10 +69,10 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   // when any agent runs Codex; the noted command runs after the agent windows end (Windows: PowerShell for the standalone
   // installer's powershell command, which cmd's quoting breaks; cmd otherwise, as PowerShell may block npm's .ps1 shim).
   const update=where=>'- **Codex 담당 창 위에 `Update available!`이 뜰 때:** 새 판이 나왔다는 알림일 뿐이고, 담당은 그대로 첫 지시를 받아 일합니다(담당 창에서는 업데이트를 고르는 화면이 뜨지 않습니다). 업데이트하려면 알림에 나온 명령을 적어 두었다가, 담당 작업을 마치고 담당 창을 모두 끝낸 뒤 '+where+'\n';
-  for(const [os,where] of [['macos','새 터미널 창에서 실행하세요.'],['windows','실행하세요. 명령이 `powershell`로 시작하면 PowerShell에서, 그 밖에는 cmd(명령 프롬프트)에서 실행합니다.']])for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).split(update(where)).length-1,1,`${os} ${clis}`);
+  for(const [os,where] of [['macos','새 터미널 창에서 실행하세요.'],['linux','새 터미널 창에서 실행하세요.'],['windows','실행하세요. 명령이 `powershell`로 시작하면 PowerShell에서, 그 밖에는 cmd(명령 프롬프트)에서 실행합니다.']])for(const clis of [['claude','codex'],['codex'],['codex','codex','codex','codex']])assert.equal(readmeDocument(resolved({os,count:clis.length,clis})).split(update(where)).length-1,1,`${os} ${clis}`);
   assert.ok(ascii.includes(update('새 터미널 창에서 실행하세요.')));
-  for(const os of ['macos','windows'])assert.doesNotMatch(readmeDocument(resolved({os,clis:['claude','claude']})),/Update available/,os);
-  assert.doesNotMatch(mac+windows,/Update now|Skip/,'no update screen in agent windows');
+  for(const os of OS_CHOICES)assert.doesNotMatch(readmeDocument(resolved({os,clis:['claude','claude']})),/Update available/,os);
+  assert.doesNotMatch(mac+windows+linux,/Update now|Skip/,'no update screen in agent windows');
   assert.match(readmeDocument(resolved({name:'앱 1'})),/Terminal에서 엽니다/,'any non-ASCII letter');
   assert.match(readmeDocument(resolved({name:'café'})),/Terminal에서 엽니다/);
   for(const name of ['my app','App_1 (copy)','a~b'])assert.match(readmeDocument(resolved({name})),/Ghostty에서 실행하면 Ghostty 창이나 탭/,name);
@@ -82,13 +82,26 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.doesNotMatch(mac,/workflow\.cmd`가 들어 있는|PowerShell|탐색기/);
   assert.match(windows,/\(Windows\)/);assert.match(windows,/cmd\(명령 프롬프트\)에서는 `workflow`/);
   // Launcher-started Codex runs embedded (its -c override), so no README note about Codex's shared server (docs/STAGE1_DESIGN.md 4).
-  for(const os of ['macos','windows'])for(const clis of [['claude','codex'],['codex','codex','codex','codex'],['codex']])assert.doesNotMatch(readmeDocument(resolved({os,count:clis.length,clis})),/app-server|백그라운드 서버|공용 서버/,`${os} ${clis}`);
+  for(const os of OS_CHOICES)for(const clis of [['claude','codex'],['codex','codex','codex','codex'],['codex']])assert.doesNotMatch(readmeDocument(resolved({os,count:clis.length,clis})),/app-server|백그라운드 서버|공용 서버/,`${os} ${clis}`);
   assert.match(windows,/cmd\(명령 프롬프트\)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다\(PowerShell에서는/);
   assert.match(windows,/PowerShell에서 `\.\/workflow`가 실행되지 않을 때:\*\* `\.\\workflow\.cmd`를 실행하세요/);
   assert.match(windows,/폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd\(명령 프롬프트\)에서 `workflow`를 실행하세요/);
   assert.match(windows,/탐색기의 "압축 풀기"는 `내 프로젝트\\내 프로젝트`처럼 바깥 폴더를 하나 더 만들 수 있습니다\. 그때는 `workflow\.cmd`가 들어 있는 안쪽 `내 프로젝트` 폴더에서 실행하세요/);
   assert.doesNotMatch(windows,/chmod|Terminal 앱|xcode-select|Ghostty/);
   assert.equal(windows.split('새 창(Windows 기본 터미널)').length-1,2,'Windows: the system default terminal');
+  // Linux: the windows open one after another in the terminal ./workflow runs in, whatever the folder name; a window that
+  // does not open has a command to paste. A window script ends in .sh; how an ended window looks is up to the terminal.
+  assert.match(linux,/\(Linux\)/);
+  assert.match(linux,/\n1\. 이 폴더에서 터미널을 엽니다\. 파일 관리자에서 이 폴더를 오른쪽 클릭해 "터미널에서 열기"\(파일 관리자마다 이름이 조금 다르고, 없으면 폴더를 열고 빈 곳을 오른쪽 클릭\)를 고르거나, 터미널을 열고 `cd `\(끝에 공백 하나\)를 입력한 뒤 이 폴더를 그 창으로 끌어다 놓고 Enter를 누르면 됩니다\. 담당 창은 `\.\/workflow`를 실행한 터미널 앱에서 열립니다\. 실행기가 모르는 앱이면\(편집기 안의 터미널, tmux 등\) 시스템의 기본 터미널에서 엽니다\.\n/);
+  assert.match(linux,/\n4\. 담당 수만큼 새 터미널 창이 차례로 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다\. 각 담당은/);
+  assert.match(linux,/`permission denied`가 나올 때:\*\* .*`sh workflow`로 실행하거나, `chmod \+x workflow`/);
+  assert.ok(linux.includes("- **담당 창이 열리지 않을 때:** 실행기는 담당마다 창이 실제로 열렸는지 확인하고, 확인하지 못한 담당은 그 담당을 시작하는 명령(`sh '…/.workflow/runtime/start/<ID>.sh'`)을 보여 줍니다. 담당마다 새 터미널 창이나 탭을 열고 그 명령을 붙여 넣으세요. 터미널 앱을 찾지 못했을 때와 화면이 없는 곳(SSH, 데스크톱 없는 서버, WSL 등)에서 실행했을 때도 같습니다.\n"));
+  assert.ok(linux.includes('- **담당 창이 닫히거나 끝났을 때:** 담당 창은 CLI가 정상 종료하면 함께 끝납니다(터미널 앱에 따라 창이 닫히거나 끝난 채로 남습니다).'+(closedRest+restart).replaceAll('<ID>.command','<ID>.sh')));
+  assert.match(linux,/Git이 없으면 배포판의 패키지 관리자로 설치하세요\(예: Ubuntu는 `sudo apt install git`\)\./);
+  assert.match(linux,/- `workflow\.cmd` — Windows에서 실행하면 이 ZIP이 Linux용이라고 안내합니다/);assert.match(mac,/- `workflow\.cmd` — Windows에서 실행하면 이 ZIP이 macOS용이라고 안내합니다/);
+  assert.doesNotMatch(linux,/\.command|Ghostty|Terminal|macOS|xcode-select|PowerShell|탐색기|Finder|한 번에 열리고/);
+  assert.doesNotMatch(mac+windows,/차례로 열리고|담당 창이 열리지 않을 때/);
+  assert.equal(readmeDocument(resolved({os:'linux',name:'my-app'})).replaceAll('my-app','내 프로젝트'),linux,'the folder name changes no other text');
   // One agent: no setup question and no exchange section.
   const solo=readmeDocument(resolved({count:1}));
   assert.doesNotMatch(solo,/누구와 정리할까요|담당끼리 주고받기/);assert.match(solo,/A 담당이 먼저 프로젝트에 대해 질문하고 설명을 정리합니다/);
@@ -156,6 +169,12 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.doesNotMatch(windows,/한국어 `\.md` 파일을 셸 명령으로 직접 읽지/,'no ban on every Korean file');
   assert.match(windows,/\n- Windows의 Codex 담당은 두 문서 말고 다른 파일\(한국어가 든 `\.md`·코드 등\)을 `Get-Content -Raw -Encoding UTF8`처럼 UTF-8로 읽으세요\. 길면 줄 범위로 나눠 읽되, 줄 범위나 PowerShell 검색\(`Select-String`\)에도 `-Encoding UTF8`을 붙이세요\(예: `Get-Content -Encoding UTF8 <파일> \| Select-Object -Skip 30 -First 30`\)\. 읽은 한국어가 깨져 보이면 짐작해 진행하지 말고 사용자에게 알리세요\. 파일 내용을 직접 쓸 때는 두 문서를 포함해 언제나 셸 명령\(Set-Content, Add-Content, Out-File, >, >>\)으로 쓰지 말고 파일 편집 도구\(apply_patch\)로 쓰세요\. apply_patch로 쓸 수 없으면 셸로 대신 쓰지 말고 사용자에게 알리세요\. 한국어 커밋 메시지는 `git commit -m`으로 넘기고 파이프로 넘기지 마세요\.\n\n## 시작할 때/);
   assert.doesNotMatch(agentsDocument(resolved({os:'windows',clis:['claude','claude']})),/runtime\/context|Get-Content|apply_patch/);
+  // Linux: GNU stat, and nothing for macOS or Windows; the rest is the macOS document.
+  const gnu=agentsDocument(resolved({os:'linux',clis:['claude','codex']}));
+  assert.ok(gnu.includes("  ```sh\n  stat -c '%Y %n' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md\n  ```\n"));
+  assert.doesNotMatch(gnu,/stat -f|\/usr\/bin\/stat|runtime\/context|Get-Item|apply_patch|PowerShell/);
+  const withoutCheck=text=>text.split('\n').filter(line=>line&&!line.includes('stat')).join('\n');
+  assert.equal(withoutCheck(gnu),withoutCheck(agentsDocument(resolved({clis:['claude','codex']}))));
   // Template mode: the template's common instructions, never the page's.
   const templates=[{id:'pair',name:'짝 작업',commonInstructions:'템플릿 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'}]}];
   const template=agentsDocument(resolved({templates,templateId:'pair',common:'무시됨'}));
@@ -203,6 +222,7 @@ test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps
   assert.match(empty,/CLI를 종료하라고 안내하세요\(Claude Code는 `\/exit`, Codex는 `\/quit`\)\. 종료하면 담당 창들이 열립니다/);
   assert.match(empty,/맞는지만 확인하세요\. 사용자에게는 이 문서와 같은 언어\(한국어\)로 답하세요\./);
   assert.doesNotMatch(projectContextDocument(resolved({clis:['claude','codex']})),/apply_patch/,'macOS Codex writes as usual');
+  assert.equal(projectContextDocument(resolved({os:'linux',clis:['claude','codex']})),projectContextDocument(resolved({clis:['claude','codex']})),'the same on Linux');
   const solo=projectContextDocument(resolved({count:1}));
   assert.ok(solo.includes(keep),'one agent keeps sections too');assert.ok(solo.includes(commands),'one agent is asked for the commands too');
   assert.match(solo,/아래 "정리 방법"은 A 담당만 따릅니다\./);assert.match(solo,/다 썼으면 `AGENTS\.md`의 시작 절차대로 역할을 요약하고 기다리세요\./);assert.doesNotMatch(solo,/\/exit/);
@@ -213,7 +233,7 @@ test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps
 });
 
 test('every generated document avoids Node.js, stage-2 commands and stage-2 features',()=>{
-  for(const os of ['macos','windows'])for(const count of [1,2,3,4])for(const clis of [['claude','claude','claude','claude'],['codex','codex','codex','codex'],['claude','codex','claude','codex']])
+  for(const os of OS_CHOICES)for(const count of [1,2,3,4])for(const clis of [['claude','claude','claude','claude'],['codex','codex','codex','codex'],['claude','codex','claude','codex']])
     for(const text of all(resolved({os,count,clis})))for(const pattern of FORBIDDEN)assert.doesNotMatch(text,pattern,`${os} ${count} ${clis}`);
 });
 

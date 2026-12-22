@@ -12,7 +12,7 @@
 
 | 순서 | 내용 |
 | --- | --- |
-| 1 | **개발 OS:** macOS 또는 Windows(필수, 기본값 없음). Linux는 "준비 중"으로 보이고 고를 수 없다 |
+| 1 | **개발 OS:** macOS, Windows, Linux 중 하나(필수, 기본값 없음) |
 | 2 | **프로젝트 이름**(필수, ZIP 안 폴더 이름)과 **프로젝트 설명**(선택. 비우면 실행할 때 정리) |
 | 3 | **작업 방식:** 템플릿 또는 직접 작성(필수, 기본값 없음). 직접 작성이면 담당 수도 고른다(기본값 없음) |
 | 4 | **담당 에이전트:** 담당 수만큼 칸이 보인다. 담당마다 CLI(Claude Code / Codex, 필수, 기본값 없음)와 모델(선택). ID는 A부터 차례로 |
@@ -29,19 +29,19 @@
 ### 2.2 실행 흐름
 
 1. 압축을 풀면 생기는 `<폴더 이름>/`이 곧 프로젝트 폴더다. 기존 프로젝트에 붙이는 경우는 없다고 보고 안내하지 않는다.
-2. 그 폴더의 터미널에서 `./workflow`(macOS zsh·bash, Windows PowerShell). Windows cmd에서는 `workflow`.
+2. 그 폴더의 터미널에서 `./workflow`(macOS·Linux의 셸, Windows PowerShell). Windows cmd에서는 `workflow`.
 3. 창을 열기 전에 차례로 확인한다.
    1. **OS:** 다른 OS용 ZIP이면 "이 ZIP은 ○○용입니다. 웹에서 ○○를 골라 다시 받으세요"를 보이고 멈춘다.
    2. **CLI:** 설정한 CLI가 없으면 무엇이 없는지 알리고 멈춘다.
    3. **Git:** Git이 있고 저장소가 아니면 `Git 저장소로 만들까요? (git init) [Y/n]`. 거절하면 다음부터 묻지 않는다. Git이 없으면 한 줄 안내만 하고 계속한다.
    4. **프로젝트 설명:** 비어 있고 담당이 2명 이상이면 "누구와 정리할까요?"(설정한 담당만, Enter=A). 고른 담당이 **지금 터미널에서** 묻고 `.workflow/PROJECT_CONTEXT.md`를 쓴다. 그 CLI를 끝낸 뒤에도 비어 있으면 `프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N]`. 담당이 1명이면 묻지 않고, 그 담당이 창에서 시작하자마자 정리한다.
-   5. **창 열기:** 담당 수만큼 새 창(macOS는 `./workflow`를 실행한 앱: Ghostty면 Ghostty, 그 밖에는 Terminal. 폴더 경로에 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal. Windows는 기본 터미널)을 열고, 각 창에서 CLI를 웹에서 고른 모델과 첫 지시(5절)로 시작한다.
+   5. **창 열기:** 담당 수만큼 새 창(macOS는 `./workflow`를 실행한 앱: Ghostty면 Ghostty, 그 밖에는 Terminal. 폴더 경로에 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal. Linux도 `./workflow`를 실행한 터미널 앱이고, 모르는 앱이면 시스템의 기본 터미널. Windows는 기본 터미널)을 열고, 각 창에서 CLI를 웹에서 고른 모델과 첫 지시(5절)로 시작한다.
 4. 각 담당은 `AGENTS.md`(CLI가 스스로 읽음)의 시작 절차대로 프로젝트 설명과 자기 역할 문서를 읽고, 역할을 3줄 이내로 요약한 뒤 요청을 기다린다.
 5. 담당 사이 전달은 **수동**이다. 담당이 넘길 내용을 짧게 정리하면 사용자가 받을 담당의 창에 옮긴다.
 
 ### 2.3 지킬 조건
 
-- macOS와 Windows를 **함께** 지원한다.
+- macOS, Windows, Linux를 **함께** 지원한다. Linux는 배포판을 정해 두지 않는다: `/bin/sh`와 util-linux의 `setsid`, 데스크톱의 터미널 앱이 있으면 된다.
 - 더블클릭이 아니라 터미널 명령으로 실행한다. 이유: 더블클릭 실행은 OS 보안 경고에 막힌다.
 - 모델은 웹에서만 고른다. 시작할 때 묻지 않는다. 바꾸려면 CLI 안에서 `/model`.
 - 담당은 목록으로 다룬다(코드에 A/B를 고정하지 않음).
@@ -54,7 +54,7 @@
 
 ### 2.4 1단계에서 빼는 것
 
-Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(3단계), 웹 원격 지시(4단계)(2~4단계는 보류, [AGENTS.md](../AGENTS.md) 2절), Terminal·Ghostty 밖의 터미널 앱으로 창 열기(iTerm2 등), 여러 작업 방식 저장, 구성 백업·불러오기, 기존 프로젝트에 붙이기.
+담당 사이 자동 연계(2단계), 작업 현황·대시보드(3단계), 웹 원격 지시(4단계)(2~4단계는 보류, [AGENTS.md](../AGENTS.md) 2절), macOS에서 Terminal·Ghostty 밖의 터미널 앱으로 창 열기(iTerm2 등), 여러 작업 방식 저장, 구성 백업·불러오기, 기존 프로젝트에 붙이기.
 
 ## 3. 구조
 
@@ -73,8 +73,8 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 | `stage1-prompts.mjs` | 첫 지시·담당 ID 지침(5절)과 `isSafePrompt` |
 | `stage1-zip.mjs` | ZIP 작성기(같은 입력이면 같은 바이트, 항목별 Unix 권한) |
 | `stage1-documents.mjs` | ZIP 안 Markdown 문서(`AGENTS.md`, `CLAUDE.md`, README, 프로젝트 설명, 역할 문서) |
-| `stage1-launcher-posix.mjs` | macOS `workflow`, Windows ZIP의 sh 안내 스텁 |
-| `stage1-launcher-windows.mjs` | Windows `workflow.cmd`·`launch.ps1`, macOS ZIP의 cmd 안내 스텁 |
+| `stage1-launcher-posix.mjs` | macOS·Linux `workflow`(다른 부분은 `MACOS`·`LINUX`에 모음), Windows ZIP의 sh 안내 스텁 |
+| `stage1-launcher-windows.mjs` | Windows `workflow.cmd`·`launch.ps1`, macOS·Linux ZIP의 cmd 안내 스텁 |
 | `stage1-package.mjs` | 위를 모아 파일 목록과 ZIP을 만듦(`buildStage1Spec`, `buildStage1Zip`) |
 | `stage1-app.mjs` | 화면 컨트롤러 |
 | `theme.js` | 라이트·다크 테마 선택(`<head>`의 클래식 스크립트, import 없음). 규칙은 [UI_THEME](UI_THEME.md) |
@@ -89,7 +89,7 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 
 | 항목 | 규칙 |
 | --- | --- |
-| OS | `macos` 또는 `windows` |
+| OS | `macos`, `windows`, `linux` 중 하나 |
 | 프로젝트 이름 | 아래 폴더 이름 규칙 |
 | 프로젝트 설명 | 0~100,000자. 빈 설명 표식(4절)을 어디에도 넣을 수 없다 |
 | 작업 방식 | `template` 또는 `custom`(필수) |
@@ -125,13 +125,13 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 
 모든 경로는 `<폴더 이름>/`으로 시작한다. 디렉터리 항목은 넣지 않는다.
 
-| 경로 | macOS ZIP | Windows ZIP |
+| 경로 | macOS·Linux ZIP | Windows ZIP |
 | --- | --- | --- |
 | `AGENTS.md` | 작업 방식(담당 표·공통 지침·규칙) | 같음(+ Windows 명령, Codex 사본·파일 읽기/쓰기 규칙) |
 | `CLAUDE.md` | `@AGENTS.md` 한 줄(Claude Code 담당이 있을 때) | 같음 |
 | `README-workflow.md` | OS별 안내 | OS별 안내 |
 | `workflow` | 실행기(POSIX sh, LF, 0755) | 안내 스텁(sh, 0755) |
-| `workflow.cmd` | 안내 스텁("이 ZIP은 macOS용") | 진입 파일(ASCII, CRLF) |
+| `workflow.cmd` | 안내 스텁("이 ZIP은 macOS용"·"Linux용") | 진입 파일(ASCII, CRLF) |
 | `.workflow/.gitignore` | `runtime/` | `runtime/` |
 | `.workflow/PROJECT_CONTEXT.md` | 설명, 또는 빈 표식과 정리 방법 | 같음 |
 | `.workflow/agents/<X>.md` | 역할 문서 | 역할 문서 |
@@ -160,13 +160,15 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 
 | 경우 | 첫 지시 |
 | --- | --- |
-| Claude Code(두 OS) | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라. 문서는 셸 명령이 아니라 Read 도구로 읽어라 |
-| Codex, macOS | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라 |
+| Claude Code(모든 OS) | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라. 문서는 셸 명령이 아니라 Read 도구로 읽어라 |
+| Codex, macOS·Linux | 너는 담당 <X>다. `AGENTS.md`의 시작 절차를 <X>로 따르라 |
 | Codex, Windows | 위와 같고, 문서는 `.workflow/runtime/context/<X>.json`(ASCII 사본, 7절)에서 읽기 전용 명령으로 읽어라. 이스케이프된 글을 그대로 문서로 읽고, 잘리면 줄 범위로 이어 읽어라. 변환·도우미 스크립트·임시 파일·문서 사본·인코딩 설정 변경 금지. 사본이 담은 `.md`는 셸로 읽지 마라 |
 | 정리 세션 | 너는 담당 <X>다. 프로젝트 설명이 비어 있고 네가 정리 담당이다: `.workflow/PROJECT_CONTEXT.md`(Windows Codex는 `setup-<X>.json`)의 정리 방법을 지금 따르라 |
 | Windows Codex, 사본을 못 썼을 때 | `.md`를 UTF-8로 직접 읽으라는 대체 지시 |
 
-## 6. macOS 실행기 (`workflow`, POSIX sh)
+## 6. macOS·Linux 실행기 (`workflow`, POSIX sh)
+
+두 OS의 `workflow`는 같은 원문에서 나온다. 아래는 macOS 기준이고, Linux에서 다른 점은 이 절 끝의 "Linux에서 다른 점"에 모아 적는다.
 
 **형식**
 - `#!/bin/sh`, LF, BOM 없음. bash·zsh 전용 문법 금지(dash로 `sh -n` 통과). zsh로 실행되면 맨 앞에서 `emulate sh`.
@@ -176,7 +178,7 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 **순서**
 1. 자기 위치로 `cd`(`pwd -P`).
 2. 인자: `--dry-run`, `--help`(OS 확인 전에 처리). 모르는 인자는 사용법과 종료 코드 2.
-3. OS: `Darwin`만 진행. Git Bash류는 "이 ZIP은 macOS용입니다…", `Linux`는 "준비 중".
+3. OS: `Darwin`만 진행. `Linux`와 Git Bash류에는 "이 ZIP은 macOS용입니다. 웹에서 ○○를 골라 다시 받으세요.", 그 밖의 OS에는 실행할 수 없다고 알리고 멈춘다.
 4. 필수 파일: `AGENTS.md`, `.workflow/PROJECT_CONTEXT.md`, 담당마다 `.workflow/agents/<X>.md`, (담당 2명 이상이면) `menu.txt`. 없으면 전부 알리고 멈춘다.
 5. CLI: PATH → (Claude Code만) `$HOME/.local/bin/claude` → `$HOME/.claude/local/claude`. 이유: 셸 별칭은 `/bin/sh`가 보지 않는다.
 6. (실제 실행만) `.workflow/runtime/start`를 만들고 쓸 수 있는지 확인. 실패하면 종료 코드 1. 이유: Git 질문과 정리 대화를 다 마친 뒤 멈추지 않게.
@@ -204,13 +206,13 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 - 프로젝트 폴더의 실제 경로(`pwd -P`)에 ASCII 밖 바이트가 있으면 Ghostty에서도 Terminal로 열고 그 이유를 한 줄 알린다. 이유: Ghostty 1.3.1은 연 파일의 경로를 셸에 입력할 때 ASCII 밖 글자를 깨뜨려 `no such file or directory`로 실패한다(실제 확인, 10절 25). 화면 시작 안내와 ZIP README는 폴더 이름에 ASCII 밖 글자가 있으면 Ghostty 창·Allow 대신 Terminal이라고 쓰고, ASCII 이름이면 Ghostty 안내에 이 예외를 덧붙인다. 이유: 폴더 이름으로 알 수 있는 경우는 안내가 실제와 같아야 하고, 바깥 폴더 경로는 만들 때 알 수 없다.
 - Ghostty는 파일을 열 때마다 실행 확인 창(`Allow Ghostty to execute "…"?`)을 띄운다(실제 확인: 담당 2명이면 두 개가 함께 뜸). Cancel이면 그 창은 열리지 않는다(Ghostty 1.3.1 소스). 기본 설정(`macos-dock-drop-behavior = new-tab`)에서 떠 있는 Ghostty 창의 새 탭으로 열린다(실제 확인). 그래서 실행기는 창을 열기 직전에 Allow를 누르라고 한 줄 알리고, ZIP README·화면도 안내한다.
 - `open`을 못 하면 그 `.command`를 직접 실행할 명령으로 보여 준다.
-- `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → 종료 코드가 0이면 끝(`exit 0`), 아니면 고정 안내 한 줄(`CLI가 끝났습니다(종료 코드 <N>). 이 담당을 다시 시작하려면 .workflow/runtime/start/<X>.command 를, 창을 닫으려면 exit 를 입력하세요.`) 뒤 `exec "${SHELL:-/bin/sh}" -i`.
+- `.command` 내용 순서: 프로젝트 루트로 `cd`(거기에 `.workflow/agents/<X>.md`가 없으면 멈춤) → 환경변수 정리 → `PATH='<실행기의 PATH>'` → 창 제목 `Workflow <X>` → (Claude Code만) `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` → `trap ':' INT` → CLI 실행 → 종료 코드가 0이면 끝(`exit 0`), 아니면 고정 안내 한 줄(`CLI가 끝났습니다(종료 코드 <N>). 이 담당을 다시 시작하려면 .workflow/runtime/start/<X>.command 를, 창을 끝내려면 exit 를 입력하세요.`) 뒤 `exec "${SHELL:-/bin/sh}" -i`.
 - 이유:
   - **PATH:** Terminal·Ghostty 창은 `./workflow`의 환경을 물려받지 않는다(앱이 자기 환경으로 창을 연다). npm 설치 CLI(`#!/usr/bin/env node`)가 node를 찾게 한다.
   - **CLI를 자식으로 실행:** Terminal·Ghostty는 `.command` 뒤에 `; exit`을 붙여 셸에 입력한다(Ghostty는 파일이 있는 폴더에서 셸을 시작한다). `exec`로 실행하면 어떻게 끝나든 창이 닫히므로, 자식으로 실행하고 종료 코드를 본다.
   - **0이면 창을 닫고, 아니면 안내와 셸:** 정상 종료는 그 창에서 담당의 일이 끝났다는 뜻이고, 오류는 그 창에서 원인을 보고 다시 시작하려면 셸이 필요하다(사용자 결정, 2026-10-25). 창은 앱 방식대로 끝난다(Terminal은 프로필의 셸 종료 설정에 따라 닫히거나 끝난 채로 남고(설정이 없는 이 Mac 기본 프로필은 남는다. 그래서 macOS README가 `셸이 완전히 종료된 경우에 닫기`를 고르는 방법을 안내한다), Ghostty는 `Process exited. Press any key to close the terminal.` 뒤 키를 누르면 닫힌다). 0: Claude Code `/exit`·빈 입력에서 Ctrl+C 두 번, Codex `/quit`·빈 입력에서 Ctrl+C 한 번·폴더 신뢰 화면의 `Quit`. 0이 아님: Claude Code 신뢰 화면의 `No, exit`(1), 모르는 옵션(Claude Code 1, Codex 2), 없어진 CLI(127). 실제 확인 2026-10-25, Claude Code 2.1.310(공식 설치)·Codex 0.163.0(npm), pty에서.
   - **실수로 끝내도 창이 닫힌다:** Codex는 빈 입력에서 Ctrl+C 한 번에 0으로 끝나므로(신뢰 화면의 `Quit`도 0), 응답이 막 끝난 때 누른 Ctrl+C 한 번에도 창이 끝나고, Terminal이 창을 닫으면 화면의 대화와 CLI가 끝날 때 찍는 이어 하기 안내도 함께 사라진다(Ghostty는 키를 누를 때까지 화면이 남는다). 대화는 CLI 기록에 남지만 맨 `claude --resume`·`codex resume`에는 담당 ID 지침(`--append-system-prompt`·`-c developer_instructions`)과 웹에서 고른 `--model`이 빠지고(추론: 실행할 때마다 주는 플래그), 생성 문서는 resume을 안내하지 않는다(`tests/stage1-documents.test.mjs`가 그 낱말을 막음). 그래서 사용자에게 남는 복구는 그 담당의 `.command`로 새 대화를 시작하는 것이고, 이를 받아들인다. macOS ZIP README 문제 해결의 "담당 창이 닫히거나 끝났을 때"에 정상 종료가 되는 입력(빈 입력의 Ctrl+C, Codex 신뢰 화면의 `Quit`)과 새 터미널 창에서 그 `.command`를 실행하는 방법을 적는다. 이유: 창이 그냥 사라진 사용자가 찾을 항목이 있어야 하고, `./workflow`를 다시 실행하면 다른 담당 창까지 모두 새로 열린다.
-  - **Codex 업데이트 알림:** 첫 지시를 넘겨 켠 Codex는 새 판이 있어도 고르는 화면(`Update now`·`Skip`) 없이 알림(`Update available! 0.163.0 -> 0.164.0 / Run npm install -g @openai/codex to update.`)만 띄우고 첫 지시를 처리한다. 근거: pty 실제 CLI(2026-10-26, Codex 0.163.0 npm 설치, 0.164.0이 나온 때)에서 첫 지시 없이 켜면 폴더 신뢰 화면보다 먼저 고르는 화면이 뜨고, 첫 지시와 함께 켜면 뜨지 않는다. 알림 글과 그 뒤 첫 지시를 처리하는 것은 사용자 실제 창(같은 날, 실행기가 연 담당 창). 실행기는 담당 창과 정리 세션 모두 늘 첫 지시를 넘기므로 업데이트로 창이 끝나는 일은 없다. Windows와 npm 밖 설치는 추론(같은 Codex 코드, 두 실행기 모두 첫 지시를 넘김. 사용자가 할 확인 W1). ZIP README(Codex 담당이 있을 때, 두 OS)는 알림만 뜬다는 것과, 알림의 명령을 적어 두었다가(Codex가 끝나면 화면에서 사라질 수 있음) 담당 창을 끝낸 뒤 창 밖에서 실행하라고 적는다. Windows는 명령이 `powershell`로 시작하면(공식 설치 프로그램) PowerShell에서, 그 밖에는(npm 등) cmd에서 실행하라고 한다. 이유: cmd는 작은따옴표를 따옴표로 읽지 않아 `powershell … -c '…'` 명령이 깨지고, PowerShell 기본 실행 정책은 npm의 `.ps1` 래퍼를 막을 수 있다(README "CLI를 찾지 못한다고 할 때"와 같은 이유).
+  - **Codex 업데이트 알림:** 첫 지시를 넘겨 켠 Codex는 새 판이 있어도 고르는 화면(`Update now`·`Skip`) 없이 알림(`Update available! 0.163.0 -> 0.164.0 / Run npm install -g @openai/codex to update.`)만 띄우고 첫 지시를 처리한다. 근거: pty 실제 CLI(2026-10-26, Codex 0.163.0 npm 설치, 0.164.0이 나온 때)에서 첫 지시 없이 켜면 폴더 신뢰 화면보다 먼저 고르는 화면이 뜨고, 첫 지시와 함께 켜면 뜨지 않는다. 알림 글과 그 뒤 첫 지시를 처리하는 것은 사용자 실제 창(같은 날, 실행기가 연 담당 창). 실행기는 담당 창과 정리 세션 모두 늘 첫 지시를 넘기므로 업데이트로 창이 끝나는 일은 없다. Windows·Linux와 npm 밖 설치는 추론(같은 Codex 코드, 모든 실행기가 첫 지시를 넘김. 사용자가 할 확인 W1·L1). ZIP README(Codex 담당이 있을 때, 모든 OS)는 알림만 뜬다는 것과, 알림의 명령을 적어 두었다가(Codex가 끝나면 화면에서 사라질 수 있음) 담당 창을 끝낸 뒤 창 밖에서 실행하라고 적는다. Windows는 명령이 `powershell`로 시작하면(공식 설치 프로그램) PowerShell에서, 그 밖에는(npm 등) cmd에서 실행하라고 한다. 이유: cmd는 작은따옴표를 따옴표로 읽지 않아 `powershell … -c '…'` 명령이 깨지고, PowerShell 기본 실행 정책은 npm의 `.ps1` 래퍼를 막을 수 있다(README "CLI를 찾지 못한다고 할 때"와 같은 이유).
   - **안내에 그 담당의 `.command`:** 남은 셸에서 `claude`·`codex`만 입력하면 담당 ID 지침·모델·첫 지시 없이 시작한다. 그 파일은 셸이 있는 프로젝트 폴더에서 상대 경로로 실행되고, 경로에는 검증된 담당 ID만 들어간다. ZIP README 문제 해결에도 같은 방법을 적는다.
   - **다시 시작한 담당은 셸로 돌아온다:** 그 파일은 남은 셸의 자식으로 돌므로, 다시 시작한 CLI가 0으로 끝나도 창은 끝나지 않고 그 셸로 돌아오며, 또 오류로 끝나면 셸이 한 겹 더 생겨 `exit`를 한 번 더 입력해야 창이 끝난다(실제 확인 2026-10-26, pty의 zsh에 Terminal처럼 넣은 `.command`와 가짜 CLI). ZIP README에 이대로 적는다. 안내가 `exec`로 실행하라고 하지 않는 이유: macOS 기본 셸 zsh(5.9)는 대화형이어도 `exec`가 실패하면(경로 오타) 끝나서 셸과 창이 함께 사라진다(실제 확인).
   - **안내의 종료 코드는 괄호 안:** 숫자 뒤 조사(로·으로)가 숫자마다 달라서.
@@ -227,10 +229,22 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 - 파일을 쓰지 않고 Git·CLI·창도 실행하지 않은 채 판단 결과를 `key=value` 줄로 출력한다(시험용).
 - 순서: `mode=dry-run`, `os=macos`, `root=`, `agents=`, 담당마다 `cli.<X>=`·`model.<X>=`, CLI마다 `path.<cli>=`, `git=repo|not-repo|missing|declined`, `context=empty|filled`, `setup=ask|skip|none`, `terminal=Terminal|Ghostty`(경로 확인까지 마친 최종 앱), 담당마다 `window.<X>=`.
 
-**Windows ZIP의 sh 스텁**
-- Git Bash(`MINGW*|MSYS*|CYGWIN*`)면 `cmd.exe //c workflow.cmd`로 넘긴다. 그 밖에는 "이 ZIP은 Windows용입니다…"와 종료 코드 1.
+**Linux에서 다른 점**
+- OS는 `Linux`만 진행한다. Command Line Tools 확인은 없고, Git이 없으면 배포판의 패키지 관리자를 안내한다.
+- **창 파일:** `.workflow/runtime/start/<X>.sh`(0700). `.command`와 같고 세 가지가 더 있다. 프로젝트 루트로 옮긴 바로 뒤에 표시 파일 `<X>.opened`를 만들고, PATH 다음에 실행기의 `SHELL`도 적고, `workflow_file`(아래 "명령")을 지운다. `SHELL`의 이유: foot은 `SHELL`을 `/bin/sh`로 바꾸고 xterm은 지울 수 있다(두 앱의 소스).
+- **터미널 앱:** 창은 `./workflow`를 실행한 터미널 앱에서 연다. 앱은 `/proc/<pid>/stat`를 따라 부모 프로세스를 거슬러 올라가며 이름으로 찾는다(그 명령이 PATH에 있을 때만). 이유: `TERM_PROGRAM` 같은 변수는 그 터미널에서 띄운 다른 앱에도 남아, 지금 어느 앱 안인지 알려 주지 못한다. 못 찾으면(tmux, 편집기, 모르는 앱) 시스템의 기본 터미널(`xdg-terminal-exec`, `x-terminal-emulator`), 그다음 설치된 아는 앱 차례다. `x-terminal-emulator`가 아는 앱의 링크면(Debian·Ubuntu) 그 앱의 방법으로 연다. 이유: 링크 이름으로 띄우면 명령을 깨뜨리는 앱이 있다(이미 떠 있는 terminator, `.deb`로 설치한 wezterm). 아는 앱과 여는 명령은 `known_terminal`·`open_terminal`이 기준이다(`tests/stage1-launcher-linux.test.mjs`의 `COMMANDS`가 지킴).
+- **명령:** 앱마다 새 창을 여는 방법이 달라 하나씩 적는다(앱의 소스로 확인).
+  - 따로 된 프로세스로 뜨는 옵션이 있으면 쓴다(예: `--disable-server`). 이유: 이미 떠 있는 앱에 맡기면 창이 그 앱의 환경을 받고, 명령을 쪼개거나(terminator) 실행하지 않는(tilix의 설정) 앱이 있다.
+  - 창 파일의 경로는 따로 된 인자 하나로 넘긴다. konsole과 qterminal은 인자 안의 `$이름`을, ptyxis는(systemd를 거치며) `${이름}`과 `$$`를 바꾸므로 경로를 변수(`workflow_file`)로 넘긴다. qterminal은 시작 폴더 이름의 `$이름`도 바꾸고 그 폴더가 없으면 아무것도 실행하지 않아 `-w /`를 준다. kgx와 tilix에는 작은따옴표로 감싼 문자열 하나를 준다(Ubuntu 22.04의 kgx는 이 꼴만 알고, tilix는 여러 인자를 따옴표 없이 이어 붙인다).
+- **띄우기:** 프로젝트 폴더에서 `setsid -f <앱> …`, 입출력은 `/dev/null`. 이유: 앱에 따라 창이 닫힐 때까지 끝나지 않고, `&`로 띄우면 창이 Ctrl+C를 무시한다(대화형이 아닌 sh의 규칙). 폴더의 이유: gnome-terminal은 담당 창에서 연 새 탭도 그 폴더에서 시작한다. `env -i`는 쓰지 않는다. 이유: 앱이 화면·D-Bus·입력기 변수를 써야 한다. 대신 세션 표식과 함께 다른 터미널·편집기의 변수(`TMUX` `TMUX_PANE` `STY` `TERM_PROGRAM` `TERM_PROGRAM_VERSION` `GNOME_TERMINAL_SCREEN` `GNOME_TERMINAL_SERVICE`)를 지운다. 이유: `GNOME_TERMINAL_*`가 닫힌 탭을 가리키면 gnome-terminal은 창을 열지 않고 0으로 끝난다. 실행기가 쓰는 변수 이름은 맨 처음에 모두 지운다. 이유: 사용자가 같은 이름(예: `MODEL`)을 내보냈으면 담당의 CLI가 실행기의 값을 받는다(macOS 창은 `env -i`라 해당 없음).
+- **열렸는지 확인:** 담당마다 하나씩 열고 `<X>.opened`가 생길 때까지 15초까지 기다린다. 이유: 앱의 종료 코드는 창이 열렸는지 알려 주지 않는다. 안 열리면 나머지는 열지 않고, 그 담당부터 `sh '<창 파일의 절대경로>'` 명령을 보여 주고 종료 코드 1로 끝난다. `DISPLAY`와 `WAYLAND_DISPLAY`가 모두 없거나(SSH 등) 터미널 앱이 없을 때, `setsid -f`가 없을 때(BusyBox)도 이 명령을 보여 준다. 이유: 배포판·데스크톱·터미널 앱의 조합이 많아, 창을 못 여는 경우에도 담당을 시작할 길이 있어야 한다.
+- 창이 끝나는 모양은 앱에 따른다(대개 닫힘. kgx는 명령으로 연 창을 닫지 않는다). 창 제목 `Workflow <X>`는 창 파일이 정하고, xterm에는 `-T`로도 준다(실제 확인: 처음에 바꾼 제목을 창 관리자가 놓칠 때가 있음).
+- `--dry-run`: `os=linux`, `terminal=<명령 이름>|none`, `window.<X>=….sh`.
 
-**시험:** `tests/stage1-launcher-posix.test.mjs`. 실제 파일 묶음을 임시 폴더에 쓰고, Node 없는 PATH의 스텁(`uname` `open` `git` 가짜 CLI)으로 실행한다. /bin/sh와 dash·bash·zsh, `script(1)`로 대화형 흐름까지 본다.
+**Windows ZIP의 sh 스텁**
+- Git Bash(`MINGW*|MSYS*|CYGWIN*`)면 `cmd.exe //c workflow.cmd`로 넘긴다. 그 밖에는 "이 ZIP은 Windows용입니다. 웹에서 ○○를 골라 다시 받으세요."(Linux면 Linux, 아니면 macOS)와 종료 코드 1.
+
+**시험:** `tests/stage1-launcher-posix.test.mjs`. 실제 파일 묶음을 임시 폴더에 쓰고, Node 없는 PATH의 스텁(`uname` `open` `git` 가짜 CLI)으로 실행한다. /bin/sh와 dash·bash·zsh, `script(1)`로 대화형 흐름까지 본다. Linux에서 다른 점은 `tests/stage1-launcher-linux.test.mjs`가 같은 방법으로 본다(가짜 터미널 앱과 가짜 `/proc`. Linux에서 돌면 진짜 `/proc`·`setsid`도).
 
 ## 7. Windows 실행기 (`workflow.cmd` + `launch.ps1`)
 
@@ -241,7 +255,7 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 4. 자기 경로나 호출한 쪽의 현재 폴더에 `[`·`]`가 있으면 한국어 안내 후 멈춘다. 이유: PowerShell 5.1이 경로를 와일드카드로 풀어 실행기가 돌지 않거나 옆 폴더의 실행기를 돌린다.
 5. `"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".workflow\start\launch.ps1" %*`를 실행하고 종료 코드를 그대로 돌려준다. 이유: 이름만 쓰면 프로젝트 폴더나 PATH의 다른 `powershell.exe`가 실행될 수 있고, 5.1이라는 전제가 깨진다.
 
-- macOS ZIP의 `workflow.cmd`는 "이 ZIP은 macOS용입니다…"를 고정 `-EncodedCommand`로 출력하고 종료 코드 1.
+- macOS·Linux ZIP의 `workflow.cmd`는 "이 ZIP은 macOS용입니다…"·"이 ZIP은 Linux용입니다…"를 고정 `-EncodedCommand`로 출력하고 종료 코드 1.
 
 **`launch.ps1` 형식**
 - UTF-8 **BOM 포함**, CRLF. 이유: 5.1은 BOM 없는 파일을 ANSI로 읽는다.
@@ -316,12 +330,12 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 | 범위 | 방법 | 근거 종류 |
 | --- | --- | --- |
 | 구성·문서·ZIP | `tests/stage1-*.test.mjs` | 자동 시험 |
-| macOS 실행기 | PATH 스텁과 가짜 CLI로 실제 `./workflow` 실행 | 자동 시험 |
+| macOS·Linux 실행기 | PATH 스텁과 가짜 CLI(Linux는 가짜 터미널 앱도)로 실제 `./workflow` 실행. Linux에서는(CI `test` job, Cloudflare 빌드) 진짜 `/proc`·`setsid`로 한 번 더. `linux` CI job은 가상 화면에서 진짜 터미널 앱(목록은 `ci.yml`)마다 그 안에서 `./workflow`를 실행해 창이 열리는지 봄(가짜 CLI) | 자동 시험·CI |
 | Windows 실행기 | 원문 검사, pwsh 7 제한 언어 모드 실행, `windows` CI job(PowerShell 5.1·cmd·실제 창, 가짜 CLI) | 자동 시험·CI |
 | 화면 | 브라우저 E2E(데스크톱·390px, 다운로드·압축 해제·`./workflow --dry-run`) | 자동 시험 |
 | 실제 동작 | 실제 Claude Code·Codex로 10절 항목 확인 | 실제 CLI |
 
-- CI는 모든 push와 PR에서 돈다(`ci.yml`). `windows` job은 `changes` job이 문서(`docs/`·Markdown)만 바뀌었다고 보면 건너뛴다(앞 커밋이 없거나 비교가 안 되면 돈다). 이유: Windows 실행 시간이 비싸고, 1단계 시험은 `web/`과 임시 폴더만 읽어 문서·Markdown과 상관없다. 파일을 옮긴 push는 옮기기 전 경로도 바뀐 파일로 센다. 원격에는 main만 있어 `windows` job 결과는 사용자가 push(=배포)한 뒤에 나온다. 누가 언제 확인하는지는 AGENTS.md 4절(작업 시작 때 에이전트가 봄).
+- CI는 모든 push와 PR에서 돈다(`ci.yml`). `windows`·`linux` job은 `changes` job이 문서(`docs/`·Markdown)만 바뀌었다고 보면 건너뛴다(앞 커밋이 없거나 비교가 안 되면 돈다). 이유: 두 job은 오래 걸리고(Windows는 실행 시간이 비싸고 `linux`는 터미널 앱을 설치함), 1단계 시험은 `web/`과 임시 폴더만 읽어 문서·Markdown과 상관없다. 파일을 옮긴 push는 옮기기 전 경로도 바뀐 파일로 센다. 원격에는 main만 있어 두 job의 결과는 사용자가 push(=배포)한 뒤에 나온다. 누가 언제 확인하는지는 AGENTS.md 4절(작업 시작 때 에이전트가 봄).
 - 실제 CLI 근거는 10절 확인으로만 센다.
 
 ## 10. 실제 PC에서만 확인할 수 있는 것
@@ -369,6 +383,9 @@ Linux 실행, 담당 사이 자동 연계(2단계), 작업 현황·대시보드(
 
 **템플릿 5**
 28. 템플릿 5: [시나리오 8](SCENARIOS.md#시나리오-8--템플릿-오케스트레이션으로-일하기)의 흐름이 끝까지 돈다(질문마다 추천 답, 승인 전에는 명세만 씀, 설계 검토, 승인 한 번, A가 시험을 먼저 씀, 작업마다 확인·병합, 통합 확인과 위험 `높음`의 결과 검토, 실제 값을 채운 병합 명령, 맡긴 병합). 작은 일("묻지 말고 바로"), A가 할 수 없는 확인(`일부 완료`), 도중에 고치기, 커밋 없는 새 프로젝트, 서브 에이전트가 없을 때, 대화가 끊긴 뒤 이어 하기, 다른 회사 CLI에 붙인 검토도 본다. 두 CLI 모두 서브 에이전트가 고정 글을 그대로 받는지, 셸 명령에 폴더를 옵션으로 주는지, README 같은 규칙 문서가 시킨 파일(예: CHANGELOG)을 함께 고치는지 본다.
+
+**Linux**
+29. 사용자의 Linux PC에서 ZIP을 파일 관리자로 풀고 `./workflow`를 실행한다. 볼 것: `workflow`의 실행 권한이 남는지, 담당마다 그 터미널 앱의 새 창이 열리는지(탭인지 창인지), Claude Code 창의 제목, 신뢰·로그인 화면 뒤 첫 지시가 전달되어 한국어로 요약하고 기다리는지, 응답 중 Ctrl+C, `/exit`·`/quit`와 오류로 끝났을 때의 창(6절), 창을 연 뒤 처음 터미널을 닫아도 담당 창이 남는지. 배포판, 데스크톱(X11·Wayland), 터미널 앱과 버전을 적는다.
 
 **이 Mac에서 확인할 때**
 - 이 Mac의 Claude Code와 Codex는 Homebrew cask 설치다(`/opt/homebrew/bin/claude`·`/opt/homebrew/bin/codex`, 2026-12-18 확인). 실행기는 PATH에 없는 Claude Code를 `~/.local/bin/claude`(공식 설치)에서 찾는데, 지금 이 Mac에는 그 설치가 없어 그 경로는 실제로 볼 수 없다. 앱 안의 CLI는 쓰지 않는다.

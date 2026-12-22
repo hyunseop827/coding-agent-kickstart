@@ -22,7 +22,7 @@
 - **1단계 완료 기준:** `docs/MVP_STATUS.md`의 "남은 일"을 모두 마친 상태(macOS 실제 PC 확인과 템플릿 포함). Windows 실제 PC 확인은 공개 전에 한다(`docs/MVP_STATUS.md` "사용자가 할 확인", 사용자 결정. 이유: 지금은 Windows를 자주 쓰지 않음).
 - **담당 수:** 1~4명(A~D). 역할 이름은 정해져 있지 않다(예: 기획·설계·구현·리뷰).
 - **지원 CLI:** Claude Code, Codex. 다른 CLI는 나중에 검토.
-- **Linux:** 나중. 화면에는 "준비 중"으로만 보인다.
+- **개발 OS:** macOS, Windows, Linux. Linux는 2026-12-22에 더했고(사용자 결정) 실제 PC 확인은 남아 있다(`docs/MVP_STATUS.md` "사용자가 할 확인").
 
 ## 3. 바꾸지 않는 원칙
 
@@ -46,7 +46,7 @@
   - 로컬이 뒤처짐: `git pull --ff-only`로 맞추고 계속한다.
   - 로컬이 앞섬(push 안 한 커밋): 그대로 두고 계속한다. 보고에 "push 대기 커밋 N개"를 적는다.
   - 갈라졌거나 커밋 안 된 남의 변경이 있음: 손대지 않고 묻는다.
-- 같은 때 `gh run list --branch main --limit 1`로 마지막 push의 CI 실행을 본다(실행 하나에 `changes`·`test`·`e2e`·`windows` job이 다 들어 있다. 실패면 `gh run view <ID>`로 어느 job인지 본다. 문서(`docs/`·Markdown)만 바뀐 push는 `windows`가 건너뛰어지므로, 그때는 `windows`가 실제로 돈 가장 최근 실행도 본다). 실패했으면 그 수정부터 한다. 이유: E2E와 Windows 시험은 배포를 막지 못한다.
+- 같은 때 `gh run list --branch main --limit 1`로 마지막 push의 CI 실행을 본다(실행 하나에 `changes`·`test`·`e2e`·`windows`·`linux` job이 다 들어 있다. 실패면 `gh run view <ID>`로 어느 job인지 본다. 문서(`docs/`·Markdown)만 바뀐 push는 `windows`·`linux`가 건너뛰어지므로, 그때는 둘이 실제로 돈 가장 최근 실행도 본다). 실패했으면 그 수정부터 한다. 이유: E2E와 Windows·Linux 터미널 시험은 배포를 막지 못한다.
 - `git fetch`에서 `origin/main`이 새로 바뀌었으면(사용자가 push함) `docs/DEPLOYMENT.md`의 "배포 뒤 확인"도 한다.
 - main push는 곧 배포다(Cloudflare가 `npm test && npm run build`를 통과하면 배포).
 
@@ -60,7 +60,7 @@
 
 - **실행기·ZIP:** `web/stage1-launcher-*.mjs`, `stage1-zip.mjs`, `stage1-package.mjs`, `stage1-documents.mjs`, `stage1-prompts.mjs`. **빌드·CI:** `scripts/`, `.github/workflows/`, `wrangler.jsonc`, `.node-version`.
 - **검토 1회:** 작업하지 않은 별도 검토 에이전트 1명이 diff를 읽고 문제를 적는다. 작업한 에이전트는 지적마다 고치거나 근거로 반박한다.
-- **반박형 검토:** 같은 방식을 관점이 다른 검토 에이전트 2~3명(예: 정확성, macOS, Windows)으로 하고, 모든 지적이 고쳐졌거나 검토 에이전트가 반박을 받아들일 때까지 되풀이한다. 여러 에이전트를 쓰는 검토는 이 줄에서만 쓴다.
+- **반박형 검토:** 같은 방식을 관점이 다른 검토 에이전트 2~3명(예: 정확성, macOS·Linux, Windows)으로 하고, 모든 지적이 고쳐졌거나 검토 에이전트가 반박을 받아들일 때까지 되풀이한다. 여러 에이전트를 쓰는 검토는 이 줄에서만 쓴다.
 - Windows 실행기를 바꿨으면 pwsh 7이 있을 때 `WORKFLOW_TEST_PWSH=<pwsh 7 경로> npm test`도 돌린다. 없으면 보고에 "pwsh 시험 건너뜀"을 적는다. 이유: pwsh가 없으면 `launch.ps1` 동작 시험이 건너뛰어지고도 통과한다. pwsh 결과도 Windows PowerShell 5.1 근거는 아니다(5.1은 `windows` CI만 봄).
 
 ### 승인
@@ -77,7 +77,7 @@
 - 근거의 종류를 한 단어로 붙인다: 자동 시험 / CI / 실제 CLI / 추론.
 - 이번에 실행한 결과만 근거로 쓴다. 문서에 적힌 예전 수치를 다시 쓰지 않는다.
 - 사용자가 보고한 문제는 시험 통과만으로 해결됐다고 하지 않는다. 그 경우를 재현해 확인하거나 미확인으로 보고한다.
-- 에이전트가 이 Mac에서 할 수 없는 확인(Windows PC, 사람이 화면을 보고 답하거나 눌러야 하는 것)은 그 확인이 생길 때 `docs/MVP_STATUS.md` "사용자가 할 확인"에 따로 적고, 이 Mac에서 할 수 있는 확인은 에이전트가 다 한다(사용자 결정). 이유: 사용자 몫이 다른 항목에 묻히지 않게.
+- 에이전트가 이 Mac에서 할 수 없는 확인(Windows·Linux PC, 사람이 화면을 보고 답하거나 눌러야 하는 것)은 그 확인이 생길 때 `docs/MVP_STATUS.md` "사용자가 할 확인"에 따로 적고, 이 Mac에서 할 수 있는 확인은 에이전트가 다 한다(사용자 결정). 이유: 사용자 몫이 다른 항목에 묻히지 않게.
 
 ## 5. 문서
 
@@ -108,7 +108,7 @@ scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(
 tests/                       단위 시험(Node 내장 모듈만)
 e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-core 버전 고정)
 tools/real-cli/              실제 CLI 템플릿 확인 하네스(모델을 부름. 시험에는 resume-chain.mjs·draft-web.mjs·usage.mjs만 들어감)
-.github/workflows/ci.yml     CI: changes, test, e2e, windows
+.github/workflows/ci.yml     CI: changes, test, e2e, windows, linux
 wrangler.jsonc               Cloudflare 정적 자산 배포 설정
 ```
 
@@ -130,5 +130,6 @@ npm run test:e2e    # 빌드 후 브라우저 E2E
 - **PowerShell은 `‘ ’`도 작은따옴표로 읽는다.** 그래서 경로·사용자 값은 환경변수로만 넘기고, 창 스크립트는 고정 `-EncodedCommand`로 연다.
 - **macOS 담당 창(Terminal·Ghostty)은 `./workflow`의 환경이 아니라 그 앱이 처음 뜰 때의 환경을 받는다.** 그래서 `.command`에 실행기의 PATH를 쓰고, `./workflow`가 Terminal을 처음 띄울 때 에이전트 세션 환경이 모든 창에 넘어가지 않게 `open`은 `env -i PATH=…`로 실행한다.
 - **Ghostty 1.3.1은 연 파일 경로의 ASCII 밖 글자(한글 등)를 깨뜨려 실행하지 못한다.** 그래서 그런 폴더에서는 Ghostty에서 실행해도 Terminal로 연다.
+- **Linux 터미널 앱은 명령줄의 글자를 바꾸기도 한다(konsole·qterminal·ptyxis의 `$`).** 그래서 그 앱들에는 창 파일의 경로를 변수로 넘긴다. 여는 방법을 진짜 앱으로 보는 것은 CI `linux` job(push 뒤)뿐이다.
 - **실행기 시험은 가짜 CLI를 쓴다.** 실제 CLI 동작은 설계 10절의 실제 확인으로만 안다.
 - 자세한 규칙과 이유는 `docs/STAGE1_DESIGN.md` 6·7절.

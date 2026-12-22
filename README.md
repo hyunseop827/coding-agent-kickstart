@@ -4,11 +4,11 @@ AI 코딩 에이전트 팀을 위한 설정 사이트입니다. 웹에서 개발
 
 **사이트:** <https://ai-workflow-studio.hs827.workers.dev/>
 
-**상태:** 위 기능은 모두 만들어 배포했습니다(Windows는 실제 PC에서 일부만 확인, [MVP_STATUS](docs/MVP_STATUS.md)). 담당 사이에 넘길 말은 사용자가 옮기며, 담당끼리 스스로 이어서 일하는 단계는 보류입니다([AGENTS.md](AGENTS.md) 2절).
+**상태:** 위 기능은 모두 만들어 배포했습니다. 실제 PC에서는 Windows는 일부만 확인했고 Linux는 아직 확인하지 않았습니다([MVP_STATUS](docs/MVP_STATUS.md)). 담당 사이에 넘길 말은 사용자가 옮기며, 담당끼리 스스로 이어서 일하는 단계는 보류입니다([AGENTS.md](AGENTS.md) 2절).
 
 ## 쓰는 법
 
-1. 사이트에서 개발 OS(macOS 또는 Windows), 프로젝트 이름, 프로젝트 설명(선택)을 적습니다.
+1. 사이트에서 개발 OS(macOS, Windows, Linux), 프로젝트 이름, 프로젝트 설명(선택)을 적습니다.
 2. 작업 방식(템플릿 또는 직접 작성)을 고르고, 담당마다 CLI와 모델을 정합니다.
 3. ZIP을 받아 압축을 풉니다. 풀린 폴더가 곧 프로젝트 폴더입니다.
 4. 그 폴더의 터미널에서 실행합니다. Windows의 cmd에서는 `workflow`입니다.

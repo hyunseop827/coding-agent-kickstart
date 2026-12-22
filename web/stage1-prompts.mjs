@@ -1,3 +1,5 @@
+import {OS_CHOICES} from './stage1-config.mjs';
+
 /** Fixed ASCII text a launcher passes to a CLI (docs/STAGE1_DESIGN.md 5): the first prompt and the
  * agent's identity. Besides validated tokens they are the only text in a launcher, so each one must
  * pass isSafePrompt. */
@@ -10,7 +12,7 @@ export function isSafePrompt(text){
 
 const ID=/^[ABCD]$/;
 function checked({os,cli,id}){
-  if(!['macos','windows'].includes(os)||!['claude','codex'].includes(cli)||!ID.test(id))throw new Error('Invalid first prompt target.');
+  if(!OS_CHOICES.includes(os)||!['claude','codex'].includes(cli)||!ID.test(id))throw new Error('Invalid first prompt target.');
   return {snapshot:os==='windows'&&cli==='codex',claude:cli==='claude'};
 }
 const safe=text=>{if(!isSafePrompt(text))throw new Error('Unsafe first prompt.');return text;};

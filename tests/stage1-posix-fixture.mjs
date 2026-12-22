@@ -1,6 +1,7 @@
-// Shared fixture for tests/stage1-launcher-posix.test.mjs: real stage-1 files in a temp project, a stub
-// bin directory (fake uname, open, git, xcode-select, claude, codex, cmd.exe) as the whole PATH, and an
-// optional terminal through script(1). Nothing here opens a window or runs a real CLI.
+// Shared fixture for tests/stage1-launcher-posix.test.mjs and tests/stage1-launcher-linux.test.mjs: real stage-1
+// files in a temp project, a stub bin directory (fake uname, open, git, xcode-select, claude, codex, cmd.exe; for
+// Linux also setsid, sleep and terminal apps) as the whole PATH, and an optional terminal through script(1). Nothing
+// here opens a window or runs a real CLI.
 import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,readdirSync,rmSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
@@ -72,6 +73,17 @@ function record(tool,log){
 }
 function writeScript(file,body){writeFileSync(file,'#!/bin/sh\n'+body+'\n');chmodSync(file,0o755);}
 
+// What a fake terminal does with its command line: it runs the program, given as separate words or as one string (kgx,
+// tilix), and like qterminal puts the variable in.
+const RUN_PROGRAM=String.raw`
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    /bin/sh) if [ "$2" = '$workflow_file' ]; then set -- /bin/sh "$workflow_file"; fi; exec "$@" ;;
+    "/bin/sh "*) exec /bin/sh -c "$1" ;;
+  esac
+  shift
+done
+exit 8`;
 const CONTEXT_FILLED='# 프로젝트 설명\n\n정리한 설명입니다.\n';
 /**
  * Stub bin directory that is the launcher's whole PATH (no Node.js). Options:
@@ -83,10 +95,13 @@ const CONTEXT_FILLED='# 프로젝트 설명\n\n정리한 설명입니다.\n';
  * anything else leaves the file as it is; window: the same for any other prompt ('sigint' or nothing),
  * or 'caught': it catches the SIGINT it sends to its process group and exits 0 there, like a real CLI that
  * Ctrl+C at an empty prompt ends; windowStatus: the exit status of a fake CLI started with any other prompt
- * (0, like /exit and /quit).
+ * (0, like /exit and /quit); terminals: fake Linux terminal apps by name, {name: 'runs'|'dead'}: 'runs' runs the
+ * program it is given (what starts with /bin/sh on its command line, or one string that does), as a window would,
+ * 'dead' only records its call;
+ * setsid: 'util-linux', 'busybox' (no -f option) or null (not installed).
  * `shell` is a fake login shell for SHELL: it records its call like the other stubs (tool 'shell').
  */
-export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit=true,clis=['claude','codex'],setup='fill',window=null,windowStatus=0}={}){
+export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit=true,clis=['claude','codex'],setup='fill',window=null,windowStatus=0,terminals={},setsid='util-linux'}={}){
   const bin=path.join(dir,'bin'),log=path.join(dir,'calls.log'),survived=path.join(dir,'cli-survived-sigint'),shell=path.join(dir,'login-shell');
   mkdirSync(bin,{recursive:true});
   writeScript(path.join(bin,'uname'),`printf '%s\\n' ${sq(uname)}`);
@@ -94,6 +109,13 @@ export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit
   writeScript(path.join(bin,'xcode-select'),record('xcode-select',log)+(xcode?"\nprintf '%s\\n' /Library/Developer/CommandLineTools":'\nexit 2'));
   if(git)writeScript(path.join(bin,'git'),record('git',log)+`\nif [ "$1" = init ]; then ${gitInit?'mkdir .git':'exit 1'}; fi`);
   writeScript(path.join(bin,'cmd.exe'),record('cmd.exe',log)+'\nexit 7');
+  // Fake Linux terminals. The real setsid -f runs the app in the background; here it stays in front, so a test never
+  // has to wait for a window. sleep only notes its argument in <log>.sleep: a window that never opens costs no 15 seconds.
+  if(uname==='Linux'){
+    if(setsid)writeScript(path.join(bin,'setsid'),record('setsid',log)+(setsid==='busybox'?'\nexit 1':'\n[ "$1" = -f ] || exit 9\nshift\nexec "$@"'));
+    writeScript(path.join(bin,'sleep'),`printf '%s\\n' "$1" >> ${sq(log+'.sleep')}`);
+    for(const [name,kind] of Object.entries(terminals))writeScript(path.join(bin,name),record(name,log)+(kind==='runs'?RUN_PROGRAM:''));
+  }
   // Outside bin, so it is never found on PATH; only SHELL names it.
   writeScript(shell,record('shell',log));
   const sigint=`kill -s INT 0; printf '' > ${sq(survived)}; exit 0`;
