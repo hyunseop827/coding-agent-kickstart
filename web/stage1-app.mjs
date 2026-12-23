@@ -426,13 +426,14 @@ async function importFile(input){
   let undoable=false;
   control.focus();control.setSelectionRange(0,before.length-shared);
   importing=true;
-  try{undoable=document.activeElement===control&&text.split('\n').length<=MAX_UNDOABLE_LINES&&document.execCommand(typed?'insertText':'delete',false,typed)&&control.value===text;}
+  try{undoable=document.activeElement===control&&text.split('\n').length-1<=MAX_UNDOABLE_LINES&&document.execCommand(typed?'insertText':'delete',false,typed)&&control.value===text;}
   catch{/* a browser that refuses the command: asked below */}
   importing=false;
   // No puts the old text back, also in the state: a browser that took only part of the text has told it that part.
   const keep=!undoable&&before&&!confirm(`지금 적힌 글을 ${file.name} 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.`);
   if(!undoable)control.value=keep?before:text;
-  if(keep)control.setSelectionRange(0,0); // else the next key would replace the text just kept
+  // What is typed next goes on after the file, or before the text just kept: selected, that would be replaced.
+  const caret=keep?0:text.length;control.setSelectionRange(caret,caret);
   control.scrollTop=0;
   write(TEXTS[target],control.value);
   changed();

@@ -117,6 +117,11 @@ test('validation lists every problem in page order with the control it belongs t
     'C 담당 모델 ID가 올바르지 않습니다. 영문·숫자로 시작하는 160자 이하로, 영문·숫자와 . _ : / [ ] - 만 쓸 수 있습니다. 비우면 CLI 기본값을 씁니다.',
   ]);
   for(const message of errors.map(error=>error.message))assert.match(message,/[가-힣]/);
+  // At the limits, and with the line end that closes a text (one, not two): its document gets that one anyway.
+  for(const [end,expected] of [['',[]],['\n',[]],['\n\n',['project.context','agents.A.roleDocument','commonInstructions']]]){
+    const full=complete(1);full.project.context='x'.repeat(100000)+end;full.agents.A.roleDocument='z'.repeat(100000)+end;full.commonInstructions='y'.repeat(5000)+end;
+    assert.deepEqual(fields(validateStage1(full)),expected,JSON.stringify(end));
+  }
   // Hidden slots are not checked; role names reject controls but allow 40 characters and symbols.
   const two=complete(2);Object.assign(two.agents.C,{roleName:'',model:'bad model'});
   assert.deepEqual(validateStage1(two),[]);

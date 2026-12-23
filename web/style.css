@@ -130,7 +130,7 @@ main{max-width:calc(var(--page) + 32px);margin:0 auto;padding:22px 16px 0}
 .intro h1::before{content:"╰─❯ ";content:"╰─❯ "/"";color:var(--green);font-weight:400}
 .intro p:not(.prompt-line){color:var(--muted);margin-bottom:0}
 .intro p:not(.prompt-line)::before{content:"# ";content:"# "/"";color:var(--subtle)}
-/* Phones: the ZIP is for a computer. Only where the screen is narrow and pressed with a finger. */
+/* Phones: the ZIP is for a computer. Only where the screen is pressed with a finger and narrow, or low (held sideways). */
 .phone-note{display:none}
 @media(max-width:760px) and (pointer:coarse),(max-height:500px) and (pointer:coarse){.intro p.phone-note{display:block;margin-top:8px;color:var(--yellow)}}
 

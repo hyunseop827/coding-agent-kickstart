@@ -1,4 +1,4 @@
-import {STAGE1_TEMPLATES,roleNameError,roleDocumentError,hasControlCharacter,hasBrokenCharacter,BROKEN_NOTE,codePointLength,TEXT_MAX,COMMON_MAX} from './stage1-templates.mjs';
+import {STAGE1_TEMPLATES,roleNameError,roleDocumentError,hasControlCharacter,hasBrokenCharacter,BROKEN_NOTE,codePointLength,tooLong,TEXT_MAX,COMMON_MAX} from './stage1-templates.mjs';
 
 /** Stage-1 page state and its resolved download form (docs/STAGE1_DESIGN.md 3.3). */
 export const STAGE1_FORMAT='workflow-studio.stage1';
@@ -87,7 +87,7 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
   if(!state.os)add('os','개발 OS를 선택해주세요.');
   add('project.name',folderNameError(state.project.name));
   // Both launchers treat the marker anywhere in PROJECT_CONTEXT.md as an empty description.
-  if(state.project.context.length>TEXT_MAX)add('project.context','프로젝트 설명은 100,000자 이하로 입력해주세요.');
+  if(tooLong(state.project.context,TEXT_MAX))add('project.context','프로젝트 설명은 100,000자 이하로 입력해주세요.');
   else if(state.project.context.includes(CONTEXT_MARKER))add('project.context',`프로젝트 설명에 빈 설명 표식(${CONTEXT_MARKER})을 넣을 수 없습니다.`);
   else if(hasBrokenCharacter(state.project.context))add('project.context',`프로젝트 설명에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
   if(!state.mode)add('mode','작업 방식을 선택해주세요.');
@@ -99,7 +99,7 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
       add(`agents.${id}.roleName`,roleNameError(roleName,`${id} 담당 역할 이름`));
       add(`agents.${id}.roleDocument`,roleDocumentError(roleDocument,`${id} 담당 역할 문서`));
     }
-    if(state.commonInstructions.length>COMMON_MAX)add('commonInstructions','공통 지침은 5,000자 이하로 입력해주세요.');
+    if(tooLong(state.commonInstructions,COMMON_MAX))add('commonInstructions','공통 지침은 5,000자 이하로 입력해주세요.');
     else if(hasBrokenCharacter(state.commonInstructions))add('commonInstructions',`공통 지침에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
   }
   for(const {id} of agents){

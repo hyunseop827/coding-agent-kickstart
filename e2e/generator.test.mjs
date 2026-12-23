@@ -696,6 +696,16 @@ for (const [label, options] of Object.entries(viewports)) {
       assert.deepEqual(await roleB(), Array(2).fill('# B 역할\n\n파일에서 불러온 문서\n'));
       await page.keyboard.press('ControlOrMeta+Shift+z');
       assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
+      // What is typed right after an import goes below the file's text, and Undo takes only that back first.
+      const [third] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
+      await third.setFiles({name:'third.md', mimeType:'text/markdown', buffer:Buffer.from('셋째 문서\n끝 줄')});
+      await page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('third.md'));
+      await page.keyboard.type('more');
+      assert.deepEqual(await roleB(), Array(2).fill('셋째 문서\n끝 줄\nmore'));
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.deepEqual(await roleB(), Array(2).fill('셋째 문서\n끝 줄\n'));
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
     });
 
     pageTest('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', options, async ({page}) => {

@@ -331,8 +331,9 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,un
     addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
     execCommand:(command,ui,text)=>{
       const field=page.document.activeElement;if(undo==='throws')throw new Error('NS_ERROR_FAILURE');if(!undo)return false;
-      const [start,end]=field.selection,old=field.value;page.edits.push([field.id,old]);
-      field.value=old.slice(0,start)+(command==='delete'?'':undo==='partly'?text.slice(1):text)+old.slice(end);
+      const [start,end]=field.selection,old=field.value,put=command==='delete'?'':undo==='partly'?text.slice(1):text;
+      page.edits.push([field.id,old]);page.replaced=[start,end];
+      field.value=old.slice(0,start)+put+old.slice(end);field.selection=Array(2).fill(start+put.length);
       for(const listener of page.listeners.input)listener({target:field});
       return true;
     },
@@ -861,7 +862,8 @@ test('an imported file replaces the text as an edit that Undo takes back, or onl
   assert.equal(toast(),'new.md 내용을 불러왔습니다. 실행 취소하면 전에 적은 글로 돌아갑니다.');
   // The line end that closes both texts stays out of the edit: with it, Chromium's Redo loses the first line.
   await page.importText('project-context','다음\n글');
-  assert.deepEqual(now(),['다음\n글\n','다음\n글\n',2,0]);assert.deepEqual(field.selection,[0,'새 글'.length]);
+  assert.deepEqual(now(),['다음\n글\n','다음\n글\n',2,0]);assert.deepEqual(page.replaced,[0,'새 글'.length]);
+  assert.deepEqual(field.selection,Array(2).fill('다음\n글\n'.length),'the next key goes on after the file, not before its last line end');
   // Notepad's mark at the start of a UTF-8 file is not text.
   await page.importText('project-context',new Uint8Array([0xef,0xbb,0xbf,0x61]),'bom.txt');assert.deepEqual(now(),['a\n','a\n',3,0]);
   // EUC-KR 한글, and UTF-16 with its mark: read as UTF-8 they would fill the field with broken letters.
@@ -870,25 +872,26 @@ test('an imported file replaces the text as an edit that Undo takes back, or onl
     assert.equal(toast(),'UTF-8 파일이 아니라 글자가 깨집니다. UTF-8로 다시 저장해 골라 주세요.');
     assert.deepEqual(now(),['a\n','a\n',3,0]);
   }
-  // Over 500 lines the browser would take seconds to insert them, so the text is set at once, after a question.
-  const long='- 줄\n'.repeat(500);
+  // 500 lines are still an edit. Over that the browser would take seconds to insert them, so the text is set at once, after a question.
+  const most='- 줄\n'.repeat(500),long=most+'- 줄\n';
+  await page.importText('project-context',most.slice(0,-1),'most.md');assert.deepEqual(now(),[most,most,4,0]);
   page.answer=false;await page.importText('project-context',long,'long.md');
-  assert.deepEqual(now(),['a\n','a\n',3,1]);
+  assert.deepEqual(now(),[most,most,4,1]);
   assert.deepEqual(page.asked,['지금 적힌 글을 long.md 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.']);
-  assert.match(toast(),/^UTF-8 파일이/,'after a no nothing was imported, so nothing is announced');
+  assert.match(toast(),/^most\.md /,'after a no nothing was imported, so nothing is announced');
   assert.deepEqual(field.selection,[0,0],'the next key does not replace the text just kept');
   page.answer=true;await page.importText('project-context',long,'long.md');
-  assert.deepEqual(now(),[long,long,3,2]);
+  assert.deepEqual(now(),[long,long,4,2]);assert.deepEqual(field.selection,Array(2).fill(long.length));
   assert.equal(toast(),'long.md 내용을 불러왔습니다.');
   // An empty field has nothing to lose, and an empty file empties the field.
   await page.importText('role-doc-A',long);assert.deepEqual([page.asked.length,page.saved().agents.A.roleDocument],[2,long]);
-  await page.importText('project-context','');assert.deepEqual(now(),['','',4,2]);assert.deepEqual(page.edits.at(-1),['project-context',long]);
+  await page.importText('project-context','');assert.deepEqual(now(),['','',5,2]);assert.deepEqual(page.edits.at(-1),['project-context',long]);
   // The agent count was lowered while the file was read: a hidden field cannot take the focus, and the text must not land
   // in the field that has it.
   await page.type('common-instructions','공통');await page.type('role-doc-C','C의 글');
   page.$('common-instructions').focus();page.$('role-doc-C').focus=()=>{};
   await page.importText('role-doc-C','새 C\n');
-  assert.deepEqual([page.$('common-instructions').value,page.saved().commonInstructions,page.saved().agents.C.roleDocument,page.edits.length,page.asked.length],['공통','공통','새 C\n',4,3]);
+  assert.deepEqual([page.$('common-instructions').value,page.saved().commonInstructions,page.saved().agents.C.roleDocument,page.edits.length,page.asked.length],['공통','공통','새 C\n',5,3]);
   // A browser without that edit, or that answers it with an error: asked for short files too.
   for(const undo of [false,'throws']){
     const plain=await openPage(t,{undo}),both=()=>[plain.saved().project.context,plain.$('project-context').value,plain.asked.length];
