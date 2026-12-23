@@ -96,7 +96,7 @@ export function validateStage1(input,{templates=STAGE1_TEMPLATES}={}){
   else if(hasBrokenCharacter(state.project.context))add('project.context',`프로젝트 설명에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`);
   if(!state.mode)add('mode','작업 방식을 선택해주세요.');
   else if(state.mode==='template'){
-    if(!agents.length)add('templateId',!templates.length?'등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.':state.templateId?'선택한 템플릿을 찾을 수 없습니다. 다시 선택해주세요.':'템플릿을 선택해주세요.');
+    if(!agents.length)add('templateId',state.templateId?'선택한 템플릿을 찾을 수 없습니다. 다시 선택해주세요.':'템플릿을 선택해주세요.');
   }else{
     if(!state.agentCount)add('agentCount','담당 에이전트 수를 선택해주세요.');
     for(const {id,roleName,roleDocument} of agents){

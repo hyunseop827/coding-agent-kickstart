@@ -20,9 +20,8 @@ const MAX_IMPORT_BYTES=1024*1024;
 const TEXTS={'project-name':['project','name'],'project-context':['project','context'],'common-instructions':['commonInstructions'],
   ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-name-','roleName'],['role-doc-','roleDocument'],['model-','model']].map(([control,key])=>[control+id,['agents',id,key]])))};
 const CONTROL_OF=Object.fromEntries([...Object.entries(TEXTS).map(([id,path])=>[path.join('.'),id]),...AGENT_IDS.map(id=>[`agents.${id}.cli`,'cli-'+id])]);
-// The inline error of each field: `<control>-error`, or the group's own (linked by aria-describedby). The empty
-// template list already says what to do, so it has none.
-const ERROR_BOXES={os:'os-error',mode:'mode-error',...(templates.length?{templateId:'template-error'}:{}),agentCount:'count-error',...Object.fromEntries(Object.entries(CONTROL_OF).map(([field,id])=>[field,id+'-error']))};
+// The inline error of each field: `<control>-error`, or the group's own (linked by aria-describedby).
+const ERROR_BOXES={os:'os-error',mode:'mode-error',templateId:'template-error',agentCount:'count-error',...Object.fromEntries(Object.entries(CONTROL_OF).map(([field,id])=>[field,id+'-error']))};
 const read=path=>path.reduce((value,key)=>value[key],state);
 const write=(path,text)=>{read(path.slice(0,-1))[path.at(-1)]=text;};
 
@@ -118,7 +117,7 @@ function controlFor(field){
   if(field==='os')return $('os-'+(state.os??'macos'));
   if(field==='mode')return $('mode-template');
   if(field==='agentCount')return $('count-1');
-  if(field==='templateId')return templateRadios.find(radio=>radio.checked)??templateRadios[0]??$('mode-custom');
+  if(field==='templateId')return templateRadios.find(radio=>radio.checked)??templateRadios[0];
   return $(CONTROL_OF[field]);
 }
 /** The text the user typed for a field ('' when nothing): an error on typed text shows before the first press. */
@@ -184,8 +183,6 @@ function renderForm(){
 
   const template=state.mode==='template',custom=state.mode==='custom';
   $('template-pane').hidden=!template;$('custom-pane').hidden=!custom;
-  $('template-empty').hidden=!template||templates.length>0;
-  $('template-list').hidden=!template||templates.length===0;
   renderTemplateDetail();
   AGENT_IDS.forEach((id,index)=>{$('role-card-'+id).hidden=!(custom&&index<(state.agentCount??0));});
 

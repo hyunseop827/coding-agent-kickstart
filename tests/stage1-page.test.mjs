@@ -37,7 +37,6 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-linux" value="linux">Linux<\/label>/);
   assert.doesNotMatch(html,/\schecked[\s>=]/,'radios are checked from the saved state by the controller only');
-  assert.match(html,/<p id="template-empty"[^>]*>등록된 템플릿이 아직 없습니다\. 직접 작성을 선택하세요\.<\/p>/);
   for(const id of AGENT_IDS){
     // No maxlength: it counts UTF-16 units and would cut a valid name of 40 characters with emoji (roleNameError counts code points).
     assert.match(html,new RegExp(`<input id="role-name-${id}" autocomplete="off" placeholder="[^"]+" aria-describedby="role-name-${id}-error">`));
@@ -589,7 +588,6 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   assert.equal(page.$('model-choice-A'),controls.get('model-choice-A'),'the select is the same control; only its options follow the CLI');
   await page.choose('mode-template');
   assert.equal(page.$('custom-pane').hidden,true);assert.equal(page.$('template-pane').hidden,false);
-  assert.equal(page.$('template-empty').hidden,true,'the shipped list has template 1');assert.equal(page.$('template-list').hidden,false);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true],'no template chosen yet');
   assert.equal(page.$('agents-empty').hidden,false);
   // The template radios are made by the page, so they are found under their holder rather than by id.

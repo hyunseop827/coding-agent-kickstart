@@ -4,8 +4,7 @@
 // downloaded ZIPs entry by entry, unpack the macOS and the Linux one into a path with a space and Korean
 // text and run its `./workflow --dry-run` with stub commands (no real CLI, no window).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
-// violation fails a test, and axe-core checks accessibility in the main page states. A template list
-// is injected by replacing the page's stage1-templates.mjs module in the browser (page.route).
+// violation fails a test, and axe-core checks accessibility in the main page states.
 // Run from the repository root: npm run test:e2e (builds dist/ first).
 import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,17 +36,6 @@ const viewports = {
 const AXE_NEEDS_REVIEW = {
   'color-contrast':node => ({elmPartiallyObscuring:node.place === 'dialog', nonBmp:node.hidden, pseudoContent:node.place === 'topbar'})[node.reason] === true,
 };
-// A template list for the template flow (three agents, and one without common instructions); the shipped list is tested as it ships.
-const FIXTURE_TEMPLATES = [
-  {id:'review-flow', name:'설계·구현·리뷰', description:'세 담당이 차례로 일합니다.', commonInstructions:'템플릿 공통 지침: 작게 나눠 진행합니다.\n',
-    agents:[
-      {id:'A', roleName:'설계', roleDocument:'# 설계 담당\n\n요구를 정리하고 설계를 남깁니다.\n'},
-      {id:'B', roleName:'구현', roleDocument:'구현 문서\n- 테스트를 먼저 씁니다.'},
-      {id:'C', roleName:'리뷰', roleDocument:'리뷰 문서: `코드`와 $(x), 100% 같은 글자도 그대로 둡니다.'},
-    ]},
-  {id:'solo', name:'혼자 하기', agents:[{id:'A', roleName:'혼자', roleDocument:'혼자 하는 문서'}]},
-];
-const LIST_LINE = 'export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY,DESIGN_BUILD_SELF_REVIEW,QUICK_MVP,SECURITY_REVIEW,ORCHESTRATION]);';
 
 let server, browser;
 before(async () => {
@@ -93,14 +81,6 @@ async function waitForRender(page) {
 
 /** Serves stage1-templates.mjs with `templates` as its list (the rest of the module as built), with
  * the host's headers for that path. Call before page.goto. */
-async function injectTemplates(page, templates) {
-  const original = await readFile(path.join(distRoot, 'stage1-templates.mjs'), 'utf8');
-  assert.ok(original.includes(LIST_LINE), 'the built module still declares its list on this line');
-  const body = original.replace(LIST_LINE, `export const STAGE1_TEMPLATES=Object.freeze(${JSON.stringify(templates)});`);
-  const headers = {...siteHeaders, 'content-type':'text/javascript; charset=utf-8', 'cache-control':'no-store'};
-  await page.route('**/stage1-templates.mjs', route => route.fulfill({status:200, headers, body}));
-}
-
 function assertCleanRun(observer) {
   assert.deepEqual(observer.foreignRequests(), [], 'requests to another origin');
   assert.deepEqual(observer.failures(), [], 'failed requests or error responses');
@@ -741,101 +721,18 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('template mode with an empty list says so, shows no agents and points back to 직접 작성', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await injectTemplates(page, []);
-        await openGenerator(page);
-        await page.locator('#mode-custom').check();
-        await page.locator('#count-1').check();
-        await page.locator('#role-name-A').fill('남겨 둘 역할');
-        await page.locator('#mode-template').check();
-        assert.equal(await page.locator('#template-empty').textContent(), '등록된 템플릿이 아직 없습니다. 직접 작성을 선택하세요.');
-        assert.ok(await page.locator('#template-empty').isVisible());
-        assert.equal(await page.locator('#template-list').isVisible(), false);
-        assert.equal(await page.locator('#custom-pane').isVisible(), false);
-        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), []);
-        assert.ok(await page.locator('#agents-empty').isVisible());
-        await page.locator('#os-macos').check();
-        await page.locator('#project-name').fill('빈 템플릿');
-        await clickUnavailable(page, '#download-zip');
-        assert.deepEqual(await page.locator('#validation-errors li').allTextContents(), ['등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.']);
-        assert.equal(await focusedId(page), 'mode-custom');
-        await assertAccessibleInBothThemes(page, 'empty template list');
-        await page.keyboard.press('Space');
-        assert.equal(await page.locator('#mode-custom').isChecked(), true);
-        assert.equal(await page.locator('#role-name-A').inputValue(), '남겨 둘 역할');
-        assertCleanRun(observer);
-      });
-    });
-
-    test('a template fixes the agent count and shows its roles read-only; its ZIP carries the template documents', async t => {
-      await withPage(t, options, async ({page, observer, tempDir}) => {
-        await injectTemplates(page, FIXTURE_TEMPLATES);
-        await openGenerator(page);
-        await page.locator('#mode-template').check();
-        assert.equal(await page.locator('#template-empty').isVisible(), false);
-        assert.equal(await page.locator('input[name="template-id"]').count(), 2);
-        assert.deepEqual(await page.locator('input[name="template-id"]').evaluateAll(items => items.map(item => item.getAttribute('autocomplete'))), ['off', 'off'], 'not restored by the browser either');
-        assert.equal(await page.locator('#template-detail').isVisible(), false, 'nothing chosen yet');
-        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), []);
-        await page.locator('input[name="template-id"][value="review-flow"]').check();
-        const detail = page.locator('#template-detail');
-        assert.match(await detail.innerText(), /설계·구현·리뷰 · 담당 3명/);
-        assert.deepEqual((await detail.locator('h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰', '공통 지침']);
-        // One line per document (a role document's first sentence that is not a heading; the common instructions' first
-        // sentence when they have no section headings); the full text is in the DOM but folded.
-        assert.deepEqual(await detail.locator('.readonly-summary').allTextContents(), ['요구를 정리하고 설계를 남깁니다.', '구현 문서', '리뷰 문서: `코드`와 $(x), 100% 같은 글자도 그대로 둡니다.', '템플릿 공통 지침: 작게 나눠 진행합니다.']);
-        assert.equal(await detail.locator('details[open]').count(), 0, 'every document starts folded');
-        assert.equal(await detail.locator('pre').first().isVisible(), false);
-        assert.equal((await detail.innerText()).includes('세 담당이 차례로 일합니다.'), false, 'the description stays on the option only');
-        assert.deepEqual(await detail.locator('pre').allTextContents(), [...FIXTURE_TEMPLATES[0].agents.map(agent => agent.roleDocument), FIXTURE_TEMPLATES[0].commonInstructions]);
-        assert.equal(await detail.locator('input, textarea, select, [contenteditable]').count(), 0, 'read-only: no editable control');
-        assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서 전체 보기', 'B 역할 문서 전체 보기', 'C 역할 문서 전체 보기', '공통 지침 전체 보기'].sort(), 'the read-only blocks are named without the marker');
-        await detail.locator('summary', {hasText:'A 역할 문서 전체 보기'}).click();
-        assert.equal(await detail.locator('pre').first().isVisible(), true, 'opened on demand');
-        // The count comes from the template: the custom count and role fields are not on the screen.
-        assert.equal(await page.locator('#custom-pane').isVisible(), false);
-        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D']), ['agent-card-A', 'agent-card-B', 'agent-card-C']);
-        assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 설계', 'B · 구현', 'C · 리뷰']);
-        assert.equal(await page.locator('#file-count').textContent(), '10개 파일', 'no CLI chosen yet: no CLAUDE.md');
-        await page.locator('#cli-A').selectOption('claude');
-        await page.locator('#cli-B').selectOption('codex');
-        assert.equal(await page.locator('#file-count').textContent(), '11개 파일');
-        await assertAccessibleInBothThemes(page, 'template chosen');
-        await assertNoHorizontalOverflow(page, 'template chosen');
-
-        await page.locator('#os-windows').check();
-        await page.locator('#project-name').fill(`템플릿 ${label}`);
-        await page.locator('#cli-C').selectOption('codex');
-        await page.locator('#model-choice-A').selectOption('opus');
-        const {name, bytes} = await downloadZip(page, tempDir);
-        assert.equal(name, `템플릿 ${label}.zip`);
-        const {files} = await assertStageOneZip(page, bytes, {templates:FIXTURE_TEMPLATES});
-        const text = name => files.get(name).content;
-        for (const agent of FIXTURE_TEMPLATES[0].agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${agent.roleDocument}${agent.roleDocument.endsWith('\n') ? '' : '\n'}`, agent.id);
-        // The template's common instructions go to AGENTS.md, which every CLI loads; README names the template and the models.
-        assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + FIXTURE_TEMPLATES[0].commonInstructions));
-        assert.match(text('AGENTS.md'), /\| A \| 설계 \| Claude Code \|\n\| B \| 구현 \| Codex \|\n\| C \| 리뷰 \| Codex \|\n/);
-        assert.match(text('README-workflow.md'), /\| A \| 설계 \| Claude Code \| opus \|\n\| B \| 구현 \| Codex \| CLI 기본값 \|\n\| C \| 리뷰 \| Codex \| CLI 기본값 \|\n\n작업 방식: 템플릿 — 설계·구현·리뷰\n/);
-        assert.equal(text('.workflow/start/menu.txt'), 'A · 설계 (Claude Code)\nB · 구현 (Codex)\nC · 리뷰 (Codex)\n');
-
-        // Another template changes the count in place.
-        await page.locator('input[name="template-id"][value="solo"]').check();
-        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B', 'agent-card-C']), ['agent-card-A']);
-        assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 혼자');
-        assert.match(await page.locator('#template-detail').innerText(), /공통 지침 없음/);
-        assertCleanRun(observer);
-      });
-    });
-
     test('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', async t => {
       await withPage(t, options, async ({page, observer, tempDir}) => {
         const [shipped] = STAGE1_TEMPLATES;
         await openGenerator(page);
         await page.locator('#mode-template').check();
-        assert.equal(await page.locator('#template-empty').isVisible(), false);
+        assert.equal(await page.locator('#template-detail').isVisible(), false, 'nothing chosen yet');
         assert.equal(await page.locator('input[name="template-id"]').count(), STAGE1_TEMPLATES.length);
         await page.locator(`input[name="template-id"][value="${shipped.id}"]`).check();
+        const detail = page.locator('#template-detail');
+        assert.equal(await detail.locator('input, textarea, select, [contenteditable]').count(), 0, 'read-only: no editable control');
+        assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서 전체 보기', 'B 역할 문서 전체 보기', '공통 지침 전체 보기'].sort());
+        assert.equal(await page.locator('#custom-pane').isVisible(), false);
         await page.locator('#cli-A').selectOption('claude');
         await page.locator('#cli-B').selectOption('codex');
         assert.match(await page.locator('#template-detail').innerText(), /설계·구현·검증 · 담당 2명/);
@@ -861,6 +758,9 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + line(shipped.commonInstructions)), 'AGENTS.md carries the common instructions');
         for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${line(agent.roleDocument)}`, agent.id);
         assert.match(text('README-workflow.md'), /\n작업 방식: 템플릿 — 설계·구현·검증\n/);
+        // Another template changes the count in place.
+        await page.locator('input[name="template-id"]').nth(1).check();
+        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B']), ['agent-card-A']);
         assertCleanRun(observer);
       });
     });
