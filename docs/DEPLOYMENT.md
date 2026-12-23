@@ -39,7 +39,7 @@ npx wrangler@4 deploy --dry-run
 | GitHub Actions `test`·`e2e`·`windows`·`linux` | 모든 push(`windows`·`linux`는 문서·Markdown만 바뀐 push에서 건너뜀) | 아니오(배포와 따로 돎) |
 | 로컬 `npm run test:e2e` | 코드 병합 전 | 규칙으로만 지킴([AGENTS.md](../AGENTS.md)) |
 
-E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`도 같은 방식으로 둠). 막으려면 Cloudflare 연동 대신 GitHub Actions가 네 시험 뒤에 배포해야 하고, API 토큰을 GitHub 비밀값으로 둬야 한다. 공개하기 전에 다시 정한다.
+E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`도 같은 방식으로 둠). 막으려면 Cloudflare 연동 대신 GitHub Actions가 네 시험 뒤에 배포해야 하고, API 토큰을 GitHub 비밀값으로 둬야 한다. 공개하기 전에 다시 정한다([MVP_STATUS](MVP_STATUS.md) 결정 대기 8).
 
 - E2E를 Cloudflare 빌드에 넣지 않은 이유: 빌드 이미지에 Chromium 실행 라이브러리가 없고, 배포마다 브라우저(약 320MB)를 새로 받아야 하며, 의존성 없는 빌드라는 전제가 깨진다.
 
