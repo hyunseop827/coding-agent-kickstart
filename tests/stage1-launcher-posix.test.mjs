@@ -87,7 +87,7 @@ test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh wit
   const edit=(index,change)=>({...spec,agents:spec.agents.map((agent,position)=>position===index?{...agent,...change}:agent)});
   for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'},{...spec.agents[0],id:'E'}]},
     edit(1,{model:"x' ; touch pwned ; '"}),edit(0,{windowPrompt:'Read $(touch pwned)'}),edit(0,{setupPrompt:null}),edit(0,{id:'B'}),edit(0,{cli:'sh'}),
-    edit(0,{documents:{...spec.agents[0].documents,window:['../outside.md']}}),edit(0,{documents:{...spec.agents[0].documents,setup:['a b.md']}}),
+    edit(0,{documents:['../outside.md']}),edit(0,{documents:['a b.md']}),
     // The identity arguments: the CLI's own flag, safe text, and for Codex the developer_instructions key.
     edit(0,{identityArgs:null}),edit(0,{identityArgs:['-c',spec.agents[0].identityArgs[1]]}),edit(0,{identityArgs:[spec.agents[0].identityArgs[0],"You are A' ; touch pwned ; '"]}),
     edit(1,{identityArgs:['-c','model=x']}),edit(1,{identityArgs:[...spec.agents[1].identityArgs,'extra']}),

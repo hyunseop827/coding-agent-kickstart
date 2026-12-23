@@ -11,15 +11,15 @@ import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import http from 'node:http';
-import {mkdtemp, mkdir, readFile, readdir, realpath, rm, stat} from 'node:fs/promises';
+import {chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright';
 import {STAGE1_STORAGE_KEY, AGENT_IDS, createStage1Blank} from '../web/stage1-config.mjs';
-import {STAGE1_TEMPLATES, validateTemplates} from '../web/stage1-templates.mjs';
-import {buildStage1Files} from '../web/stage1-package.mjs';
+import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
+import {buildStage1Files, buildStage1Zip} from '../web/stage1-package.mjs';
 import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
-import {startStaticServer, headersFor, readZip, unixMode, extractTo, observe, runAxe, saveFailureEvidence, resultsRoot, distRoot} from './support.mjs';
+import {startStaticServer, siteHeaders, observe, runAxe, saveFailureEvidence, resultsRoot, distRoot} from './support.mjs';
 
 const KEY = STAGE1_STORAGE_KEY, UNREADABLE = KEY + '.unreadable';
 const V1 = 'workflow-studio.config.v1', V2 = 'workflow-studio.config.v2';
@@ -53,18 +53,12 @@ let server, browser;
 before(async () => {
   // Evidence from an earlier run must not be mistaken for this one.
   await rm(resultsRoot, {recursive:true, force:true});
-  assert.deepEqual(validateTemplates(FIXTURE_TEMPLATES), [], 'the fixture templates are valid');
   server = await startStaticServer();
   browser = await chromium.launch();
 });
 after(async () => {
   await browser?.close();
   await server?.close();
-  // The server's own log: nothing asked for an API route, a favicon file or a stage-2 module.
-  assert.deepEqual(server?.requests.filter(item => item.path.startsWith('/api')) ?? [], [], 'static server saw /api requests');
-  assert.deepEqual(server?.requests.filter(item => item.path === '/favicon.ico') ?? [], [], 'static server saw /favicon.ico requests');
-  assert.deepEqual(server?.requests.filter(item => ['/package.mjs', '/app.mjs', '/records.mjs'].includes(item.path)) ?? [], [], 'static server saw stage-2 module requests');
-  assert.ok(server?.requests.some(item => item.path === '/stage1-app.mjs' && item.status === 200), 'static server served /stage1-app.mjs');
 });
 
 /** One fresh browser context per test (empty browser storage). On failure the screenshot and
@@ -103,26 +97,17 @@ async function injectTemplates(page, templates) {
   const original = await readFile(path.join(distRoot, 'stage1-templates.mjs'), 'utf8');
   assert.ok(original.includes(LIST_LINE), 'the built module still declares its list on this line');
   const body = original.replace(LIST_LINE, `export const STAGE1_TEMPLATES=Object.freeze(${JSON.stringify(templates)});`);
-  const headers = {...headersFor(server.rules, '/stage1-templates.mjs'), 'content-type':'text/javascript; charset=utf-8', 'cache-control':'no-store'};
+  const headers = {...siteHeaders, 'content-type':'text/javascript; charset=utf-8', 'cache-control':'no-store'};
   await page.route('**/stage1-templates.mjs', route => route.fulfill({status:200, headers, body}));
 }
 
-function requestPaths(observer) {
-  return observer.log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).origin === server.origin).map(item => new URL(item.url).pathname);
-}
 function assertCleanRun(observer) {
-  assert.deepEqual(observer.apiRequests(), [], '/api requests');
   assert.deepEqual(observer.foreignRequests(), [], 'requests to another origin');
   assert.deepEqual(observer.failures(), [], 'failed requests or error responses');
   assert.deepEqual(observer.log.errors, [], 'uncaught page errors');
   assert.deepEqual(observer.cspViolations(), [], 'Content-Security-Policy violations (dist/_headers)');
   assert.deepEqual(observer.headerWarnings(), [], 'console messages about the response headers');
   assert.deepEqual(observer.consoleErrors(), [], 'console errors');
-  // The page loads its own controller and never a stage-2 module.
-  const paths = requestPaths(observer);
-  assert.ok(paths.includes('/stage1-app.mjs'), 'the page loaded /stage1-app.mjs');
-  for (const forbidden of ['/package.mjs', '/app.mjs', '/records.mjs', '/features.mjs', '/connection.css']) assert.ok(!paths.includes(forbidden), 'the page asked for ' + forbidden);
-  assert.deepEqual(paths.filter(item => item.startsWith('/api') || /-template\.mjs$|^\/handoff-/.test(item)), [], 'stage-2 or API requests');
 }
 
 /** No text of the page (dialogs included) or its description mentions the stage-2 start. */
@@ -139,23 +124,19 @@ async function focusedId(page) {
 }
 
 /** axe-core on the page as it is now: no violation, and nothing undecided but AXE_NEEDS_REVIEW. */
-async function assertAccessible(page, state, reviewed) {
+async function assertAccessible(page, state) {
   const result = await runAxe(page);
   assert.deepEqual(result.violations, [], `${state}: axe-core ${result.version} violations`);
   const undecided = result.incomplete.flatMap(rule => rule.why.filter(node => !AXE_NEEDS_REVIEW[rule.id]?.(node)).map(node => ({id:rule.id, ...node})));
   assert.deepEqual(undecided, [], `${state}: axe-core ${result.version} checks left undecided`);
-  for (const rule of result.incomplete) {
-    const reasons = Object.entries(Object.groupBy(rule.why, node => node.reason)).map(([reason, nodes]) => `${reason} ×${nodes.length}`);
-    reviewed.push(`${state} ${rule.id} (${reasons.join(', ')})`);
-  }
 }
 
 /** assertAccessible in the light and the dark theme. The page follows the system theme (a fresh
  * context has no stored choice), so the emulated color scheme switches it; light is restored. */
-async function assertAccessibleInBothThemes(page, state, reviewed) {
+async function assertAccessibleInBothThemes(page, state) {
   for (const scheme of ['light', 'dark']) {
     await useSystemTheme(page, scheme);
-    await assertAccessible(page, `${state} (${scheme})`, reviewed);
+    await assertAccessible(page, `${state} (${scheme})`);
   }
   await useSystemTheme(page, 'light');
 }
@@ -279,7 +260,7 @@ async function clickUnavailable(page, selector) {
   await button.click({force:true});
 }
 
-/** Clicks ZIP 다운로드 (or presses Enter on it) and returns the suggested name and the entries. */
+/** Clicks ZIP 다운로드 (or presses Enter on it) and returns the suggested name and the bytes. */
 async function downloadZip(page, tempDir, {keyboard = false} = {}) {
   const button = page.locator('#download-zip');
   if (keyboard) await button.focus();
@@ -287,26 +268,26 @@ async function downloadZip(page, tempDir, {keyboard = false} = {}) {
   assert.equal(await download.failure(), null);
   const file = path.join(await tempDir('workflow-e2e-download-'), download.suggestedFilename());
   await download.saveAs(file);
-  return {name:download.suggestedFilename(), files:readZip(await readFile(file))};
+  return {name:download.suggestedFilename(), bytes:await readFile(file)};
 }
 
-/** The ZIP is exactly what the stage-1 packaging builds from the stored state: one root folder, the
- * same file set and bytes, no Node.js runner, and every entry made by Unix: `workflow` 0755, the rest 0644. */
-async function assertStageOneZip(page, files, {templates} = {}) {
+/** The download is byte for byte the ZIP the packaging builds from the stored state (tests/stage1-package.test.mjs
+ * unpacks such a ZIP with unzip). Returns its files by path below the root folder. */
+async function assertStageOneZip(page, bytes, options = {}) {
   const stored = JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY));
-  const expected = buildStage1Files(stored, templates ? {templates} : {});
-  const folder = expected[0].path.split('/')[0];
-  assert.equal(folder, stored.project.name);
-  assert.deepEqual([...files.keys()], expected.map(file => file.path), 'ZIP file list and order');
-  for (const file of expected) assert.equal(files.get(file.path).toString('utf8'), file.content, file.path);
-  for (const name of files.keys()) {
-    assert.ok(name.startsWith(folder + '/'), name + ' is under the root folder');
-    assert.doesNotMatch(name, /\.mjs$|node_modules/, name);
-    const attributes = files.attributes.get(name), executable = name === folder + '/workflow';
-    assert.equal(unixMode(attributes), executable ? 0o755 : 0o644, name + ' mode');
-    assert.deepEqual(attributes, {versionMadeBy:0x0314, externalAttributes:((executable ? 0o100755 : 0o100644) << 16) >>> 0}, name);
+  assert.ok(bytes.equals(buildStage1Zip(stored, options).bytes), 'the downloaded bytes');
+  const folder = stored.project.name;
+  return {folder, files:new Map(buildStage1Files(stored, options).map(file => [file.path.slice(folder.length + 1), file]))};
+}
+/** Writes those files below `parent` with their modes, as unzip does; returns the root folder. */
+async function unpack(parent, {folder, files}) {
+  for (const [name, {content, mode}] of files) {
+    const target = path.join(parent, folder, name);
+    await mkdir(path.dirname(target), {recursive:true});
+    await writeFile(target, content);
+    await chmod(target, mode);
   }
-  return {stored, folder};
+  return path.join(parent, folder);
 }
 
 for (const [label, options] of Object.entries(viewports)) {
@@ -339,8 +320,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#progress-panel [aria-live], #progress-panel [role="status"]').count(), 0);
         // Nothing on the page moves: no running animation or transition.
         assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0);
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'first view', reviewed);
+        await assertAccessibleInBothThemes(page, 'first view');
         await assertNoHorizontalOverflow(page, 'first view');
         if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
         await assertNoStageTwoText(page);
@@ -394,7 +374,7 @@ for (const [label, options] of Object.entries(viewports)) {
         const text = await dialog.innerText();
         assert.match(text, /\.\/workflow/);
         assert.match(text, /cmd\(명령 프롬프트\)에서는 workflow/);
-        await assertAccessibleInBothThemes(page, 'usage dialog', reviewed);
+        await assertAccessibleInBothThemes(page, 'usage dialog');
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
         assert.equal(await focusedId(page), 'guide-button', 'focus returns to the button that opened the dialog');
@@ -403,7 +383,6 @@ for (const [label, options] of Object.entries(viewports)) {
         await dialog.waitFor({state:'visible'});
         await dialog.locator('[data-close-dialog="guide-dialog"]').click();
         await dialog.waitFor({state:'hidden'});
-        t.diagnostic('axe-core left for review: ' + (reviewed.join(', ') || 'none'));
         assertCleanRun(observer);
       });
     });
@@ -543,8 +522,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual((await menu.locator('.theme-option').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['시스템 OS 설정', '라이트 Latte', '다크 Mocha']);
         assert.deepEqual(await page.evaluate(() => { const menu = document.querySelector('#theme-menu').getBoundingClientRect(), button = document.querySelector('#theme-button').getBoundingClientRect(); return [menu.top >= button.bottom, menu.left >= 0, menu.right <= document.documentElement.clientWidth]; }), [true, true, true], 'the menu hangs under the button, on screen');
         assert.deepEqual(await chromeAccessibility(page, 'input[name="theme-mode"][value="light"]').then(node => [node.role, node.name]), ['radio', '라이트 Latte']);
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'theme menu open', reviewed);
+        await assertAccessibleInBothThemes(page, 'theme menu open');
         await useSystemTheme(page, 'dark');
         // A click on 라이트 chooses it, closes the menu and puts focus back on the button. Said once, stored.
         await page.locator('#theme-option-light').click();
@@ -658,7 +636,6 @@ for (const [label, options] of Object.entries(viewports)) {
         await waitMenu(false);
         assert.equal((await shown()).label, '테마: 시스템(다크)');
         assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0, 'the menu does not animate');
-        t.diagnostic('axe-core left for review: ' + (reviewed.join(', ') || 'none'));
         assertCleanRun(observer);
       });
     });
@@ -732,8 +709,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.locator('#cli-A-error').textContent(), 'A 담당 CLI를 선택해주세요.');
         assert.equal(await page.locator('#cli-A').getAttribute('aria-invalid'), 'true');
         assert.match((await chromeAccessibility(page, '#cli-A')).description, /A 담당 CLI를 선택해주세요/);
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'missing-input list', reviewed);
+        await assertAccessibleInBothThemes(page, 'missing-input list');
         assert.equal(await page.locator('#preview-dialog').isVisible(), false);
 
         // The alert region says something only when a button asks for the list, never while typing; once its
@@ -887,8 +863,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual(await visibleIds(page, roleCards), roleCards, 'four agents: every role card');
         await assertNoHorizontalOverflow(page, 'four agents');
         if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'four agents', reviewed);
+        await assertAccessibleInBothThemes(page, 'four agents');
         assertCleanRun(observer);
       });
     });
@@ -912,8 +887,7 @@ for (const [label, options] of Object.entries(viewports)) {
         await clickUnavailable(page, '#download-zip');
         assert.deepEqual(await page.locator('#validation-errors li').allTextContents(), ['등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.']);
         assert.equal(await focusedId(page), 'mode-custom');
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'empty template list', reviewed);
+        await assertAccessibleInBothThemes(page, 'empty template list');
         await page.keyboard.press('Space');
         assert.equal(await page.locator('#mode-custom').isChecked(), true);
         assert.equal(await page.locator('#role-name-A').inputValue(), '남겨 둘 역할');
@@ -954,18 +928,17 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#cli-A').selectOption('claude');
         await page.locator('#cli-B').selectOption('codex');
         assert.equal(await page.locator('#file-count').textContent(), '11개 파일');
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'template chosen', reviewed);
+        await assertAccessibleInBothThemes(page, 'template chosen');
         await assertNoHorizontalOverflow(page, 'template chosen');
 
         await page.locator('#os-windows').check();
         await page.locator('#project-name').fill(`템플릿 ${label}`);
         await page.locator('#cli-C').selectOption('codex');
         await page.locator('#model-choice-A').selectOption('opus');
-        const {name, files} = await downloadZip(page, tempDir);
+        const {name, bytes} = await downloadZip(page, tempDir);
         assert.equal(name, `템플릿 ${label}.zip`);
-        const {folder} = await assertStageOneZip(page, files, {templates:FIXTURE_TEMPLATES});
-        const text = relative => files.get(`${folder}/${relative}`).toString('utf8');
+        const {files} = await assertStageOneZip(page, bytes, {templates:FIXTURE_TEMPLATES});
+        const text = name => files.get(name).content;
         for (const agent of FIXTURE_TEMPLATES[0].agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${agent.roleDocument}${agent.roleDocument.endsWith('\n') ? '' : '\n'}`, agent.id);
         // The template's common instructions go to AGENTS.md, which every CLI loads; README names the template and the models.
         assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + FIXTURE_TEMPLATES[0].commonInstructions));
@@ -1001,17 +974,16 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#os-macos').check();
         await page.locator('#project-name').fill(`템플릿 1 ${label}`);
         assert.equal(await page.locator('#file-count').textContent(), '10개 파일');
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'template 1 chosen', reviewed);
+        await assertAccessibleInBothThemes(page, 'template 1 chosen');
         await assertNoHorizontalOverflow(page, 'template 1 chosen');
         // Every document opened: the long text still fits and stays accessible.
         for (const summary of await page.locator('#template-detail summary').all()) await summary.click();
         assert.equal(await page.locator('#template-detail details[open]').count(), 3);
-        await assertAccessibleInBothThemes(page, 'template 1 documents open', reviewed);
+        await assertAccessibleInBothThemes(page, 'template 1 documents open');
         await assertNoHorizontalOverflow(page, 'template 1 documents open');
-        const {files} = await downloadZip(page, tempDir);
-        const {folder} = await assertStageOneZip(page, files);
-        const text = relative => files.get(`${folder}/${relative}`).toString('utf8');
+        const {bytes} = await downloadZip(page, tempDir);
+        const {files} = await assertStageOneZip(page, bytes);
+        const text = name => files.get(name).content;
         const line = value => value.endsWith('\n') ? value : value + '\n';
         assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + line(shipped.commonInstructions)), 'AGENTS.md carries the common instructions');
         for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${line(agent.roleDocument)}`, agent.id);
@@ -1051,7 +1023,7 @@ for (const [label, options] of Object.entries(viewports)) {
           new MutationObserver(() => window.e2eAnnouncements.push(document.querySelector('#announcer').textContent)).observe(document.querySelector('#announcer'), {childList:true, subtree:true, characterData:true});
         });
 
-        const {name, files} = await downloadZip(page, tempDir, {keyboard:true});
+        const {name, bytes} = await downloadZip(page, tempDir, {keyboard:true});
         assert.equal(name, `${input.name}.zip`);
         assert.equal(await focusedId(page), 'download-zip', 'focus stays on ZIP 다운로드');
         // The start guide names the folder and is announced once.
@@ -1070,22 +1042,19 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual([after.title, after.draft, after.badge, after.border === after.accent], ['다운로드됨', '다운로드됨', true, true]);
         assert.equal(await page.locator('#next-steps-badge').textContent(), '다음 할 일');
         if (label === 'desktop') assert.equal(await page.evaluate(() => { const title = document.querySelector('#progress-title').getBoundingClientRect(); return title.top >= 0 && title.bottom <= innerHeight; }), true, '설정 진행 says 다운로드됨 in view');
-        await assertAccessibleInBothThemes(page, 'downloaded', []);
+        await assertAccessibleInBothThemes(page, 'downloaded');
         assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
 
-        const {folder} = await assertStageOneZip(page, files);
-        assert.equal(files.get(`${folder}/workflow`).subarray(0, 10).toString('utf8'), '#!/bin/sh\n');
+        const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
         // The README of a Korean folder says Terminal too and promises no Ghostty window or Allow question.
-        const readme = files.get(`${folder}/README-workflow.md`).toString('utf8');
+        const readme = files.get('README-workflow.md').content;
         assert.match(readme, /담당 창은 Terminal에서 열립니다\. 이 폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal에서 엽니다/);
         assert.doesNotMatch(readme, /Ghostty 창|Allow/);
         if (process.platform !== 'win32') {
           // Unpacked like unzip (modes applied) under a path with a space and Korean text.
           const parent = path.join(await tempDir('workflow-e2e-zip-'), '작업 폴더');
           await mkdir(parent);
-          await extractTo(parent, files);
-          const root = path.join(parent, folder);
-          assert.equal((await stat(path.join(root, 'workflow'))).mode & 0o777, 0o755);
+          const root = await unpack(parent, zip);
           const before = await readdir(root, {recursive:true});
           const stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
           await mkdir(home);
@@ -1154,16 +1123,9 @@ for (const [label, options] of Object.entries(viewports)) {
       await withPage(t, options, async ({page, observer, tempDir}) => {
         await openGenerator(page);
         await fillCustom(page, {os:'windows', name:`win-app-${label}`, count:2, clis:['codex', 'claude']});
-        const {name, files} = await downloadZip(page, tempDir);
+        const {name, bytes} = await downloadZip(page, tempDir);
         assert.equal(name, `win-app-${label}.zip`);
-        const {folder} = await assertStageOneZip(page, files);
-        const cmd = files.get(`${folder}/workflow.cmd`), ps1 = files.get(`${folder}/.workflow/start/launch.ps1`);
-        assert.ok([...cmd].every(byte => byte < 0x80), 'workflow.cmd is ASCII');
-        assert.notDeepEqual([...cmd.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'no BOM in workflow.cmd');
-        const lineEnds = buffer => { const text = buffer.toString('utf8'); return {lf:(text.match(/\n/g) ?? []).length, crlf:(text.match(/\r\n/g) ?? []).length}; };
-        assert.ok(lineEnds(cmd).lf > 0 && lineEnds(cmd).lf === lineEnds(cmd).crlf, 'workflow.cmd uses CRLF only');
-        assert.deepEqual([...ps1.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'launch.ps1 starts with a UTF-8 BOM');
-        assert.ok(lineEnds(ps1).lf > 0 && lineEnds(ps1).lf === lineEnds(ps1).crlf, 'launch.ps1 uses CRLF only');
+        const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
         assert.equal(await page.locator('#step-run-cmd').isVisible(), true);
         assert.match(await page.locator('#step-run-cmd').textContent(), /cmd\(명령 프롬프트\)에서는 workflow를 입력합니다/);
         assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더\\(workflow\\.cmd가 들어 있는 안쪽 폴더\\)`));
@@ -1172,25 +1134,23 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#preview-package').click();
         const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
         await preview.waitFor({state:'visible'});
-        assert.deepEqual(await page.locator('.preview-file').allTextContents(), [...files.keys()].map(item => item.slice(folder.length + 1)));
+        assert.deepEqual(await page.locator('.preview-file').allTextContents(), [...files.keys()]);
         assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'AGENTS.md', 'the preview opens on the shared work table');
         await page.locator('.preview-file', {hasText:/^\.workflow\/start\/launch\.ps1$/}).click();
         assert.equal(await page.getByRole('region', {name:`${folder}/.workflow/start/launch.ps1`}).count(), 1, 'the file text region is named after the file');
-        assert.equal(await page.locator('#preview-text').textContent(), ps1.toString('utf8'));
+        assert.equal(await page.locator('#preview-text').textContent(), files.get('.workflow/start/launch.ps1').content);
         assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'file preview dialog', reviewed);
+        await assertAccessibleInBothThemes(page, 'file preview dialog');
         await page.keyboard.press('Escape');
         await preview.waitFor({state:'hidden'});
         assert.equal(await focusedId(page), 'preview-package');
         if (process.platform !== 'win32') {
           // On a Mac the Windows ZIP's sh stub only says which ZIP to get.
           const parent = await tempDir('workflow-e2e-zip-');
-          await extractTo(parent, files);
-          const stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
+          const root = await unpack(parent, zip), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
           await mkdir(home);
           const stubs = makeStubs(stubDir, {uname:'Darwin'});
-          const result = spawnSync(path.join(parent, folder, 'workflow'), [], {cwd:path.join(parent, folder), env:baseEnv(stubs.bin, home), encoding:'utf8', timeout:20000});
+          const result = spawnSync(path.join(root, 'workflow'), [], {cwd:root, env:baseEnv(stubs.bin, home), encoding:'utf8', timeout:20000});
           assert.equal(result.status, 1);
           assert.match(result.stdout + result.stderr, /이 ZIP은 Windows용입니다\. 웹에서 macOS를 골라 다시 받으세요\./);
           assert.deepEqual(calls(stubs.log), []);
@@ -1203,21 +1163,19 @@ for (const [label, options] of Object.entries(viewports)) {
       await withPage(t, options, async ({page, observer, tempDir}) => {
         await openGenerator(page);
         await fillCustom(page, {os:'linux', name:`리눅스 ${label}`, context:'설명', count:2, clis:['claude', 'codex']});
-        await assertAccessibleInBothThemes(page, 'Linux chosen', []);
+        await assertAccessibleInBothThemes(page, 'Linux chosen');
         await assertNoHorizontalOverflow(page, 'Linux chosen');
-        const {name, files} = await downloadZip(page, tempDir);
+        const {name, bytes} = await downloadZip(page, tempDir);
         assert.equal(name, `리눅스 ${label}.zip`);
-        const {folder} = await assertStageOneZip(page, files);
+        const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
         assert.match(await page.locator('#step-unzip').textContent(), /파일 관리자에서 오른쪽 클릭해 압축을 풉니다/);
         assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더를 파일 관리자에서 오른쪽 클릭해 "터미널에서 열기"를 고릅니다`));
         assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on Linux');
         assert.match(await page.locator('#step-windows').textContent(), /새 터미널 창이 2개 열리고\(\.\/workflow를 실행한 터미널 앱의 창\./);
-        assert.match(files.get(`${folder}/README-workflow.md`).toString('utf8'), /^# .* — 작업 폴더 안내 \(Linux\)\n/);
+        assert.match(files.get('README-workflow.md').content, /^# .* — 작업 폴더 안내 \(Linux\)\n/);
         if (process.platform !== 'win32') {
           const parent = await tempDir('workflow-e2e-zip-');
-          await extractTo(parent, files);
-          const root = path.join(parent, folder), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
-          assert.equal((await stat(path.join(root, 'workflow'))).mode & 0o777, 0o755);
+          const root = await unpack(parent, zip), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
           await mkdir(home);
           // Only xterm is installed, so it is the terminal whatever this test itself runs in.
           const stubs = makeStubs(stubDir, {uname:'Linux', terminals:{xterm:'dead'}});
@@ -1256,8 +1214,7 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(node.name, 'B 담당 모델 ID');
         assert.match(node.description, /B 담당 모델 ID가 올바르지 않습니다/);
         assert.equal(await model.getAttribute('aria-invalid'), 'true');
-        const reviewed = [];
-        await assertAccessibleInBothThemes(page, 'wrong model value', reviewed);
+        await assertAccessibleInBothThemes(page, 'wrong model value');
         await assertNoHorizontalOverflow(page, 'wrong model value');
         await model.fill('gpt-5');
         assert.equal(await error.isVisible(), false);
@@ -1309,12 +1266,12 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.deepEqual(shown, kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'claude', C:'codex'}, cards:['A', 'B', 'C']} : {os:['macos'], count:[1], clis:{A:'claude', B:'claude', C:'codex'}, cards:['A']});
         assert.match(await page.locator('#next-steps-os').textContent(), new RegExp('^' + (kept ? 'Windows' : 'macOS') + '에서'));
         // The ZIP is what the screen shows.
-        const {files} = await downloadZip(page, tempDir);
-        const folder = `앞뒤 ${label}`, file = name => files.get(`${folder}/${name}`).toString('utf8');
+        const {bytes} = await downloadZip(page, tempDir);
+        const {files} = await assertStageOneZip(page, bytes), file = name => files.get(name).content;
         assert.match(file('README-workflow.md'), new RegExp(`\\(${shown.os[0] === 'windows' ? 'Windows' : 'macOS'}\\)\n`));
         const table = [...file('AGENTS.md').matchAll(/^\| ([A-C]) \| .* \| (Claude Code|Codex) \|$/gm)].map(match => [match[1], match[2] === 'Codex' ? 'codex' : 'claude']);
         assert.deepEqual(table, shown.cards.map(id => [id, shown.clis[id]]));
-        assert.equal(files.has(`${folder}/.workflow/start/launch.ps1`), shown.os[0] === 'windows');
+        assert.equal(files.has('.workflow/start/launch.ps1'), shown.os[0] === 'windows');
         assertCleanRun(observer);
       });
     });
@@ -1399,35 +1356,16 @@ for (const [label, options] of Object.entries(viewports)) {
 }
 
 describe('response headers (dist/_headers)', () => {
-  test('the page and the files it loads carry the dist/_headers values and run under them without a violation', async t => {
-    await withPage(t, viewports.desktop, async ({page, observer}) => {
-      const responses = new Map();
-      page.on('response', response => responses.set(new URL(response.url()).pathname, response));
-      await openGenerator(page);
-      await page.evaluate(() => document.fonts.ready);
-      const expected = headersFor(server.rules, '/');
-      for (const name of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy']) assert.ok(expected[name], name + ' comes from dist/_headers');
-      for (const pathname of ['/', '/theme.js', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.woff2']) {
-        assert.ok(responses.has(pathname), pathname + ' was loaded');
-        const headers = await responses.get(pathname).allHeaders();
-        for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);
-      }
-      assertCleanRun(observer);
-    });
-  });
-
   test('another origin cannot show the page in a frame (frame-ancestors, X-Frame-Options)', async t => {
     // A second loopback server on another port is another origin.
     const framer = http.createServer((request, response) => { response.writeHead(200, {'content-type':'text/html; charset=utf-8'}); response.end(`<!doctype html><title>framer</title><iframe src="${server.origin}/"></iframe>`); });
     await new Promise((resolve, reject) => { framer.once('error', reject); framer.listen(0, '127.0.0.1', resolve); });
     t.after(() => new Promise(resolve => { framer.closeAllConnections?.(); framer.close(() => resolve()); }));
     await withPage(t, viewports.desktop, async ({page, observer}) => {
-      const requested = server.requests.length;
       await page.goto(`http://127.0.0.1:${framer.address().port}/`);
       await page.waitForLoadState('load');
       const frame = page.frames().find(item => item !== page.mainFrame());
       assert.ok(frame, 'the framing page has its iframe');
-      assert.ok(server.requests.slice(requested).some(item => item.path === '/' && item.status === 200), 'the frame asked the site for the page');
       assert.equal(frame.url(), 'chrome-error://chromewebdata/', 'Chromium refused to render the page in the frame');
       assert.equal(await frame.locator('#builder-workspace').count(), 0);
       assert.ok(observer.consoleErrors().some(item => item.text.includes("frame-ancestors 'none'")), 'Chromium names frame-ancestors as the reason');

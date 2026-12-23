@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
-import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,windowDocuments,setupDocuments} from '../web/stage1-documents.mjs';
+import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
 
 function resolved({os='macos',count=2,clis=['claude','codex','claude','codex'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
   const state=createStage1Defaults();
@@ -132,7 +132,7 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.match(text,/담당 3명\(A·B·C\)이 각자 다른 창에서 일합니다/);
   assert.match(text,/- 창을 열 때 받은 첫 지시와 시스템 지침에 담당 ID가 있습니다\. 그 ID로 일하세요\.\n- ID를 모르면\(이 폴더에서 CLI를 직접 켰을 때 등\) 사용자에게 어느 담당인지 묻고, 답을 받기 전에는 다른 일을 하지 마세요\./);
   assert.match(text,/내 역할은 `\.workflow\/agents\/<내 ID>\.md`에 있습니다\. 다른 담당의 역할 문서는 따르지 마세요/);
-  for(const file of windowDocuments('<내 ID>'))assert.ok(text.includes('| `.workflow/'+file+'` |'),file);
+  for(const file of agentDocuments('<내 ID>'))assert.ok(text.includes('| `.workflow/'+file+'` |'),file);
   assert.match(text,/이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요\. Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다\./);
   assert.ok(text.includes("  stat -f '%m %N' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md\n"),'macOS modification-time check');
   assert.ok(text.includes('이 명령이 실패하면(다른 `stat`이 먼저 잡힌 경우) `/usr/bin/stat`으로 다시 실행하세요.'),'a GNU stat first on PATH has a way out');
@@ -238,6 +238,5 @@ test('every generated document avoids Node.js, stage-2 commands and stage-2 feat
 });
 
 test('document lists match what AGENTS.md and the setup steps tell the agent to read',()=>{
-  assert.deepEqual(windowDocuments('B'),['PROJECT_CONTEXT.md','agents/B.md']);
-  assert.deepEqual(setupDocuments('B'),windowDocuments('B'),'the setup agent reads both documents too');
+  assert.deepEqual(agentDocuments('B'),['PROJECT_CONTEXT.md','agents/B.md']);
 });

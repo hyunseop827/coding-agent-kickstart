@@ -5,10 +5,9 @@ import {CONTEXT_MARKER,CLI_LABELS,OS_LABELS} from './stage1-config.mjs';
  * An agent reads three things: AGENTS.md (loaded by the CLI itself at every session start, with the
  * table, rules and common instructions), the project description and its own role document. */
 
-/** .workflow-relative documents an agent reads, in reading order (its Windows Codex snapshot lists them the same way). */
-export const windowDocuments=id=>['PROJECT_CONTEXT.md','agents/'+id+'.md'];
-// The setup agent reads the same two documents (AGENTS.md tells every agent to read both first).
-export const setupDocuments=windowDocuments;
+/** .workflow-relative documents an agent reads, in reading order, in its window and in the setup session (its Windows
+ * Codex snapshots list them the same way). */
+export const agentDocuments=id=>['PROJECT_CONTEXT.md','agents/'+id+'.md'];
 
 const line=text=>text.endsWith('\n')?text:text+'\n';
 const cell=text=>text.replaceAll('\\','\\\\').replaceAll('|','\\|');

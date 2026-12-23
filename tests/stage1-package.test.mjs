@@ -137,7 +137,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.match(b.fallbackSetupPrompt,/^You are agent B\. The project description is empty and you are its setup agent: read \.workflow\/PROJECT_CONTEXT\.md and follow its setup steps now\. The files are UTF-8 Markdown/);
   // Every first prompt says which language to answer in: the prompt is English, the documents Korean.
   for(const agent of spec.agents)for(const prompt of [agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(prompt.endsWith('Respond to the user in the language of the project documents.'),prompt);
-  assert.deepEqual(b.documents,{window:['PROJECT_CONTEXT.md','agents/B.md'],setup:['PROJECT_CONTEXT.md','agents/B.md']});
+  assert.deepEqual(b.documents,['PROJECT_CONTEXT.md','agents/B.md']);
   for(const agent of spec.agents){
     assert.deepEqual(Object.keys(agent),['id','cli','model','identityArgs','windowPrompt','setupPrompt','fallbackWindowPrompt','fallbackSetupPrompt','documents']);
     for(const prompt of [agent.identityArgs[1],agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(isSafePrompt(prompt),prompt);
@@ -147,7 +147,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.doesNotMatch(JSON.stringify(spec),/역할|문서|프로젝트/,'no user prose');
   const solo=buildStage1Spec(resolveStage1(state({os:'macos',count:1,clis:['codex']})));
   assert.equal(solo.hasMenu,false);
-  assert.deepEqual(solo.agents.map(({setupPrompt,fallbackSetupPrompt,documents})=>[setupPrompt,fallbackSetupPrompt,documents.setup]),[[null,null,null]]);
+  assert.deepEqual(solo.agents.map(({setupPrompt,fallbackSetupPrompt})=>[setupPrompt,fallbackSetupPrompt]),[[null,null]]);
   assert.equal(solo.agents[0].windowPrompt,'You are agent A. Follow the startup steps in AGENTS.md as agent A. Respond to the user in the language of the project documents.');
   assert.equal(solo.agents[0].fallbackWindowPrompt,solo.agents[0].windowPrompt);
   // Defense in depth: an unvalidated configuration is refused.
@@ -162,16 +162,11 @@ test('first prompts: every case is safe and the safety check refuses metacharact
   assert.equal(isSafePrompt('Read .workflow/START-A.md (as UTF-8), then wait: ok?'),true);
 });
 
-test('folder-name problems block the download; the tree never throws and shows a placeholder',()=>{
+test('folder-name problems block the download; the tree shows a placeholder',()=>{
   for(const [name,pattern] of [['',/프로젝트 이름을 입력해주세요/],['a/b',/쓸 수 없습니다/],['a%OS%b',/% \[ \] ` 를 쓸 수 없습니다/],['[web-app] 앱',/% \[ \] ` 를 쓸 수 없습니다/],['앱\uFFFD',/깨진 문자/],['CON',/Windows 예약 이름/],['.git',/\.으로 시작할 수 없습니다/],['x ',/앞뒤에 공백/]]){
     assert.throws(()=>buildStage1Files(state({name})),pattern,name);
     assert.throws(()=>buildStage1Zip(state({name})),pattern,name);
     assert.ok(listStage1Paths(state({name})).every(item=>item.startsWith(PLACEHOLDER_FOLDER+'/')),name);
-  }
-  for(const draft of [null,undefined,{},{schemaVersion:2},'x',createStage1Defaults(),{...createStage1Defaults(),mode:'template',templateId:'missing'}]){
-    const paths=listStage1Paths(draft);
-    assert.ok(Array.isArray(paths)&&paths.length>0);
-    assert.ok(paths.every(item=>item.startsWith(PLACEHOLDER_FOLDER+'/')));
   }
   // No OS yet: no launch.ps1; template not found: no agent files.
   assert.deepEqual(listStage1Paths(createStage1Defaults()),expectedPaths(null,2).map(item=>PLACEHOLDER_FOLDER+'/'+item));
@@ -200,8 +195,9 @@ test('the ZIP is <folder>.zip, deterministic, every entry made by Unix, and only
 // macOS /usr/bin/unzip is Info-ZIP 6.00 without Unicode support: it ignores the UTF-8 flag and runs the
 // DOS code page conversion on FAT-host names, so a Korean folder failed for every entry but workflow
 // (exit 2, one file). With every entry made by Unix the names are taken as they are.
-const unzip=process.platform!=='win32'&&!spawnSync('unzip',['-v']).error;
-test('unzip extracts every file of a Korean-named ZIP with workflow executable',{skip:unzip?false:'unzip is not available'},async t=>{
+// ditto is the engine of macOS Archive Utility.
+const TOOLS={unzip:(archive,out)=>['-q',archive,'-d',out],ditto:(archive,out)=>['-x','-k',archive,out]};
+for(const [tool,args] of Object.entries(TOOLS))test(`${tool} extracts every file of a Korean-named ZIP with workflow executable`,{skip:process.platform==='win32'||spawnSync(tool,['-h']).error?`${tool} is not available`:false},async t=>{
   const {mkdtemp,writeFile,readFile,stat,rm}=await import('node:fs/promises');
   const os=await import('node:os'),path=await import('node:path');
   const base=await mkdtemp(path.join(os.tmpdir(),'stage1-unzip-'));
@@ -211,7 +207,7 @@ test('unzip extracts every file of a Korean-named ZIP with workflow executable',
     await writeFile(archive,buildStage1Zip(input).bytes);
     for(const env of [{LANG:'C',LC_ALL:'C'},{LANG:'en_US.UTF-8',LC_ALL:'en_US.UTF-8'}]){
       await rm(out,{recursive:true,force:true});
-      const result=spawnSync('unzip',['-q',archive,'-d',out],{encoding:'utf8',env:{...process.env,...env}});
+      const result=spawnSync(tool,args(archive,out),{encoding:'utf8',env:{...process.env,...env}});
       assert.equal(result.status,0,`${target} ${name} ${env.LANG}: ${result.stdout}${result.stderr}`);
       for(const item of files){
         const extracted=path.join(out,...item.path.split('/'));

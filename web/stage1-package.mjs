@@ -1,8 +1,8 @@
-import {AGENT_IDS,CLI_CHOICES,CLI_LABELS,CONTEXT_MARKER,MODEL_PATTERN,OS_CHOICES,createStage1Defaults,folderNameError,normalizeStage1State,resolveStage1} from './stage1-config.mjs';
+import {AGENT_IDS,CLI_CHOICES,CLI_LABELS,CONTEXT_MARKER,MODEL_PATTERN,OS_CHOICES,folderNameError,resolveStage1,shownAgents} from './stage1-config.mjs';
 import {STAGE1_TEMPLATES} from './stage1-templates.mjs';
 import {createStage1Zip} from './stage1-zip.mjs';
 import {windowPrompt,setupPrompt,fallbackWindowPrompt,fallbackSetupPrompt,identityArgs} from './stage1-prompts.mjs';
-import {windowDocuments,setupDocuments,readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument} from './stage1-documents.mjs';
+import {agentDocuments,readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument} from './stage1-documents.mjs';
 import {posixLauncher,posixWindowsStub} from './stage1-launcher-posix.mjs';
 import {windowsEntryCmd,windowsLauncherPs1,windowsStubCmd} from './stage1-launcher-windows.mjs';
 
@@ -20,7 +20,7 @@ export function buildStage1Spec(config){
     const target={os:config.os,cli,id};
     return {id,cli,model,identityArgs:identityArgs(target),windowPrompt:windowPrompt(target),setupPrompt:multi?setupPrompt(target):null,
       fallbackWindowPrompt:fallbackWindowPrompt(target),fallbackSetupPrompt:multi?fallbackSetupPrompt(target):null,
-      documents:{window:windowDocuments(id),setup:multi?setupDocuments(id):null}};
+      documents:agentDocuments(id)};
   });
   return {os:config.os,contextMarker:CONTEXT_MARKER,agents,hasMenu:multi};
 }
@@ -55,19 +55,10 @@ export function buildStage1Files(state,{templates=STAGE1_TEMPLATES}={}){
   return layout(config.os,config.agents.map(agent=>agent.id),usesClaude(config.agents)).map(entry=>({path:config.folderName+'/'+entry.path,content:entry.make(context),mode:entry.mode??FILE_MODE}));
 }
 
-/** Paths for the page's file tree. Never throws: a draft that cannot be read lists the defaults,
- * and an invalid project name shows PLACEHOLDER_FOLDER. */
+/** Paths for the page's file tree of a normalized state; an invalid project name shows PLACEHOLDER_FOLDER. */
 export function listStage1Paths(state,{templates=STAGE1_TEMPLATES}={}){
-  let draft;
-  try{draft=normalizeStage1State(state);}catch{draft=createStage1Defaults();}
-  const folder=folderNameError(draft.project.name)?PLACEHOLDER_FOLDER:draft.project.name;
-  let count=draft.agentCount;
-  if(draft.mode==='template'){
-    const template=Array.isArray(templates)?templates.find(item=>item?.id===draft.templateId):null;
-    count=Array.isArray(template?.agents)?Math.min(template.agents.length,AGENT_IDS.length):0;
-  }
-  const ids=AGENT_IDS.slice(0,count);
-  return layout(draft.os,ids,usesClaude(ids.map(id=>draft.agents[id]))).map(entry=>folder+'/'+entry.path);
+  const folder=folderNameError(state.project.name)?PLACEHOLDER_FOLDER:state.project.name,ids=shownAgents(state,templates).map(agent=>agent.id);
+  return layout(state.os,ids,usesClaude(ids.map(id=>state.agents[id]))).map(entry=>folder+'/'+entry.path);
 }
 
 export function buildStage1Zip(state,options={}){

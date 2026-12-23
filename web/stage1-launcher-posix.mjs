@@ -209,10 +209,10 @@ function checked(spec){
   const agents=spec?.agents;
   const ok=['macos','linux'].includes(spec?.os)&&spec.contextMarker===CONTEXT_MARKER&&Array.isArray(agents)&&agents.length>=1&&agents.length<=4&&spec.hasMenu===(agents.length>1)
     &&agents.every((agent,index)=>agent?.id===AGENT_IDS[index]&&CLI_CHOICES.includes(agent.cli)&&(agent.model===null||typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model))
-      &&identity(agent.cli,agent.identityArgs)&&isSafePrompt(agent.windowPrompt)&&docs(agent.documents?.window)
-      &&(agents.length>1?isSafePrompt(agent.setupPrompt)&&docs(agent.documents.setup):agent.setupPrompt===null&&agent.documents.setup===null));
+      &&identity(agent.cli,agent.identityArgs)&&isSafePrompt(agent.windowPrompt)&&docs(agent.documents)
+      &&(agents.length>1?isSafePrompt(agent.setupPrompt):agent.setupPrompt===null));
   if(!ok)throw new Error('Invalid stage-1 launcher spec.');
-  const files=['AGENTS.md',...new Set(agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup??[])]).map(item=>'.workflow/'+item))];
+  const files=['AGENTS.md',...new Set(agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item))];
   if(spec.hasMenu)files.push('.workflow/start/menu.txt');
   return {agents,multi:spec.hasMenu,files,clis:[...new Set(agents.map(agent=>agent.cli))]};
 }

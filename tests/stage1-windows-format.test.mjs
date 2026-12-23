@@ -178,7 +178,7 @@ test('launch.ps1 embeds the validated spec only, and the same tokens give the sa
     {...good,os:'macos'},{...good,contextMarker:'x'},{...good,hasMenu:false},{...good,agents:[]},
     {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,model:"x'y"})},
     {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,windowPrompt:"Read it'; Remove-Item x"})},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,documents:{...agent.documents,window:['../x.md']}})},
+    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,documents:['../x.md']})},
     {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,setupPrompt:null})},
     {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,identityArgs:['-c',agent.identityArgs[1]]})},
     {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,identityArgs:[agent.identityArgs[0],"You are A'; Remove-Item x"]})},
@@ -396,7 +396,7 @@ describe('pwsh',{concurrency:true},()=>{
     assert.equal(result.status,0,result.stdout+result.stderr);
     assert.equal(result.stdout,'.workflow/runtime/context/B.json\n');
     const written=readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1');
-    assert.equal(written,expectedSnapshot(project.root,'B',project.spec.agents[1].documents.window));
+    assert.equal(written,expectedSnapshot(project.root,'B',project.spec.agents[1].documents));
     assert.match(written,/^[\x00-\x7f]*$/);
     const parsed=JSON.parse(written);
     // The two .workflow documents only: AGENTS.md is read by Codex itself (UTF-8, no shell).
@@ -414,7 +414,7 @@ describe('pwsh',{concurrency:true},()=>{
     result=await project.launch(['context','B']);
     assert.equal(result.status,0,result.stdout);
     const long=readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1');
-    assert.equal(long,expectedSnapshot(project.root,'B',project.spec.agents[1].documents.window));
+    assert.equal(long,expectedSnapshot(project.root,'B',project.spec.agents[1].documents));
     assert.ok(long.length>40000,'a document far over a 10 KiB tool-output cap: '+long.length);
     assert.ok(Math.max(...long.split('\n').map(line=>line.length))<=500*12+16,'no line over 500 code points (at most 12 bytes each escaped)');
     assert.equal(text(JSON.parse(long).documents[1]),role);
@@ -440,7 +440,7 @@ describe('pwsh',{concurrency:true},()=>{
     const state=windowsState({count:3,clis:['claude','codex','claude'],models:['claude-opus-4[1m]','','claude-sonnet-4-5']});
     const project=setup(t,state);
     writeFileSync(path.join(project.root,'.workflow','agents','B.md'),HARD_TEXT);
-    const setupSnapshot=expectedSnapshot(project.root,'B',project.spec.agents[1].documents.setup);
+    const setupSnapshot=expectedSnapshot(project.root,'B',project.spec.agents[1].documents);
     const result=await project.launch([],{input:'n\nx\nb\n',extraEnv:{WS_TEST_FILL:'1'}});
     assert.equal(result.status,0,result.stdout+result.stderr);
     const menu=fileOf(project.files,'.workflow/start/menu.txt').content;
@@ -452,7 +452,7 @@ describe('pwsh',{concurrency:true},()=>{
     assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','state','git-init-declined'),'utf8'),'');
     assert.ok(!existsSync(path.join(project.logs,'git.log')),'git is only run for git init');
     assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),setupSnapshot);
-    assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1'),expectedSnapshot(project.root,'B',project.spec.agents[1].documents.window));
+    assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1'),expectedSnapshot(project.root,'B',project.spec.agents[1].documents));
     assert.match(readFileSync(path.join(project.root,'.workflow','PROJECT_CONTEXT.md'),'utf8'),/정리됨/,'the window snapshot was taken after the setup session');
     const logs=await waitForLogs(project,7);
     // pwsh on POSIX gives children TERM=dumb when TERM is unset, so only Windows checks TERM=dumb removal.

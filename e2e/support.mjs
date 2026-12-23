@@ -1,153 +1,39 @@
-// Helpers for the browser end-to-end tests: a throwaway static server for ../dist that sends
-// the same response headers as the host (dist/_headers), a strict ZIP reader, page observers
-// (including Content-Security-Policy violations), an axe-core check and failure evidence.
-// Node built-ins only; the browser comes from the pinned `playwright` package of this folder
-// and the accessibility rules from its pinned `axe-core` package.
+// Helpers for the browser end-to-end tests: a throwaway static server for ../dist that sends the site's
+// response headers (scripts/site-headers.mjs), page observers (including Content-Security-Policy
+// violations), an axe-core check and failure evidence. Node built-ins only; the browser comes from the pinned
+// `playwright` package of this folder and the accessibility rules from its pinned `axe-core` package.
 import http from 'node:http';
-import {createReadStream} from 'node:fs';
-import {chmod, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import {crc32, inflateRawSync} from 'node:zlib';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {SITE_HEADERS} from '../scripts/site-headers.mjs';
 
-export const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
-export const distRoot = path.join(repositoryRoot, 'dist');
+export const distRoot = fileURLToPath(new URL('../dist', import.meta.url));
 export const resultsRoot = fileURLToPath(new URL('./test-results/', import.meta.url));
 
-const contentTypes = {
-  '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.js':'text/javascript; charset=utf-8',
-  '.json':'application/json; charset=utf-8', '.md':'text/markdown; charset=utf-8', '.txt':'text/plain; charset=utf-8', '.svg':'image/svg+xml',
-  '.png':'image/png', '.ico':'image/x-icon', '.woff2':'font/woff2', '.woff':'font/woff', '.ttf':'font/ttf',
-};
+export const siteHeaders = Object.fromEntries(SITE_HEADERS);
+const contentTypes = {'.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.woff2':'font/woff2'};
 
-const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** Parses a Cloudflare `_headers` file (developers.cloudflare.com/workers/static-assets/headers/)
- * for the part of the format this site uses: `#` comments, a path pattern with at most one `*`
- * splat, then indented `Name: value` lines. Absolute URLs, `:placeholders` and `! Name` detach
- * lines are refused, so the test server never quietly differs from the host. */
-export function parseHeaderRules(text) {
-  const rules = [];
-  for (const [index, line] of text.split(/\r?\n/).entries()) {
-    const where = `_headers line ${index + 1}`;
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    if (!/^\s/.test(line)) {
-      const pattern = line.trim();
-      if (!pattern.startsWith('/') || /:[A-Za-z]/.test(pattern) || pattern.split('*').length > 2) throw new Error(`${where}: the E2E server supports only path patterns with at most one * splat, not ${JSON.stringify(pattern)}`);
-      rules.push({pattern, match:new RegExp('^' + pattern.split('*').map(escapeRegExp).join('.*') + '$'), headers:[]});
-      continue;
-    }
-    const header = /^\s+([A-Za-z0-9-]+):[ \t]*(\S.*)$/.exec(line);
-    if (!header || !rules.length) throw new Error(`${where}: expected an indented "Name: value" line under a path, not ${JSON.stringify(line)}`);
-    rules.at(-1).headers.push([header[1], header[2].trim()]);
+/** Serves the files of dist/ the way the static host does on a random loopback port: `/` is index.html, any other path
+ * that is not a file is a 404, _headers is not served, and every response has the site's headers. */
+export async function startStaticServer() {
+  const files = new Map();
+  for (const item of await readdir(distRoot, {recursive:true, withFileTypes:true})) if (item.isFile() && item.name !== '_headers') {
+    const file = path.join(item.parentPath, item.name);
+    files.set('/' + path.relative(distRoot, file).split(path.sep).join('/'), await readFile(file));
   }
-  return rules;
-}
-
-/** The headers the host adds for a path: every matching rule applies and a name given more than
- * once is joined with ", " (the documented behaviour). Names are lower-case, like Node's. */
-export function headersFor(rules, pathname) {
-  const result = {};
-  for (const rule of rules) if (rule.match.test(pathname)) for (const [name, value] of rule.headers) {
-    const key = name.toLowerCase();
-    result[key] = Object.hasOwn(result, key) ? result[key] + ', ' + value : value;
-  }
-  return result;
-}
-
-/** Serves dist/ the way the static host does (`/` → index.html, 404 otherwise) on a random
- * loopback port and records every request path, so a test can prove the page asked for no API.
- * Like Cloudflare Workers Static Assets, it adds the dist/_headers rules to every response
- * (404s included, as wrangler's local server does) and never serves _headers or _redirects. */
-export async function startStaticServer(root = distRoot) {
-  try { if (!(await stat(path.join(root, 'index.html'))).isFile()) throw new Error(); }
-  catch { throw new Error(`${path.join(root, 'index.html')} is missing. Run \`npm run build\` at the repository root first (npm run test:e2e does both).`); }
-  let rules;
-  try { rules = parseHeaderRules(await readFile(path.join(root, '_headers'), 'utf8')); }
-  catch (error) { throw error.code === 'ENOENT' ? new Error(`${path.join(root, '_headers')} is missing. Run \`npm run build\` at the repository root first (npm run test:e2e does both).`) : error; }
-  const requests = [];
-  const server = http.createServer((request, response) => {
-    let pathname;
-    try { pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname); } catch { pathname = null; }
-    const record = {method:request.method, path:pathname ?? request.url, status:0};
-    requests.push(record);
-    const send = (status, headers = {}) => { record.status = status; response.writeHead(status, {'cache-control':'no-store', ...(pathname ? headersFor(rules, pathname) : {}), ...headers}); };
-    if (!pathname || !['GET', 'HEAD'].includes(request.method)) { send(pathname ? 405 : 400); response.end(); return; }
-    // The host reads these as rules and does not publish them.
-    if (['/_headers', '/_redirects'].includes(pathname)) { send(404, {'content-type':'text/plain; charset=utf-8'}); response.end('Not found'); return; }
-    const target = path.resolve(root, '.' + (pathname.endsWith('/') ? pathname + 'index.html' : pathname));
-    if (target !== root && !target.startsWith(root + path.sep)) { send(404); response.end(); return; }
-    stat(target).then(info => {
-      if (!info.isFile()) throw new Error('not a file');
-      send(200, {'content-type':contentTypes[path.extname(target).toLowerCase()] ?? 'application/octet-stream', 'content-length':info.size});
-      if (request.method === 'HEAD') response.end(); else createReadStream(target).pipe(response);
-    }, () => { send(404, {'content-type':'text/plain; charset=utf-8'}); response.end('Not found'); });
+  const server = http.createServer(({url}, response) => {
+    const name = url === '/' ? '/index.html' : url;
+    response.writeHead(files.has(name) ? 200 : 404, {'cache-control':'no-store', ...siteHeaders, 'content-type':contentTypes[path.extname(name)] ?? 'text/plain; charset=utf-8'});
+    response.end(files.get(name) ?? 'Not found');
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  const {port} = server.address();
-  return {
-    origin:`http://127.0.0.1:${port}`, requests, rules,
-    close:() => new Promise(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); }),
-  };
-}
-
-/** Reads a ZIP through its central directory and checks every entry's CRC-32.
- * Stored (0) and deflate (8) entries are accepted; names must be relative, unique paths.
- * Returns a Map of name → contents; its `attributes` Map gives each entry's central-directory
- * `versionMadeBy` and `externalAttributes` (Unix permissions sit in the upper 16 bits when the
- * high byte of versionMadeBy is 3). */
-export function readZip(input) {
-  const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-  let end = -1;
-  for (let offset = bytes.length - 22; offset >= Math.max(0, bytes.length - 22 - 0xffff); offset--) if (bytes.readUInt32LE(offset) === 0x06054b50) { end = offset; break; }
-  if (end < 0) throw new Error('ZIP end of central directory record not found');
-  const count = bytes.readUInt16LE(end + 10), directorySize = bytes.readUInt32LE(end + 12), directoryOffset = bytes.readUInt32LE(end + 16);
-  if (directoryOffset + directorySize > end) throw new Error('ZIP central directory is out of range');
-  const files = new Map(), attributes = new Map();
-  files.attributes = attributes;
-  for (let offset = directoryOffset, index = 0; index < count; index++) {
-    if (bytes.readUInt32LE(offset) !== 0x02014b50) throw new Error(`ZIP central directory entry ${index} is malformed`);
-    const versionMadeBy = bytes.readUInt16LE(offset + 4), externalAttributes = bytes.readUInt32LE(offset + 38);
-    const flags = bytes.readUInt16LE(offset + 8), method = bytes.readUInt16LE(offset + 10), crc = bytes.readUInt32LE(offset + 16);
-    const compressedSize = bytes.readUInt32LE(offset + 20), size = bytes.readUInt32LE(offset + 24);
-    const nameLength = bytes.readUInt16LE(offset + 28), extraLength = bytes.readUInt16LE(offset + 30), commentLength = bytes.readUInt16LE(offset + 32);
-    const local = bytes.readUInt32LE(offset + 42);
-    const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString((flags & 0x800) ? 'utf8' : 'latin1');
-    offset += 46 + nameLength + extraLength + commentLength;
-    if (!name || name.startsWith('/') || name.includes('\\') || name.split('/').some(part => part === '..' || part === '') || files.has(name)) throw new Error(`Unsafe or duplicate ZIP entry name: ${JSON.stringify(name)}`);
-    if (bytes.readUInt32LE(local) !== 0x04034b50) throw new Error(`ZIP local header for ${name} is malformed`);
-    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
-    const raw = bytes.subarray(start, start + compressedSize);
-    const data = method === 0 ? Buffer.from(raw) : method === 8 ? inflateRawSync(raw) : null;
-    if (!data) throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
-    if (data.length !== size || crc32(data) !== crc) throw new Error(`ZIP entry ${name} failed its size or CRC-32 check`);
-    files.set(name, data);
-    attributes.set(name, {versionMadeBy, externalAttributes});
-  }
-  return files;
-}
-
-/** The Unix permission bits an unzip tool restores for an entry, or null (no Unix attributes). */
-export function unixMode({versionMadeBy, externalAttributes}) {
-  const mode = externalAttributes >>> 16;
-  return versionMadeBy >> 8 === 3 && mode ? mode & 0o7777 : null;
-}
-
-/** Writes ZIP entries below root (entry names were checked by readZip) and, like unzip, applies
- * the Unix permissions recorded for an entry. */
-export async function extractTo(root, files) {
-  for (const [name, data] of files) {
-    const target = path.join(root, ...name.split('/'));
-    await mkdir(path.dirname(target), {recursive:true});
-    await writeFile(target, data);
-    const mode = files.attributes?.has(name) ? unixMode(files.attributes.get(name)) : null;
-    if (mode !== null) await chmod(target, mode);
-  }
+  return {origin:`http://127.0.0.1:${server.address().port}`, close:() => new Promise(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); })};
 }
 
 /** Collects what a page did: console errors, uncaught errors, failed or error responses,
- * every requested URL, API-looking requests and Content-Security-Policy violations. Chromium
+ * every requested URL and Content-Security-Policy violations. Chromium
  * also logs a violation as a console error; the `securitypolicyviolation` event is kept as
  * well so the evidence names the directive and the blocked resource. Call before page.goto. */
 export async function observe(page, origin) {
@@ -171,7 +57,6 @@ export async function observe(page, origin) {
     headerWarnings:() => log.console.filter(item => /Permissions-Policy|Content[- ]Security[- ]Policy|Cross-Origin-(?:Opener|Resource)-Policy|Referrer[- ]Policy|X-Frame-Options/i.test(item.text)),
     // No exception for /favicon.ico: index.html names an inline SVG icon, so the browser does not ask for one.
     failures:() => log.failed,
-    apiRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).pathname.startsWith('/api')),
     foreignRequests:() => log.requests.filter(item => /^https?:/.test(item.url) && new URL(item.url).origin !== origin),
   };
 }

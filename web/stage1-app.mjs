@@ -1,4 +1,4 @@
-import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,CLI_LABELS,OS_LABELS,CLAUDE_MODEL_ALIASES,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError} from './stage1-config.mjs';
+import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,CLI_LABELS,OS_LABELS,CLAUDE_MODEL_ALIASES,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError,shownAgents} from './stage1-config.mjs';
 import {STAGE1_TEMPLATES,documentSummary} from './stage1-templates.mjs';
 import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
 
@@ -16,8 +16,15 @@ const COMMAND='./workflow';
 const $=id=>document.getElementById(id);
 const templates=STAGE1_TEMPLATES;
 const MAX_IMPORT_BYTES=1024*1024;
-const TEXT_TARGETS={'project-context':['project','context'],'common-instructions':['commonInstructions'],
-  ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-doc-'+id,['agents',id,'roleDocument']]]))};
+// Every text control and where its text is in the state; the path joined with dots is its validateStage1 field.
+const TEXTS={'project-name':['project','name'],'project-context':['project','context'],'common-instructions':['commonInstructions'],
+  ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-name-','roleName'],['role-doc-','roleDocument'],['model-','model']].map(([control,key])=>[control+id,['agents',id,key]])))};
+const CONTROL_OF=Object.fromEntries([...Object.entries(TEXTS).map(([id,path])=>[path.join('.'),id]),...AGENT_IDS.map(id=>[`agents.${id}.cli`,'cli-'+id])]);
+// The inline error of each field: `<control>-error`, or the group's own (linked by aria-describedby). The empty
+// template list already says what to do, so it has none.
+const ERROR_BOXES={os:'os-error',mode:'mode-error',...(templates.length?{templateId:'template-error'}:{}),agentCount:'count-error',...Object.fromEntries(Object.entries(CONTROL_OF).map(([field,id])=>[field,id+'-error']))};
+const read=path=>path.reduce((value,key)=>value[key],state);
+const write=(path,text)=>{read(path.slice(0,-1))[path.at(-1)]=text;};
 
 let state=createStage1Blank(),storage=null,saveBlocked=false,startNotice=null;
 let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
@@ -102,78 +109,36 @@ function notify(visual,spoken=visual){
   $('announcer').replaceChildren(element('span','',spoken));
 }
 
-function selectedTemplate(){
-  return state.mode==='template'?templates.find(item=>item?.id===state.templateId)??null:null;
-}
-/** The agents the page shows in 04 and the download uses (none until the work mode and the count or template are chosen). */
-function agentIds(){
-  if(state.mode==='custom')return state.agentCount?AGENT_IDS.slice(0,state.agentCount):[];
-  const template=selectedTemplate();
-  return Array.isArray(template?.agents)?template.agents.map(agent=>agent.id).filter(id=>AGENT_IDS.includes(id)):[];
-}
-function roleName(id){
-  const name=state.mode==='template'?selectedTemplate()?.agents?.find(agent=>agent.id===id)?.roleName:state.agents[id].roleName;
-  return typeof name==='string'&&name.trim()?name.trim():'역할 미작성';
-}
+const selectedTemplate=()=>state.mode==='template'?templates.find(item=>item.id===state.templateId):undefined;
+const agentIds=()=>shownAgents(state).map(agent=>agent.id);
 const folderName=()=>folderNameError(state.project.name)?null:state.project.name;
 
-/** The id of the text control or select for a validateStage1 field; null for the radio groups (os, mode, templateId, agentCount). */
-function controlId(field){
-  const fixed={'project.name':'project-name','project.context':'project-context','commonInstructions':'common-instructions'}[field];
-  if(fixed)return fixed;
-  const match=/^agents\.([ABCD])\.(roleName|roleDocument|cli|model)$/.exec(field);
-  return match?{roleName:'role-name-',roleDocument:'role-doc-',cli:'cli-',model:'model-'}[match[2]]+match[1]:null;
-}
+/** The control to move to for a validateStage1 field. */
 function controlFor(field){
   if(field==='os')return $('os-'+(state.os??'macos'));
   if(field==='mode')return $('mode-template');
   if(field==='agentCount')return $('count-1');
   if(field==='templateId')return templateRadios.find(radio=>radio.checked)??templateRadios[0]??$('mode-custom');
-  const id=controlId(field);
-  return id?$(id):null;
-}
-// The inline error under each control or group (`<id>-error`, linked by aria-describedby). The empty template
-// list already says what to do, so it has none.
-const INLINE_ERRORS=['os-error','project-name-error','project-context-error','mode-error','template-error','count-error',
-  ...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`]),'common-instructions-error',...AGENT_IDS.flatMap(id=>[`cli-${id}-error`,`model-${id}-error`])];
-function inlineErrorId(field){
-  if(field==='os')return 'os-error';
-  if(field==='mode')return 'mode-error';
-  if(field==='agentCount')return 'count-error';
-  if(field==='templateId')return templates.length?'template-error':null;
-  const id=controlId(field),box=id&&id+'-error';
-  return INLINE_ERRORS.includes(box)?box:null;
+  return $(CONTROL_OF[field]);
 }
 /** The text the user typed for a field ('' when nothing): an error on typed text shows before the first press. */
-function typedValue(field){
-  if(field==='project.name')return state.project.name;
-  if(field==='project.context')return state.project.context;
-  if(field==='commonInstructions')return state.commonInstructions;
-  const match=/^agents\.([ABCD])\.(roleName|roleDocument|model)$/.exec(field);
-  return match?state.agents[match[1]][match[2]]:'';
-}
-const errorsNow=()=>validateStage1(state,{templates});
+const typedValue=field=>{const path=TEXTS[CONTROL_OF[field]];return path?read(path):'';};
+const errorsNow=()=>validateStage1(state);
 
-/** Writes every form value from the state (on start and on pageshow). */
+/** Writes every text from the state (on start and on pageshow); render sets the radios and selects. */
 function applyValues(){
-  const set=(id,value)=>{const control=$(id);if(control.value!==value)control.value=value;};
-  set('project-name',state.project.name);set('project-context',state.project.context);set('common-instructions',state.commonInstructions);
-  for(const id of AGENT_IDS){
-    const agent=state.agents[id];
-    set('role-name-'+id,agent.roleName);set('role-doc-'+id,agent.roleDocument);set('cli-'+id,agent.cli??'');set('model-'+id,agent.model);
-  }
+  for(const [id,path] of Object.entries(TEXTS)){const control=$(id),value=read(path);if(control.value!==value)control.value=value;}
 }
 
 function renderTemplateOptions(){
   const holder=$('template-options');
   templates.forEach((template,index)=>{
     const label=element('label','template-option'),radio=element('input');
-    radio.type='radio';radio.name='template-id';radio.id='template-'+(index+1);radio.value=String(template?.id??'');
+    radio.type='radio';radio.name='template-id';radio.id='template-'+(index+1);radio.value=template.id;
     // Like every control in index.html: the browser neither saves nor restores it (renderForm sets it from the state).
     radio.setAttribute('autocomplete','off');
-    const count=Array.isArray(template?.agents)?template.agents.length:0;
-    label.append(radio,element('span','template-name',String(template?.name??template?.id??'')),element('span','template-meta','담당 '+count+'명'));
-    if(typeof template?.description==='string'&&template.description)label.append(element('span','template-description',template.description));
+    label.append(radio,element('span','template-name',template.name),element('span','template-meta','담당 '+template.agents.length+'명'));
+    if(template.description)label.append(element('span','template-description',template.description));
     templateRadios.push(radio);holder.append(label);
   });
 }
@@ -197,21 +162,11 @@ function renderTemplateDetail(){
   if(renderedTemplate===key)return;
   renderedTemplate=key;
   if(!template){detail.replaceChildren();return;}
-  // Shipped templates are checked by validateTemplates in npm test; this only reads them. The name and
-  // description are already on the chosen option above, so the detail repeats only the name and count.
-  const agents=Array.isArray(template.agents)?template.agents:[],text=value=>typeof value==='string'?value:'';
-  const parts=[element('p','template-summary',`${text(template.name)} · 담당 ${agents.length}명`)];
-  const roles=element('ol','template-roles');
-  for(const agent of agents){
-    const id=text(agent?.id),body=text(agent?.roleDocument);
-    roles.append(readonlyCard('li',`${id} · ${text(agent?.roleName)}`,documentSummary(body),`${id} 역할 문서 전체 보기`,body));
-  }
-  parts.push(roles);
-  const common=text(template.commonInstructions);
-  if(common.trim()){
-    parts.push(readonlyCard('div','공통 지침',documentSummary(common,{headings:true}),'공통 지침 전체 보기',common));
-  }else parts.push(element('p','template-description','공통 지침 없음'));
-  detail.replaceChildren(...parts);
+  // The name and description are already on the chosen option above, so the detail repeats only the name and count.
+  const roles=element('ol','template-roles'),common=template.commonInstructions;
+  for(const {id,roleName,roleDocument} of template.agents)roles.append(readonlyCard('li',`${id} · ${roleName}`,documentSummary(roleDocument),`${id} 역할 문서 전체 보기`,roleDocument));
+  detail.replaceChildren(element('p','template-summary',`${template.name} · 담당 ${template.agents.length}명`),roles,
+    common?readonlyCard('div','공통 지침',documentSummary(common,{headings:true}),'공통 지침 전체 보기',common):element('p','template-description','공통 지침 없음'));
 }
 
 function renderForm(){
@@ -234,12 +189,12 @@ function renderForm(){
   renderTemplateDetail();
   AGENT_IDS.forEach((id,index)=>{$('role-card-'+id).hidden=!(custom&&index<(state.agentCount??0));});
 
-  const ids=agentIds();
+  const agents=shownAgents(state),ids=agents.map(agent=>agent.id),roles=Object.fromEntries(agents.map(agent=>[agent.id,agent.roleName]));
   $('agents-empty').hidden=ids.length>0;
   setText($('agents-empty'),template?'템플릿을 고르면 담당이 표시됩니다.':custom?'담당 에이전트 수를 고르면 담당이 표시됩니다.':'작업 방식을 고르면 담당이 표시됩니다.');
   for(const id of AGENT_IDS){
     $('agent-card-'+id).hidden=!ids.includes(id);
-    setText($('agent-role-'+id),roleName(id));
+    setText($('agent-role-'+id),roles[id]?.trim()||'역할 미작성');
     const cli=state.agents[id].cli,claude=cli==='claude';
     // Without a CLI a model ID typed earlier stays in its field (and in the save), so the help says so.
     const typed=renderModelChoice(id);
@@ -274,8 +229,7 @@ function renderModelChoice(id){
 }
 
 function renderTree(){
-  // Without a work mode no agent is shown, whatever count an old save may hold.
-  const paths=listStage1Paths(state.mode?state:{...state,agentCount:null},{templates}),key=paths.join('\n');
+  const paths=listStage1Paths(state),key=paths.join('\n');
   setText($('file-count'),paths.length+'개 파일');
   if(key===renderedTree)return;
   renderedTree=key;
@@ -321,9 +275,8 @@ function renderValidation(errors,downloaded){
   if(alertCount&&shown.length!==alertCount){$('validation-alert').replaceChildren();alertCount=0;}
   // Under each control: every error after the first press; before it, only errors on text the user typed
   // (a missing value waits for the press). Those controls also get aria-invalid (radios carry none).
-  const inline=errors.filter(error=>showValidation||typedValue(error.field)!==''),messages=new Map();
-  for(const error of inline){const box=inlineErrorId(error.field);if(box)messages.set(box,[...(messages.get(box)??[]),error.message]);}
-  for(const id of INLINE_ERRORS){const box=$(id),text=(messages.get(id)??[]).join(' ');box.hidden=!text;setText(box,text);}
+  const inline=errors.filter(error=>showValidation||typedValue(error.field)!=='');
+  for(const [field,id] of Object.entries(ERROR_BOXES)){const box=$(id),text=inline.find(error=>error.field===field)?.message??'';box.hidden=!text;setText(box,text);}
   const invalid=inline.map(error=>controlFor(error.field)).filter(control=>control&&control.type!=='radio');
   for(const control of invalidControls)if(!invalid.includes(control))control.removeAttribute('aria-invalid');
   for(const control of invalid)if(!invalidControls.includes(control))control.setAttribute('aria-invalid','true');
@@ -342,7 +295,7 @@ const STEPS=[
 function stepValue(key,ids){
   if(key==='os')return state.os?OS_LABELS[state.os]:'아직';
   if(key==='project')return folderName()??'아직';
-  if(key==='workflow')return state.mode==='template'?String(selectedTemplate()?.name??'템플릿'):state.mode==='custom'?'직접 작성':'아직';
+  if(key==='workflow')return state.mode==='template'?selectedTemplate()?.name??'템플릿':state.mode==='custom'?'직접 작성':'아직';
   return ids.length?ids.length+'명':'아직';
 }
 function renderProgress(errors,downloaded){
@@ -385,7 +338,7 @@ function renderFetch(){
 
 /** What the ZIP holds for the current settings (null while they cannot be downloaded). */
 function downloadKey(){
-  try{return JSON.stringify(resolveStage1(state,{templates}));}catch{return null;}
+  try{return JSON.stringify(resolveStage1(state));}catch{return null;}
 }
 /** True while the settings are still those of the ZIP last downloaded: a change that alters the ZIP ends it. */
 function downloadedNow(){return Boolean(lastDownload)&&downloadKey()===lastDownload.key;}
@@ -456,7 +409,7 @@ function download(){
   const button=$('download-zip');
   if(showMissing())return;
   let zip;
-  try{zip=buildStage1Zip(state,{templates});}
+  try{zip=buildStage1Zip(state);}
   catch(error){notify('ZIP을 만들지 못했습니다.','ZIP을 만들지 못했습니다. '+error.message);return;}
   const url=URL.createObjectURL(new Blob([zip.bytes],{type:'application/zip'}));
   const link=element('a');link.href=url;link.download=zip.fileName;
@@ -480,7 +433,7 @@ function showPreviewFile(index){
 }
 function openPreview(){
   if(showMissing())return;
-  try{previewFiles=buildStage1Files(state,{templates});}
+  try{previewFiles=buildStage1Files(state);}
   catch(error){notify('내용을 만들지 못했습니다.','내용을 만들지 못했습니다. '+error.message);return;}
   const folder=previewFiles[0].path.split('/')[0];
   $('preview-files').replaceChildren(...previewFiles.map((file,index)=>{
@@ -500,35 +453,25 @@ async function copyCommand(){
 async function importFile(input){
   const file=input.files?.[0],target=importTarget;
   input.value='';importTarget=null;
-  if(!file||!TEXT_TARGETS[target])return;
+  if(!file||!TEXTS[target])return;
   if(file.size>MAX_IMPORT_BYTES){notify('파일은 1MB 이하로 골라 주세요.');return;}
   let text;
   try{text=await file.text();}catch{notify('파일을 읽지 못했습니다.');return;}
   // As a textarea keeps it (its value turns CRLF and CR into LF), so the state, the screen and the ZIP agree.
   text=text.replace(/\r\n?/g,'\n');
-  const path=TEXT_TARGETS[target];
-  let holder=state;
-  for(const key of path.slice(0,-1))holder=holder[key];
-  holder[path.at(-1)]=text;
+  write(TEXTS[target],text);
   $(target).value=text;
   changed();
   notify(`${file.name} 내용을 불러왔습니다.`);
   $(target).focus();
 }
 
-const INPUTS={'project-name':value=>{state.project.name=value;},'project-context':value=>{state.project.context=value;},'common-instructions':value=>{state.commonInstructions=value;},
-  ...Object.fromEntries(AGENT_IDS.flatMap(id=>[
-    ['role-name-'+id,value=>{state.agents[id].roleName=value;}],
-    ['role-doc-'+id,value=>{state.agents[id].roleDocument=value;}],
-    ['model-'+id,value=>{state.agents[id].model=value;}],
-  ]))};
-
 function onInput(event){
-  const target=event.target,apply=INPUTS[target?.id];
-  if(!apply)return;
+  const target=event.target,path=TEXTS[target?.id];
+  if(!path)return;
   // Typed into the model ID field: it stays shown even when the text becomes an alias or empty.
-  if(/^model-[ABCD]$/.test(target.id)){customModel[target.id.at(-1)]=true;customText[target.id.at(-1)]=target.value;}
-  apply(target.value);changed();
+  if(path.at(-1)==='model'){customModel[path[1]]=true;customText[path[1]]=target.value;}
+  write(path,target.value);changed();
 }
 function onChange(event){
   const target=event.target;

@@ -26,18 +26,12 @@ function controlId(field){
 
 test('the page has the stage-1 sections in order and every control the controller uses',()=>{
   assert.match(html,/^<!doctype html>\r?\n<html lang="ko">/);
-  const sections=['os-section','project-section','workflow-section','agents-section','file-tree','download-zip','next-steps'].map(at);
+  const sections=['builder-workspace','os-section','project-section','workflow-section','agents-section','file-tree','download-zip','next-steps'].map(at);
   assert.deepEqual(sections,[...sections].sort((a,b)=>a-b),'01 OS → 02 프로젝트 → 03 작업 방식 → 04 담당 에이전트 → ZIP 미리보기·다운로드 → 시작 안내');
   for(const [id,heading] of [['os-heading','01</span>개발 OS'],['project-heading','02</span>프로젝트'],['workflow-heading','03</span>작업 방식'],['agents-heading','04</span>담당 에이전트']])
     assert.ok(html.slice(at(id),at(id)+80).includes(heading),id);
-  for(const id of ['theme-button','theme-menu','guide-button','builder-workspace','os-macos','os-windows','os-linux','project-name','folder-preview','folder-preview-name','project-name-error','project-context',
-    'mode-template','mode-custom','template-pane','template-empty','template-list','template-options','template-detail','custom-pane','count-1','count-2','count-3','common-instructions',
-    ...AGENT_IDS.flatMap(id=>['role-card-'+id,'role-name-'+id,'role-doc-'+id,'agent-card-'+id,'agent-role-'+id,'cli-'+id,'model-choice-'+id,'model-custom-'+id,'model-'+id,'model-help-'+id]),
-    'agents-empty','preview-package','file-count','draft-state','validation-errors','validation-alert','save-state','next-steps-done','next-steps-os',
-    'os-error','project-context-error','mode-error','template-error','count-error','common-instructions-error',...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`,`cli-${id}-error`,`model-${id}-error`]),
-    'progress-panel','progress-donut','progress-count','progress-title','progress-note',...['os','project','workflow','agents'].flatMap(step=>['progress-'+step,`progress-${step}-value`,`progress-${step}-mark`,'ws-'+step]),
-    'fetch-empty','fetch-body','fetch-host','fetch-os','fetch-cmd','fetch-window','fetch-agents',
-    'next-steps-badge','step-unzip','step-open','step-run','step-run-cmd','step-checks','step-windows','copy-command','toast','announcer','guide-dialog','preview-dialog','preview-files','preview-filename','preview-text','text-file'])at(id);
+  // Every id that a label or an ARIA attribute names; the controller's own ids fail in its fake page when they are missing.
+  for(const [,ids] of html.matchAll(/\s(?:for|aria-(?:labelledby|describedby|controls))="([^"]+)"/g))ids.split(' ').forEach(at);
   // OS: macOS, Windows and Linux to choose from, and nothing chosen by default.
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);

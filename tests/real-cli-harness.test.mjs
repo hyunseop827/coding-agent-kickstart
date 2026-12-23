@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { repairResumeChain } from '../tools/real-cli/resume-chain.mjs';
-import { parseTemplateDraft, addTemplateToSource } from '../tools/real-cli/draft-web.mjs';
+import { parseTemplateDraft, addTemplateToSource, templateErrors } from '../tools/real-cli/draft-web.mjs';
 import { turnUsage, usageLine } from '../tools/real-cli/usage.mjs';
 
 const line = (type, uuid, parentUuid) => JSON.stringify({ type, uuid, parentUuid });
@@ -70,7 +70,7 @@ test('draft template: appended to a copy of the site templates, which still vali
     const site = await import('../web/stage1-templates.mjs');
     const copy = await import(pathToFileURL(file).href);
     assert.deepEqual(copy.STAGE1_TEMPLATES.map(t => t.id), [...site.STAGE1_TEMPLATES.map(t => t.id), 'draft-nine']);
-    assert.deepEqual(copy.validateTemplates(copy.STAGE1_TEMPLATES), []);
+    assert.deepEqual(templateErrors(copy.STAGE1_TEMPLATES, copy), []);
     assert.throws(() => addTemplateToSource('export const OTHER=1;', parseTemplateDraft(DRAFT)), /STAGE1_TEMPLATES line not found/);
     // A draft with a shipped id takes that template's place, keeping the order.
     const revised = path.join(tmp, 'revised.mjs');
@@ -79,7 +79,7 @@ test('draft template: appended to a copy of the site templates, which still vali
     const swapped = await import(pathToFileURL(revised).href);
     assert.deepEqual(swapped.STAGE1_TEMPLATES.map(t => t.id), site.STAGE1_TEMPLATES.map(t => t.id));
     assert.equal(swapped.STAGE1_TEMPLATES[0].name, '초안 아홉');
-    assert.deepEqual(swapped.validateTemplates(swapped.STAGE1_TEMPLATES), []);
+    assert.deepEqual(templateErrors(swapped.STAGE1_TEMPLATES, swapped), []);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

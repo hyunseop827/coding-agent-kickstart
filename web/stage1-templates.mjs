@@ -1,5 +1,5 @@
 /** Stage-1 templates (docs/STAGE1_DESIGN.md 3.4). The shipped list holds only templates whose contents
- * the user supplied; `npm test` checks every shipped entry with validateTemplates.
+ * the user supplied; tests/stage1-templates.test.mjs checks every shipped entry.
  * Role text rules live here because custom mode (stage1-config.mjs) applies the same ones. */
 // Template 1, as the user wrote it (2026-10-18, revised 2026-10-22). Its text is the user's to change, not ours.
 // Source: ../ai-workflow-templates/template-1.md (common sections 2~6 are shared with template 2 letter for letter).
@@ -788,7 +788,6 @@ const ORCHESTRATION={id:'orchestration',name:'오케스트레이션',
   ]};
 export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY,DESIGN_BUILD_SELF_REVIEW,QUICK_MVP,SECURITY_REVIEW,ORCHESTRATION]);
 
-export const TEMPLATE_ID_PATTERN=/^[a-z][a-z0-9-]{0,63}$/;
 export const ROLE_NAME_MAX=40;
 export const TEXT_MAX=100000;
 // Common instructions live in the ZIP's AGENTS.md, which Codex reads only up to 32 KiB in all (larger is cut
@@ -822,73 +821,11 @@ export function roleDocumentError(text,label='역할 문서'){
   return null;
 }
 
-/** Korean error strings for a template list; empty when every template is usable. */
-export function validateTemplates(list){
-  if(!Array.isArray(list))return ['템플릿 목록은 배열이어야 합니다.'];
-  const errors=[],ids=new Set();
-  list.forEach((template,index)=>{
-    const label=`템플릿 ${index+1}${typeof template?.id==='string'&&template.id?`(${template.id})`:''}`;
-    if(!template||typeof template!=='object'||Array.isArray(template)){errors.push(`${label}: 템플릿은 객체여야 합니다.`);return;}
-    if(typeof template.id!=='string'||!TEMPLATE_ID_PATTERN.test(template.id))errors.push(`${label}: id는 영문 소문자로 시작하고 영문 소문자·숫자·-만 쓰는 64자 이하여야 합니다.`);
-    else if(ids.has(template.id))errors.push(`${label}: id가 다른 템플릿과 겹칩니다.`);
-    else ids.add(template.id);
-    if(typeof template.name!=='string'||!template.name.trim()||template.name.length>100||LINE_BREAK.test(template.name)||hasControlCharacter(template.name))errors.push(`${label}: 이름은 제어 문자 없는 한 줄 1~100자여야 합니다.`);
-    else if(hasBrokenCharacter(template.name))errors.push(`${label}: 이름에 ${BROKEN_NOTE}가 있습니다.`);
-    if(template.description!==undefined&&(typeof template.description!=='string'||template.description.length>300))errors.push(`${label}: 설명은 300자 이하여야 합니다.`);
-    else if(template.description!==undefined&&hasBrokenCharacter(template.description))errors.push(`${label}: 설명에 ${BROKEN_NOTE}가 있습니다.`);
-    if(template.commonInstructions!==undefined&&(typeof template.commonInstructions!=='string'||template.commonInstructions.length>COMMON_MAX))errors.push(`${label}: 공통 지침은 5,000자 이하여야 합니다.`);
-    else if(template.commonInstructions!==undefined&&hasBrokenCharacter(template.commonInstructions))errors.push(`${label}: 공통 지침에 ${BROKEN_NOTE}가 있습니다.`);
-    const agents=template.agents;
-    if(!Array.isArray(agents)||agents.length<1||agents.length>4){errors.push(`${label}: 담당은 1~4명이어야 합니다.`);return;}
-    agents.forEach((agent,position)=>{
-      const id='ABCD'[position];
-      if(agent?.id!==id){errors.push(`${label}: ${position+1}번째 담당의 id는 ${id}여야 합니다.`);return;}
-      const name=roleNameError(agent.roleName,`${id} 담당 역할 이름`),document=roleDocumentError(agent.roleDocument,`${id} 담당 역할 문서`);
-      for(const message of [name,document])if(message)errors.push(`${label}: ${message}`);
-    });
-  });
-  return errors;
-}
-
-/** One line for a long read-only document, shown while it is folded (the page's template detail,
- * docs/STAGE1_DESIGN.md 8). A role document gives its first sentence: the first text line that is not a
- * heading, table, quote, comment or rule (code fences and lines indented by four spaces or a tab, which are
- * code in Markdown, skipped), without a list marker, cut at the first
- * ".", "!" or "?" that ends a sentence (not one after a digit, as in "1.", nor after a one-letter word, as
- * in "e.g."). Common instructions give their shallowest "##"–"######" headings joined with " · ", or
- * their first sentence when they have none. The line is cut to SUMMARY_MAX user-perceived characters. */
-export const SUMMARY_MAX=160;
-const FENCE=/^(```|~~~)/;
-const NOT_PROSE=/^(#|\||<!--|>|(-{3,}|\*{3,}|_{3,})$)/;
-const SENTENCE_END=/(?<!\d)(?<!\b[A-Za-z])[.!?](?=\s|$)/;
-function proseLines(text){
-  const lines=[];let fence=null;
-  for(const raw of String(text).split(/\r\n|\r|\n/)){
-    const line=raw.trim();
-    if(fence){if(line.startsWith(fence))fence=null;continue;}
-    const open=line.match(FENCE);
-    if(open){fence=open[1];continue;}
-    if(/^( {4}|\t)/.test(raw))continue;
-    lines.push(line);
-  }
-  return lines;
-}
-function clip(text){
-  const parts=typeof Intl==='object'&&typeof Intl.Segmenter==='function'
-    ?Array.from(new Intl.Segmenter('ko',{granularity:'grapheme'}).segment(text),item=>item.segment):[...text];
-  return parts.length>SUMMARY_MAX?parts.slice(0,SUMMARY_MAX-1).join('')+'…':text;
-}
-export function firstSentence(text){
-  const line=proseLines(text).find(item=>item&&!NOT_PROSE.test(item))??'';
-  const plain=line.replace(/^([-*+]|\d+[.)])\s+/,''),end=plain.search(SENTENCE_END);
-  return clip(end>=0?plain.slice(0,end+1):plain);
-}
-export function sectionHeadings(text){
-  const headings=proseLines(text).map(line=>line.match(/^(#{2,6}) +(\S.*)$/)).filter(Boolean);
-  const top=Math.min(...headings.map(match=>match[1].length));
-  return headings.filter(match=>match[1].length===top).map(match=>match[2].trim());
-}
+/** One line for a long read-only document while it is folded (the page's template detail, docs/STAGE1_DESIGN.md 8):
+ * the headings of common instructions, else the first sentence of the first line that is not a heading. */
 export function documentSummary(text,{headings=false}={}){
-  const list=headings?sectionHeadings(text):[];
-  return list.length?clip(list.join(' · ')):firstSentence(text);
+  const list=headings?[...text.matchAll(/^### (.+)$/gm)].map(match=>match[1]):[];
+  if(list.length)return list.join(' · ');
+  const line=text.split('\n').find(item=>item&&!item.startsWith('#'))??'';
+  return line.match(/^.*?[.!?](?=\s|$)/)?.[0]??line;
 }

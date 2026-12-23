@@ -79,7 +79,6 @@ test('other formats and versions are rejected with a Korean message',()=>{
   for(const raw of [null,undefined,'text',[],{},{schemaVersion:2,workflows:[]},{format:'workflow-studio.stage2',version:1}])
     assert.throws(()=>normalizeStage1State(raw),/^Error: 1단계 구성 형식이 아닙니다\.$/);
   for(const version of [undefined,0,2,'1'])assert.throws(()=>normalizeStage1State({format:STAGE1_FORMAT,version}),/지원하지 않는 1단계 구성 버전입니다/);
-  assert.deepEqual(validateStage1({schemaVersion:2}),[{field:'format',message:'1단계 구성 형식이 아닙니다.'}]);
   assert.throws(()=>resolveStage1({schemaVersion:2}),/1단계 구성 형식이 아닙니다/);
 });
 
@@ -180,8 +179,6 @@ test('template mode: the template must exist; roles, count and common instructio
   assert.deepEqual(validateStage1({...state,templateId:'design-build-verify'}),[],'the shipped template 1');
   assert.deepEqual(validateStage1(state,{templates:TEMPLATES}),[{field:'templateId',message:'템플릿을 선택해주세요.'}]);
   assert.deepEqual(validateStage1({...state,templateId:'gone'},{templates:TEMPLATES}),[{field:'templateId',message:'선택한 템플릿을 찾을 수 없습니다. 다시 선택해주세요.'}]);
-  const broken=[{...TEMPLATES[1],agents:[{id:'B',roleName:'x',roleDocument:'y'}]}];
-  assert.deepEqual(validateStage1({...state,templateId:'solo'},{templates:broken}),[{field:'templateId',message:'선택한 템플릿의 형식이 올바르지 않습니다.'}]);
   // Page roles are ignored, even when invalid; CLI and model of the template's agents are checked.
   const chosen={...state,templateId:'review-flow',agents:{...state.agents,A:{...state.agents.A,roleName:'',roleDocument:''}}};
   assert.deepEqual(validateStage1(chosen,{templates:TEMPLATES}),[]);

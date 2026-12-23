@@ -110,7 +110,7 @@ export const WINDOW_CHILD_COMMAND=encodePowerShellCommand(WINDOW_CHILD_SCRIPT);
 const AGENT_IDS=['A','B','C','D'];
 const DOCUMENT=/^(?:agents\/)?[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/;
 const invalid=()=>{throw new Error('Invalid Windows launcher spec.');};
-const documents=(list,expected)=>expected?Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOCUMENT.test(item)):list===null;
+const documents=list=>Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOCUMENT.test(item));
 const prompt=(text,expected)=>expected?isSafePrompt(text):text===null;
 // The CLI's own instructions flag and its value (stage1-prompts.mjs identityArgs).
 const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
@@ -122,7 +122,7 @@ function checkSpec(spec){
   spec.agents.forEach((agent,index)=>{
     if(agent?.id!==AGENT_IDS[index]||!['claude','codex'].includes(agent.cli)||agent.model!==null&&!(typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model)))invalid();
     if(!identity(agent.cli,agent.identityArgs)||!prompt(agent.windowPrompt,true)||!prompt(agent.fallbackWindowPrompt,true)||!prompt(agent.setupPrompt,multi)||!prompt(agent.fallbackSetupPrompt,multi))invalid();
-    if(!documents(agent.documents?.window,true)||!documents(agent.documents?.setup,multi))invalid();
+    if(!documents(agent.documents))invalid();
   });
   return multi;
 }
@@ -141,9 +141,9 @@ function dataBlock(spec,multi){
     ['IdFlag',literal(agent.identityArgs[0])],['IdText',literal(agent.identityArgs[1])],
     ['WindowPrompt',literal(agent.windowPrompt)],['FallbackWindowPrompt',literal(agent.fallbackWindowPrompt)],
     ['SetupPrompt',literal(agent.setupPrompt)],['FallbackSetupPrompt',literal(agent.fallbackSetupPrompt)],
-    ['WindowDocuments',list(agent.documents.window)],['SetupDocuments',agent.documents.setup?list(agent.documents.setup):'$null'],
+    ['WindowDocuments',list(agent.documents)],['SetupDocuments',multi?list(agent.documents):'$null'],
   ].map(([key,value])=>key+' = '+value).join('; ')+' }');
-  const required=['AGENTS.md',...new Set(spec.agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup||[])]).map(item=>'.workflow/'+item))];
+  const required=['AGENTS.md',...new Set(spec.agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item))];
   if(multi)required.push('.workflow/start/menu.txt');
   return [
     '$Marker = '+literal(spec.contextMarker),
