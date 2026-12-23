@@ -7,7 +7,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,sy
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import {POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
+import {AGENT_SESSION_ENV_VARS} from '../web/stage1-config.mjs';
 import {tree} from './stage1-project.mjs';
 export * from './stage1-project.mjs';
 
@@ -15,7 +15,7 @@ export const sq=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
 export const POSIX=process.platform!=='win32',skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
 // What a stub records about its process; TERM and KEEP_ME show that only the listed variables go, and
 // CLAUDE_CODE_DISABLE_TERMINAL_TITLE that a Claude Code window keeps its Workflow title.
-export const RECORDED_ENV=[...POSIX_ENV_VARS,'TERM','GIT_EDITOR','KEEP_ME','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
+export const RECORDED_ENV=[...AGENT_SESSION_ENV_VARS,'TERM','GIT_EDITOR','KEEP_ME','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
 
 /** Host tool path through the test runner's own PATH, or null. */
 export function hostTool(name){
@@ -30,7 +30,7 @@ export function hostTool(name){
 export const SHELLS=[null,...['dash','bash','zsh'].map(hostTool).filter(Boolean)];
 export const shellName=shell=>shell?path.basename(shell):'/bin/sh';
 // Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
-export const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
+export const DIRTY=Object.fromEntries([...AGENT_SESSION_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
 
 const TOOLS=['grep','chmod','mkdir','rm','env'].map(name=>[name,hostTool(name)]),ENV=TOOLS.at(-1)[1];
 function record(tool,log){

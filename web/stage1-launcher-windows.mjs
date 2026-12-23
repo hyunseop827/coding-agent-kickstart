@@ -6,32 +6,20 @@ import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,OS_LABELS} from './stage1-confi
 const crlf=text=>text.replace(/\r?\n/g,'\r\n');
 const lines=list=>crlf(list.join('\n')+'\n');
 const POWERSHELL='%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-const BASE64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-/** powershell.exe -EncodedCommand value: base64 of the UTF-16LE script (no Buffer, so it also runs in the page). */
-export function encodePowerShellCommand(script){
-  const bytes=[];
-  for(let index=0;index<script.length;index++){const code=script.charCodeAt(index);bytes.push(code&255,code>>>8);}
-  let out='';
-  for(let index=0;index<bytes.length;index+=3){
-    const [a,b,c]=[bytes[index],bytes[index+1],bytes[index+2]],n=(a<<16)|((b??0)<<8)|(c??0);
-    out+=BASE64[n>>>18&63]+BASE64[n>>>12&63]+(b===undefined?'=':BASE64[n>>>6&63])+(c===undefined?'=':BASE64[n&63]);
-  }
-  return out;
-}
+/** powershell.exe -EncodedCommand value: base64 of the UTF-16LE script. */
+export const encodePowerShellCommand=script=>btoa(script.replace(/[^]/g,unit=>String.fromCharCode(unit.charCodeAt(0)&255,unit.charCodeAt(0)>>>8)));
 
 const BRACKET_SCRIPT="Write-Host '현재 폴더나 이 폴더의 경로(바깥 폴더 포함)에 [ 또는 ]가 들어 있어 멈춥니다. Windows PowerShell 5.1은 이런 경로의 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있습니다. 경로에 [ ]가 없는 곳으로 프로젝트 폴더를 옮긴 뒤 다시 실행하세요.'\nexit 0\n";
 const UNC_SCRIPT="Write-Host '이 폴더의 경로가 \\\\로 시작해(네트워크 공유, WSL 폴더 등) 멈춥니다. cmd는 이런 경로를 현재 폴더로 쓸 수 없어 이 폴더에서는 실행할 수 없습니다. C:\\work처럼 드라이브 문자로 시작하는 폴더로 프로젝트 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: Z:)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.'\nexit 0\n";
 /** A fixed Korean note through Windows PowerShell (an encoded command, so the .cmd stays ASCII), or
- * one English line when it cannot run; either way exit code 1. */
-const noteLines=(label,script,english)=>[
-  ':'+label,
-  `if not exist "${POWERSHELL}" goto ${label}English`,
+ * one line of English at the label `english` when it cannot run; either way exit code 1. */
+const note=(english,script,line)=>[
+  `if not exist "${POWERSHELL}" goto ${english}`,
   `"${POWERSHELL}" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodePowerShellCommand(script)}`,
-  `if errorlevel 1 goto ${label}English`,
+  `if errorlevel 1 goto ${english}`,
   'exit /b 1',
-  ':'+label+'English',
-  '>&2 echo workflow: '+english,
+  ':'+english,
+  '>&2 echo '+line,
   'exit /b 1',
 ];
 /** workflow.cmd in the Windows ZIP (ASCII, CRLF). setlocal also restores the caller's folder.
@@ -67,25 +55,19 @@ export function windowsEntryCmd(){
     ':missing',
     '>&2 echo workflow: .workflow\\start\\launch.ps1 was not found. Extract the whole ZIP first, then run workflow in the extracted folder.',
     'exit /b 1',
-    ...noteLines('brackets',BRACKET_SCRIPT,'The current folder or the project folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.'),
-    ...noteLines('unc',UNC_SCRIPT,'The folder path starts with \\\\, such as a network share or a WSL folder, which cmd cannot use. Move the project folder to a drive letter path such as C:\\work, then run workflow again.'),
+    ':brackets',...note('bracketsEnglish',BRACKET_SCRIPT,'workflow: The current folder or the project folder path contains [ or ]. Move the project folder to a path without them, then run workflow again.'),
+    ':unc',...note('uncEnglish',UNC_SCRIPT,'workflow: The folder path starts with \\\\, such as a network share or a WSL folder, which cmd cannot use. Move the project folder to a drive letter path such as C:\\work, then run workflow again.'),
   ]);
 }
 
-/** workflow.cmd in the macOS and Linux ZIPs: the Korean notice is an encoded command, so the .cmd stays ASCII. */
+/** workflow.cmd in the macOS and Linux ZIPs. */
 export function windowsStubCmd(os){
   const label=OS_LABELS[os];
   return lines([
     '@echo off',
     'setlocal DisableDelayedExpansion',
     `rem Workflow Studio: this ZIP is for ${label}.`,
-    `if not exist "${POWERSHELL}" goto english`,
-    `"${POWERSHELL}" -NoLogo -NoProfile -NonInteractive -EncodedCommand ${encodePowerShellCommand(`Write-Host '이 ZIP은 ${label}용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n`)}`,
-    'if errorlevel 1 goto english',
-    'exit /b 1',
-    ':english',
-    `>&2 echo This ZIP is for ${label}. On the website, choose Windows and download the ZIP again.`,
-    'exit /b 1',
+    ...note('english',`Write-Host '이 ZIP은 ${label}용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n`,`This ZIP is for ${label}. On the website, choose Windows and download the ZIP again.`),
   ]);
 }
 
@@ -122,15 +104,13 @@ function dataBlock(spec){
     ['SetupPrompt',literal(agent.setupPrompt)],['FallbackSetupPrompt',literal(agent.fallbackSetupPrompt)],
     ['WindowDocuments',list(agent.documents)],['SetupDocuments',spec.hasMenu?list(agent.documents):'$null'],
   ].map(([key,value])=>key+' = '+value).join('; ')+' }');
-  const required=['AGENTS.md',...new Set(spec.agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item))];
-  if(spec.hasMenu)required.push('.workflow/start/menu.txt');
   return [
     '$Marker = '+literal(spec.contextMarker),
     '$Agents = @(',
     agents.join(',\n'),
     ')',
-    '$Clis = '+list([...new Set(spec.agents.map(agent=>agent.cli))]),
-    '$RequiredFiles = '+list(required),
+    '$Clis = '+list(spec.clis),
+    '$RequiredFiles = '+list(spec.files),
     '$HasMenu = '+literal(spec.hasMenu),
     '$ChildCommand = '+literal(WINDOW_CHILD_COMMAND),
   ].join('\n');

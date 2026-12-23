@@ -4,9 +4,9 @@ import {mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unlinkSync,real
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
-import {resolveStage1,CONTEXT_MARKER,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
+import {resolveStage1,CONTEXT_MARKER,CLAUDE_TRUST_HINT,AGENT_SESSION_ENV_VARS} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
-import {posixLauncher,posixWindowsStub,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
+import {posixLauncher,posixWindowsStub} from '../web/stage1-launcher-posix.mjs';
 import {sq,tempDir,stage1State,writeProject,parsePlan,tree,makeStubs,copyStub,calls,of,baseEnv,runLauncher,runInTerminal,terminalSkipReason,assertWrongOs,skip,SHELLS,shellName,DIRTY,RECORDED_ENV} from './stage1-posix-fixture.mjs';
 import {CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
@@ -26,7 +26,7 @@ const IDENTITY=(cli,id)=>{
   const text=`You are workflow agent ${id} in this project folder. Follow AGENTS.md as agent ${id}. Your role document is .workflow/agents/${id}.md.`;
   return cli==='claude'?['--append-system-prompt',text]:['-c','developer_instructions='+text];
 };
-const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['GIT_EDITOR','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
+const CLEAN=Object.fromEntries([...AGENT_SESSION_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['GIT_EDITOR','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
 // A Claude Code window also gets CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1, so Claude Code keeps the 'Workflow <X>' title.
 const windowEnv=cli=>({...CLEAN,CLAUDE_CODE_DISABLE_TERMINAL_TITLE:cli==='claude'?'1':'<unset>'});
 

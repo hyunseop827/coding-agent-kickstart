@@ -5,7 +5,7 @@ import {stage1State} from './stage1-project.mjs';
 import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
 
 const resolved=({templates,templateId,...options}={})=>resolveStage1({...stage1State({name:'내 프로젝트',roles:AGENT_IDS.map((id,index)=>id+' 역할 '+'|'.repeat(index)),documents:AGENT_IDS.map(id=>`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`),...options}),...(templateId&&{mode:'template',templateId})},{templates});
-const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(config,agent))];
+const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(agent))];
 // Stage-1 documents describe no Node.js runner, stage-2 command or feature.
 const FORBIDDEN=[/node/i,/workflow\.mjs/,/\bnpm\b/,/\brun\b/,/resume/i,/--detach/,/native/i,/자동 인계/,/웹 기록/,/작업 현황/,/대시보드/,/\bdoctor\b/,/--model-a/];
 
@@ -189,8 +189,8 @@ test('CLAUDE.md is the one import line Claude Code follows to AGENTS.md',()=>{
 
 test('agents/X.md holds the role name and the role document verbatim',()=>{
   const config=resolved();
-  assert.equal(agentDocument(config,config.agents[0]),'# A 담당 — A 역할\n\n## A 지침\n\n원문 그대로 *유지* `code`\n');
-  assert.equal(agentDocument(config,{...config.agents[0],roleDocument:'끝 줄바꿈 없음'}),'# A 담당 — A 역할\n\n끝 줄바꿈 없음\n');
+  assert.equal(agentDocument(config.agents[0]),'# A 담당 — A 역할\n\n## A 지침\n\n원문 그대로 *유지* `code`\n');
+  assert.equal(agentDocument({...config.agents[0],roleDocument:'끝 줄바꿈 없음'}),'# A 담당 — A 역할\n\n끝 줄바꿈 없음\n');
 });
 
 test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps; a filled one holds the description only',()=>{

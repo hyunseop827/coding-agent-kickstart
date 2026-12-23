@@ -104,7 +104,8 @@ test('spec: a Linux agent starts with the same CLI options and first instruction
 test('spec: validated tokens and fixed ASCII prompts only, documents relative to .workflow/, setup only for 2-4 agents',()=>{
   const resolved=resolveStage1(state({os:'windows',count:3,clis:['claude','codex','codex'],models:['claude-opus-4[1m]','','gpt-5.1:high']}));
   const spec=buildStage1Spec(resolved);
-  assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','hasMenu']);
+  assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','hasMenu','clis','files']);
+  assert.deepEqual([spec.clis,spec.files],[['claude','codex'],['AGENTS.md','.workflow/PROJECT_CONTEXT.md',...['A','B','C'].map(id=>`.workflow/agents/${id}.md`),'.workflow/start/menu.txt']]);
   assert.equal(spec.os,'windows');assert.equal(spec.contextMarker,CONTEXT_MARKER);assert.equal(spec.hasMenu,true);
   assert.deepEqual(spec.agents.map(agent=>[agent.id,agent.cli,agent.model]),[['A','claude','claude-opus-4[1m]'],['B','codex',null],['C','codex','gpt-5.1:high']]);
   const [a,b]=spec.agents;

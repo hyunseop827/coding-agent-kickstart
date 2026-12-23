@@ -4,9 +4,9 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unl
 import {spawn,spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import {resolveStage1,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
+import {resolveStage1,CLAUDE_TRUST_HINT,AGENT_SESSION_ENV_VARS} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
-import {posixLauncher,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
+import {posixLauncher} from '../web/stage1-launcher-posix.mjs';
 import {sq,hostTool,tempDir,stage1State,writeProject,parsePlan as plan,tree,makeStubs,calls,of,baseEnv,runInTerminal,terminalSkipReason,assertWrongOs,skip,SHELLS,shellName,DIRTY} from './stage1-posix-fixture.mjs';
 
 // The Linux `workflow` from buildStage1Files. What it shares with the macOS one (arguments, required files, CLIs, Git,
@@ -204,7 +204,7 @@ test('each terminal app is asked for a window in its own way; the window runs th
       assert.deepEqual([terminal.args,terminal.cwd,terminal.tty],[args,s.real,'no'],name);
       assert.deepEqual([cli.cwd,cli.args.at(-1).slice(0,16)],[s.real,'You are agent '+id+'.'],name);
       for(const call of [terminal,cli]){
-        for(const variable of POSIX_ENV_VARS)assert.equal(call.env[variable],'<unset>',name+' '+variable);
+        for(const variable of AGENT_SESSION_ENV_VARS)assert.equal(call.env[variable],'<unset>',name+' '+variable);
         assert.deepEqual([call.env.KEEP_ME,call.env.TERM,call.env.GIT_EDITOR],['kept','<unset>','<unset>'],name);
       }
       assert.deepEqual([terminal.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE,cli.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE],['<unset>',id==='A'?'1':'<unset>'],name);

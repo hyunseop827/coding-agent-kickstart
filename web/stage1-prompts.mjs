@@ -28,11 +28,11 @@ const UTF8_HINT='The files are UTF-8 Markdown, so read them as UTF-8 text (in Po
  * Codex developer_instructions), so a new conversation in the window (/clear, /new) and a compacted
  * one still know the agent ID. Codex reads a -c value as TOML first; this text is not valid TOML, so
  * it is taken as the string itself (no quotes, which Windows PowerShell 5.1 would not pass on). */
-export function identityText({id}){
+function identityText({id}){
   return safe(`You are workflow agent ${id} in this project folder. Follow AGENTS.md as agent ${id}. Your role document is .workflow/agents/${id}.md.`);
 }
-export const IDENTITY_FLAGS=Object.freeze({claude:'--append-system-prompt',codex:'-c'});
-export const CODEX_IDENTITY_KEY='developer_instructions=';
+const IDENTITY_FLAGS=Object.freeze({claude:'--append-system-prompt',codex:'-c'});
+const CODEX_IDENTITY_KEY='developer_instructions=';
 /** The two CLI arguments that carry identityText. */
 export function identityArgs(target){
   const text=identityText(target);

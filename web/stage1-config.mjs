@@ -12,7 +12,6 @@ export const OS_LABELS=Object.freeze({macos:'macOS',windows:'Windows',linux:'Lin
 // A model ID: a letter or digit, then up to 159 letters, digits and . _ : / [ ] - (no spaces or quotes).
 export const MODEL_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/;
 export const CONTEXT_MARKER='<!-- workflow-studio:context-empty -->';
-export const DEFAULT_AGENT_COUNT=2;
 // Claude Code's folder-trust screen focuses 'No, exit', so Enter alone quits it (real-CLI check, 2026-10-17).
 // Shown by both launchers; plain text without " $ ` \\ so it fits sh double quotes and PowerShell single quotes.
 export const CLAUDE_TRUST_HINT="처음 여는 폴더면 CLI가 이 폴더를 신뢰할지 먼저 묻습니다. Claude Code는 기본 선택이 'No, exit'이라 Enter만 누르면 종료되니, 화살표로 'Yes, I trust this folder'를 고른 뒤 Enter를 누르세요.";
@@ -24,15 +23,12 @@ export const CLAUDE_TRUST_HINT="처음 여는 폴더면 CLI가 이 폴더를 신
 export const AGENT_SESSION_ENV_VARS=Object.freeze(['AI_AGENT','CLAUDECODE','CLAUDE_AGENT_SDK_MCP_NO_PREFIX','CLAUDE_AGENT_SDK_VERSION','CLAUDE_CODE_ACCOUNT_UUID','CLAUDE_CODE_CHILD_SESSION','CLAUDE_CODE_DESKTOP_APP_VERSION','CLAUDE_CODE_EAGER_FLUSH','CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES','CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL','CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING','CLAUDE_CODE_ENTRYPOINT','CLAUDE_CODE_EXECPATH','CLAUDE_CODE_HOST_SESSION_ID','CLAUDE_CODE_MESSAGING_SOCKET','CLAUDE_CODE_MESSAGING_TOKEN','CLAUDE_CODE_OAUTH_SCOPES','CLAUDE_CODE_ORGANIZATION_UUID','CLAUDE_CODE_REPORT_FINDINGS','CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH','CLAUDE_CODE_SESSION_ATTENDED','CLAUDE_CODE_SESSION_ID','CLAUDE_CODE_SIMPLE','CLAUDE_CODE_SSE_PORT','CLAUDE_CODE_STARTUP_FAILURE_RESULTS','CLAUDE_CODE_TERMINAL_MCP_TOOLS','CLAUDE_CODE_USER_EMAIL','CLAUDE_EFFORT','CLAUDE_PID','CLAUDE_PREVIEW_CLASSIFIER_FLOOR','CODEX_APP_TOOLS_PIPE_PATH','CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED','CODEX_INTERNAL_ORIGINATOR_OVERRIDE','CODEX_SESSION_ID','CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY','CODEX_THREAD_ID']);
 /** The Claude Code aliases the page offers in each agent's 모델 select (#model-choice-X, stage1-app.mjs); Codex does not know them. */
 export const CLAUDE_MODEL_ALIASES=Object.freeze(['sonnet','opus','haiku']);
-const DEFAULT_CLI=Object.freeze({A:'claude',B:'codex',C:'claude',D:'codex'});
 
-const emptyAgent=id=>({cli:DEFAULT_CLI[id],model:'',roleName:'',roleDocument:''});
-
-/** The fixed complete-config base the tests and the real-CLI harness start from: two agents, one CLI
- * each. The page does not start from it (createStage1Blank). */
+/** The complete-config base the tests and the real-CLI harness start from: two agents, one CLI each. */
 export function createStage1Defaults(){
-  return {format:STAGE1_FORMAT,version:STAGE1_VERSION,os:null,project:{name:'',context:''},mode:'custom',templateId:null,
-    agentCount:DEFAULT_AGENT_COUNT,commonInstructions:'',agents:Object.fromEntries(AGENT_IDS.map(id=>[id,emptyAgent(id)]))};
+  const state=createStage1Blank();
+  AGENT_IDS.forEach((id,index)=>{state.agents[id].cli=CLI_CHOICES[index%2];});
+  return {...state,mode:'custom',agentCount:2};
 }
 
 /** The page's first state: nothing chosen (no OS, work mode, agent count or CLI), so every one of the

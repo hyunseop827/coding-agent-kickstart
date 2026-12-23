@@ -10,8 +10,7 @@ import {windowsEntryCmd,windowsLauncherPs1,windowsStubCmd} from './stage1-launch
 export const PLACEHOLDER_FOLDER='프로젝트 이름';
 
 /** What the launchers may embed: validated tokens and fixed ASCII text only, never user prose
- * (role names reach the terminal through menu.txt). Document paths are relative to .workflow/; both
- * launchers also require the root AGENTS.md. */
+ * (role names reach the terminal through menu.txt). Both launchers check that every one of `files` and `clis` is there. */
 export function buildStage1Spec(config){
   if(!OS_CHOICES.includes(config?.os)||!Array.isArray(config.agents)||config.agents.length<1||config.agents.length>4)throw new Error('Invalid stage-1 configuration.');
   const multi=config.agents.length>1;
@@ -22,7 +21,8 @@ export function buildStage1Spec(config){
       fallbackWindowPrompt:fallbackWindowPrompt(target),fallbackSetupPrompt:multi?fallbackSetupPrompt(target):null,
       documents:agentDocuments(id)};
   });
-  return {os:config.os,contextMarker:CONTEXT_MARKER,agents,hasMenu:multi};
+  return {os:config.os,contextMarker:CONTEXT_MARKER,agents,hasMenu:multi,clis:[...new Set(agents.map(agent=>agent.cli))],
+    files:['AGENTS.md',...new Set(agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item)),...(multi?['.workflow/start/menu.txt']:[])]};
 }
 
 const menuText=config=>config.agents.map(agent=>`${agent.id} · ${agent.roleName} (${CLI_LABELS[agent.cli]})\n`).join('');
@@ -34,16 +34,16 @@ const FILE_MODE=0o644;
 // One table for downloads and draft trees. `os` may be null in a draft (no launch.ps1 then).
 // `claude` tells whether CLAUDE.md is made (a draft without a configuration lists it while A is Claude Code).
 function layout(os,ids,claude){
-  const multi=ids.length>1,agent=(c,id)=>c.config.agents.find(item=>item.id===id);
+  const multi=ids.length>1;
   return [
     {path:'AGENTS.md',make:c=>agentsDocument(c.config)},
     ...(claude?[{path:'CLAUDE.md',make:()=>claudeDocument()}]:[]),
     {path:'README-workflow.md',make:c=>readmeDocument(c.config)},
-    {path:'workflow',mode:0o755,make:c=>c.config.os==='windows'?posixWindowsStub():posixLauncher(c.spec)},
-    {path:'workflow.cmd',make:c=>c.config.os==='windows'?windowsEntryCmd():windowsStubCmd(c.config.os)},
+    {path:'workflow',mode:0o755,make:c=>os==='windows'?posixWindowsStub():posixLauncher(c.spec)},
+    {path:'workflow.cmd',make:()=>os==='windows'?windowsEntryCmd():windowsStubCmd(os)},
     {path:'.workflow/.gitignore',make:()=>'runtime/\n'},
     {path:'.workflow/PROJECT_CONTEXT.md',make:c=>projectContextDocument(c.config)},
-    ...ids.map(id=>({path:`.workflow/agents/${id}.md`,make:c=>agentDocument(c.config,agent(c,id))})),
+    ...ids.map((id,index)=>({path:`.workflow/agents/${id}.md`,make:c=>agentDocument(c.config.agents[index])})),
     ...(os==='windows'?[{path:'.workflow/start/launch.ps1',make:c=>windowsLauncherPs1(c.spec)}]:[]),
     ...(multi?[{path:'.workflow/start/menu.txt',make:c=>menuText(c.config)}]:[]),
   ];
