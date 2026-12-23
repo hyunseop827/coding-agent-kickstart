@@ -7,19 +7,13 @@ import path from 'node:path';
 import {resolveStage1,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
 import {posixLauncher,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
-import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runInTerminal,terminalSkipReason} from './stage1-posix-fixture.mjs';
+import {sq,hostTool,tempDir,stage1State,writeProject,parsePlan as plan,tree,makeStubs,calls,of,baseEnv,runInTerminal,terminalSkipReason,assertWrongOs,skip,SHELLS,shellName,DIRTY} from './stage1-posix-fixture.mjs';
 
 // The Linux `workflow` from buildStage1Files. What it shares with the macOS one (arguments, required files, CLIs, Git,
 // the setup menu) is tested in tests/stage1-launcher-posix.test.mjs; here is what differs: finding the terminal app,
 // asking it for a window and checking that the window runs. The apps are fakes, and so is the process tree: the test
 // copy of the script reads a temp folder instead of /proc, so everything but the last test also runs on macOS.
-const skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
-const ttySkip=POSIX?terminalSkipReason()??false:skip;
-const SHELLS=[null,...['dash','bash','zsh'].map(hostTool).filter(Boolean)];
-const shellName=shell=>shell?path.basename(shell):'/bin/sh';
-const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
-const plan=text=>Object.fromEntries(text.trimEnd().split('\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));
-const of=(log,tool)=>calls(log).filter(item=>item.tool===tool);
+const ttySkip=skip||(terminalSkipReason()??false);
 const windowFile=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.sh');
 const byHand=(real,ids)=>'담당마다 새 터미널 창이나 탭을 열고 그 담당의 명령을 실행하세요:\n'+ids.map(id=>`  sh ${sq(windowFile(real,id))}\n`).join('');
 
@@ -105,18 +99,12 @@ test('the Linux script: POSIX sh, no absolute path but /bin/sh and /proc, nothin
 });
 
 test('OS check: only Linux goes on; the others are told which OS to choose, before any other step',{skip},t=>{
-  const s=project(t),before=tree(s.root);
-  for(const [uname,message] of [
+  const s=project(t);
+  assertWrongOs(s,options=>run(s,options),[
     ['Darwin','이 ZIP은 Linux용입니다. 웹에서 macOS를 골라 다시 받으세요.'],
     ['MINGW64_NT-10.0-26100','이 ZIP은 Linux용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['FreeBSD','이 ZIP은 Linux용입니다. 이 OS(FreeBSD)에서는 실행할 수 없습니다.'],
-  ])for(const args of [[],['--dry-run']]){
-    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname+args.length),{uname});
-    const result=run(s,{args,env:baseEnv(stubs.bin,s.home)});
-    assert.deepEqual([result.status,result.stdout,result.stderr],[1,'',message+'\n'],uname);
-    assert.deepEqual(calls(stubs.log),[]);
-  }
-  assert.deepEqual(tree(s.root),before);
+  ]);
   const help=run(s,{args:['--help']});
   assert.equal(help.status,0);
   assert.match(help.stdout,/담당마다 새 창을 엽니다\.\n {15}창은 \.\/workflow를 실행한 터미널 앱에서 열립니다\. 모르는 앱이나 tmux 안이면 시스템의 기본 터미널에서 엽니다\.\n {15}창을 열 수 없으면\(SSH 등\) 담당마다 실행할 명령을 보여 줍니다\.\n/);

@@ -7,7 +7,8 @@ import path from 'node:path';
 import {WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
 import {resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
-import {windowsState,writeProject,expectedSnapshot,parsePlan} from './stage1-windows-helpers.mjs';
+import {writeProject,parsePlan} from './stage1-project.mjs';
+import {windowsState,expectedSnapshot} from './stage1-windows-helpers.mjs';
 
 // Windows only (a windows-latest CI runner): the real workflow.cmd and launch.ps1 under cmd and
 // Windows PowerShell 5.1, with a PATH that has no Node.js (System32, WindowsPowerShell\v1.0 and a
@@ -59,7 +60,7 @@ function setup(t,state,{clis=['claude','codex'],git=true,parent='작업 & 100% !
   // A window that is still closing may hold the folder for a moment; cleanup never fails a test.
   t.after(()=>{try{rmSync(base,{recursive:true,force:true,maxRetries:10,retryDelay:300});}catch{}});
   const {root,files}=writeProject(path.join(base,parent),state);
-  markDownloaded(files.map(item=>path.join(path.join(base,parent),...item.path.split('/'))));
+  markDownloaded(files.map(item=>path.join(base,parent,item.path)));
   const stub=path.join(base,'stub'),logs=path.join(base,'logs'),home=path.join(base,'home');
   for(const directory of [stub,logs,home])mkdirSync(directory,{recursive:true});
   for(const cli of clis)writeFileSync(path.join(stub,cli+'.cmd'),fakeCli(cli));
@@ -72,7 +73,7 @@ function setup(t,state,{clis=['claude','codex'],git=true,parent='작업 & 100% !
   const calls=()=>readdirSync(logs).filter(name=>name.startsWith('call-')).map(name=>{
     try{return readFileSync(path.join(logs,name,'log.txt'),'utf8');}catch{return '';}
   });
-  return {base,root,files,stub,logs,env,cmd,calls,state};
+  return {base,root,stub,logs,env,cmd,calls,spec:buildStage1Spec(resolveStage1(state))};
 }
 function parseCall(text){
   const value={};
@@ -214,9 +215,8 @@ async function fullRun(project){
   assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','state')),'no decline marker without an answer');
   const calls=await waitForCalls(project,3);
   const byPrompt=Object.fromEntries(calls.map(call=>[call.argv.at(-1),call]));
-  const spec=buildStage1Spec(resolveStage1(project.state));
   // The agent ID goes in first as the CLI's own instructions (--append-system-prompt, -c developer_instructions=…).
-  const [a,b,c]=spec.agents;
+  const [a,b,c]=project.spec.agents;
   const expected=[['claude',[...a.identityArgs,'--model','claude-opus-4[1m]'],a.windowPrompt],['codex',[...b.identityArgs],b.windowPrompt],['claude',[...c.identityArgs,'--model','claude-sonnet-4-5'],c.windowPrompt]];
   for(const [name,options,prompt] of expected){
     const call=byPrompt[prompt];
@@ -262,7 +262,7 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   assert.ok(!existsSync(path.join(project.logs,'git.log')));
   let calls=project.calls().map(parseCall);
   assert.deepEqual(calls.map(call=>[call.name,call.argv,call.cwd,call['env.CLAUDECODE'],call['env.TERM'],call['env.PSExecutionPolicyPreference']]),
-    [['codex',[...buildStage1Spec(resolveStage1(project.state)).agents[1].identityArgs,buildStage1Spec(resolveStage1(project.state)).agents[1].setupPrompt],'root','unset','unset','unset']]);
+    [['codex',[...project.spec.agents[1].identityArgs,project.spec.agents[1].setupPrompt],'root','unset','unset','unset']]);
   assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','setup-B.json'),'latin1'),expectedSnapshot(project.root,'B',['PROJECT_CONTEXT.md','agents/B.md']));
   assert.ok(!existsSync(path.join(project.root,'.workflow','runtime','context','B.json')),'no window snapshot when no window opens');
   // A fresh folder: Enter accepts git init, Enter picks A, and an unanswered [y/N] keeps the windows closed.
@@ -271,7 +271,7 @@ test('Git and the setup menu take answers from standard input',{skip:SKIP},async
   assert.equal(result.status,1,result.stdout+result.stderr);
   assert.equal(readFileSync(path.join(second.logs,'git.log'),'utf8').trim(),'git init -q');
   calls=second.calls().map(parseCall);
-  assert.deepEqual(calls.map(call=>[call.name,call.argv]),[['claude',[...buildStage1Spec(resolveStage1(second.state)).agents[0].identityArgs,buildStage1Spec(resolveStage1(second.state)).agents[0].setupPrompt]]]);
+  assert.deepEqual(calls.map(call=>[call.name,call.argv]),[['claude',[...second.spec.agents[0].identityArgs,second.spec.agents[0].setupPrompt]]]);
   // Three answers that name no agent stop the run.
   unlinkSync(path.join(second.logs,'git.log'));
   mkdirSync(path.join(second.root,'.git'));

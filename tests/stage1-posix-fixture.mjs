@@ -2,16 +2,17 @@
 // files in a temp project, a stub bin directory (fake uname, open, git, xcode-select, claude, codex, cmd.exe; for
 // Linux also setsid, sleep and terminal apps) as the whole PATH, and an optional terminal through script(1). Nothing
 // here opens a window or runs a real CLI.
-import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,linkSync,copyFileSync,readdirSync,rmSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,linkSync,copyFileSync,rmSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import {createStage1Defaults,AGENT_IDS} from '../web/stage1-config.mjs';
-import {buildStage1Files} from '../web/stage1-package.mjs';
 import {POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
+import {tree} from './stage1-project.mjs';
+export * from './stage1-project.mjs';
 
 export const sq=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
-export const POSIX=process.platform!=='win32';
+export const POSIX=process.platform!=='win32',skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
 // What a stub records about its process; TERM and KEEP_ME show that only the listed variables go, and
 // CLAUDE_CODE_DISABLE_TERMINAL_TITLE that a Claude Code window keeps its Workflow title.
 export const RECORDED_ENV=[...POSIX_ENV_VARS,'TERM','GIT_EDITOR','KEEP_ME','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'];
@@ -24,38 +25,12 @@ export function hostTool(name){
   return found.startsWith('/')?found:null;
 }
 
-export function tempDir(t,prefix='stage1-posix-'){
-  const dir=mkdtempSync(path.join(os.tmpdir(),prefix));
-  t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  return dir;
-}
-
-export function stage1State({os:target='macos',count=2,name='앱',context='',clis=['claude','codex','claude'],models=[],roles=[]}={}){
-  const value=createStage1Defaults();
-  Object.assign(value,{os:target,project:{name,context},agentCount:count,commonInstructions:''});
-  AGENT_IDS.forEach((id,index)=>Object.assign(value.agents[id],{cli:clis[index]??'claude',model:models[index]??'',roleName:roles[index]??id+' 역할',roleDocument:id+' 역할 문서'}));
-  return value;
-}
-
-/** Writes the download under `parent` with each entry's mode; returns the project root. */
-export function writeProject(parent,state){
-  const files=buildStage1Files(state);
-  for(const file of files){
-    const target=path.join(parent,file.path);
-    mkdirSync(path.dirname(target),{recursive:true});
-    writeFileSync(target,file.content);
-    if(file.mode!==undefined)chmodSync(target,file.mode);
-  }
-  return {root:path.join(parent,files[0].path.split('/')[0]),files};
-}
-
-/** Relative paths of every file and directory under `root`. */
-export function tree(root,base=root){
-  return readdirSync(root,{withFileTypes:true}).flatMap(item=>{
-    const file=path.join(root,item.name),relative=path.relative(base,file);
-    return item.isDirectory()?[relative+'/',...tree(file,base)]:[relative];
-  }).sort();
-}
+// Shells for the flows where shells differ (traps, read, redirections): the shebang /bin/sh, then dash,
+// bash and zsh (the macOS login shell, for "zsh workflow"; the launcher switches it to sh emulation).
+export const SHELLS=[null,...['dash','bash','zsh'].map(hostTool).filter(Boolean)];
+export const shellName=shell=>shell?path.basename(shell):'/bin/sh';
+// Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
+export const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
 
 const TOOLS=['grep','chmod','mkdir','rm','env'].map(name=>[name,hostTool(name)]),ENV=TOOLS.at(-1)[1];
 function record(tool,log){
@@ -160,6 +135,8 @@ export function calls(log){
   });
 }
 
+export const of=(log,tool)=>calls(log).filter(item=>item.tool===tool);
+
 export function baseEnv(bin,home,extra={}){
   return {PATH:bin,HOME:home,LANG:'en_US.UTF-8',TERM:'xterm-256color',...extra};
 }
@@ -186,6 +163,18 @@ function scriptArgs(command,shell){
   return process.platform==='darwin'?['-q','/dev/null',...command]:['-qe','-E','never','-c','SHELL='+sq(shell)+'; export SHELL; exec '+command.map(sq).join(' '),'/dev/null'];
 }
 let counter=0;
+/** The launcher stops at the OS check with exactly this message, before any other step. */
+export function assertWrongOs(s,run,cases){
+  const before=tree(s.root);
+  for(const [uname,message] of cases)for(const args of [[],['--dry-run']]){
+    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname+args.length),{uname});
+    const result=run({args,env:baseEnv(stubs.bin,s.home)});
+    assert.deepEqual([result.status,result.stdout,result.stderr],[1,'',message+'\n'],uname);
+    assert.deepEqual(calls(stubs.log),[]);
+  }
+  assert.deepEqual(tree(s.root),before);
+}
+
 /** Runs `command` (an argv whose first item is relative to cwd or absolute) inside a terminal. */
 export function runInTerminal(cwd,command,{env,input='',timeout=20000}){
   const dir=mkdtempSync(path.join(os.tmpdir(),'stage1-tty-'));

@@ -5,23 +5,19 @@ import {buildStage1Files,buildStage1Spec,buildStage1Zip,listStage1Paths,PLACEHOL
 import {isSafePrompt} from '../web/stage1-prompts.mjs';
 import {createStage1Zip} from '../web/stage1-zip.mjs';
 import {spawnSync} from 'node:child_process';
+import {writeFile,readFile,stat,rm} from 'node:fs/promises';
+import path from 'node:path';
+import {tempDir,stage1State,fileOf as file} from './stage1-project.mjs';
 
 const TEMPLATES=[1,2,3,4].map(count=>({id:'team-'+count,name:count+'명 팀',commonInstructions:'템플릿 지침',
   agents:AGENT_IDS.slice(0,count).map(id=>({id,roleName:'템플릿 '+id,roleDocument:'템플릿 문서 '+id}))}));
-function state({os='macos',count=2,mode='custom',name='내 프로젝트',context='',clis=['claude','codex','claude','codex'],models=[]}={}){
-  const value=createStage1Defaults();
-  Object.assign(value,{os,project:{name,context},agentCount:count,commonInstructions:'공통'});
-  AGENT_IDS.forEach((id,index)=>Object.assign(value.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할',roleDocument:id+' 문서'}));
-  if(mode==='template')Object.assign(value,{mode,templateId:'team-'+count,agentCount:1});
-  return value;
-}
+const state=({mode='custom',...options}={})=>Object.assign(stage1State({name:'내 프로젝트',common:'공통',...options}),mode==='template'&&{mode,templateId:'team-'+(options.count??2),agentCount:1});
 // A is Claude Code in these states, so CLAUDE.md is there whenever an agent is.
 function expectedPaths(os,count,claude=count>0){
   const ids=AGENT_IDS.slice(0,count),multi=count>1;
   return ['AGENTS.md',...(claude?['CLAUDE.md']:[]),'README-workflow.md','workflow','workflow.cmd','.workflow/.gitignore','.workflow/PROJECT_CONTEXT.md',
     ...ids.map(id=>`.workflow/agents/${id}.md`),...(os==='windows'?['.workflow/start/launch.ps1']:[]),...(multi?['.workflow/start/menu.txt']:[])];
 }
-const file=(files,relative)=>files.find(item=>item.path.split('/').slice(1).join('/')===relative);
 const SCRIPTS=['workflow','workflow.cmd','.workflow/start/launch.ps1'];
 
 test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu only for 2-4 agents',()=>{
@@ -74,16 +70,6 @@ test('launcher files keep their formats: sh with LF, ASCII CRLF cmd without BOM,
       const ps1=file(files,'.workflow/start/launch.ps1').content;
       assert.ok(ps1.startsWith('\uFEFF'));assert.doesNotMatch(ps1,/(?<!\r)\n/);
     }
-  }
-});
-
-// dash is the strictest POSIX sh commonly installed (Ubuntu /bin/sh); skipped where it is missing.
-const dash=process.platform!=='win32'&&!spawnSync('dash',['-c','exit 0']).error;
-test('every sh script passes a dash syntax check',{skip:dash?false:'dash is not available'},()=>{
-  for(const os of OS_CHOICES)for(const count of [1,2,3]){
-    const script=file(buildStage1Files(state({os,count})),'workflow').content;
-    const result=spawnSync('dash',['-n'],{input:script,encoding:'utf8'});
-    assert.equal(result.status,0,`${os} ${count}: ${result.stderr}`);
   }
 });
 
@@ -198,10 +184,7 @@ test('the ZIP is <folder>.zip, deterministic, every entry made by Unix, and only
 // ditto is the engine of macOS Archive Utility.
 const TOOLS={unzip:(archive,out)=>['-q',archive,'-d',out],ditto:(archive,out)=>['-x','-k',archive,out]};
 for(const [tool,args] of Object.entries(TOOLS))test(`${tool} extracts every file of a Korean-named ZIP with workflow executable`,{skip:process.platform==='win32'||spawnSync(tool,['-h']).error?`${tool} is not available`:false},async t=>{
-  const {mkdtemp,writeFile,readFile,stat,rm}=await import('node:fs/promises');
-  const os=await import('node:os'),path=await import('node:path');
-  const base=await mkdtemp(path.join(os.tmpdir(),'stage1-unzip-'));
-  t.after(()=>rm(base,{recursive:true,force:true}));
+  const base=tempDir(t);
   for(const target of OS_CHOICES)for(const name of ['한글앱','내 앱 (1) {x}']){
     const input=state({os:target,count:3,name}),files=buildStage1Files(input),archive=path.join(base,target+'.zip'),out=path.join(base,target+'-'+files.length+'-'+name.length);
     await writeFile(archive,buildStage1Zip(input).bytes);

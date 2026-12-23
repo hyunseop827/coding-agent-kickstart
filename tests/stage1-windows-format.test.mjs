@@ -1,14 +1,14 @@
 import test,{after,describe} from 'node:test';
 import assert from 'node:assert/strict';
-import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
 import {spawn} from 'node:child_process';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,chmodSync,readdirSync,realpathSync,unlinkSync} from 'node:fs';
+import {mkdirSync,writeFileSync,readFileSync,existsSync,chmodSync,readdirSync,realpathSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {resolveStage1} from '../web/stage1-config.mjs';
+import {resolveStage1,AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
 import {buildStage1Files,buildStage1Spec} from '../web/stage1-package.mjs';
 import {windowsEntryCmd,windowsStubCmd,encodePowerShellCommand,WINDOW_CHILD_SCRIPT,WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
-import {windowsState,fileOf,writeProject,snapshotJson,snapshotLines,expectedSnapshot,parsePlan,decodePowerShellCommand,findPwsh,powerShellCode,listTree,CONTEXT_CASES} from './stage1-windows-helpers.mjs';
+import {tempDir,fileOf,writeProject,parsePlan,tree} from './stage1-project.mjs';
+import {windowsState,snapshotJson,snapshotLines,expectedSnapshot,decodePowerShellCommand,findPwsh,powerShellCode,CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // Format and source checks run everywhere. The behavior checks run launch.ps1 with PowerShell 7
 // (pwsh) where it is available: WORKFLOW_TEST_PWSH or pwsh on PATH. They set OS=Windows_NT in the
@@ -240,8 +240,7 @@ const fakePowerShell=[
 // The launcher runs git only for git init (a repository is found by looking for .git).
 const fakeGit='printf \'git %s\\n\' "$*" >> "$WS_TEST_DIR/git.log"\n';
 // One HOME for every pwsh run of this file: pwsh keeps its startup caches there.
-const PWSH_HOME=PWSH?realpathSync(mkdtempSync(path.join(tmpdir(),'ws-pwsh-home-'))):null;
-if(PWSH_HOME)after(()=>rmSync(PWSH_HOME,{recursive:true,force:true}));
+const PWSH_HOME=PWSH?realpathSync(tempDir({after},'ws-pwsh-home-')):null;
 // Under Constrained Language Mode a blocked operation (such as setting a property of a non-core type)
 // is only an error record and the script goes on; Stop makes it end the run, and every launch also
 // requires an empty stderr, so such a violation cannot pass unnoticed.
@@ -249,8 +248,7 @@ const RUNNER="$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage
 
 /** A project and a stub folder (the only PATH entry) in a fresh temporary folder. */
 function setup(t,state,{clis=['claude','codex'],git=true,home=null}={}){
-  const base=realpathSync(mkdtempSync(path.join(tmpdir(),'ws-win-')));
-  t.after(()=>rmSync(base,{recursive:true,force:true}));
+  const base=realpathSync(tempDir(t,'ws-win-'));
   const {root,files}=writeProject(path.join(base,"작업 [1] & 100% !x! ^"),state);
   const stub=path.join(base,'stub'),logs=path.join(base,'logs'),system=path.join(base,'sys');
   for(const directory of [stub,logs,system])mkdirSync(directory,{recursive:true});
@@ -286,8 +284,7 @@ async function waitForLogs(project,count){
 // Each check uses its own folders, so they run concurrently.
 describe('pwsh',{concurrency:true},()=>{
   test('launch.ps1 parses without errors for every agent set',{skip:SKIP},async t=>{
-    const base=mkdtempSync(path.join(tmpdir(),'ws-parse-'));t.after(()=>rmSync(base,{recursive:true,force:true}));
-    const checker=path.join(base,'parse.ps1');
+    const base=tempDir(t,'ws-parse-'),checker=path.join(base,'parse.ps1');
     writeFileSync(checker,"$failed = 0\nforeach ($file in $args) { $tokens = $null; $errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors); foreach ($e in $errors) { Write-Host ($file + ': ' + $e.ToString()) }; $failed += $errors.Count }\nexit $failed\n");
     const scripts=STATES.map((state,index)=>{const file=path.join(base,index+'.ps1');writeFileSync(file,ps1Of(state));return file;});
     const child=path.join(base,'child.ps1');writeFileSync(child,WINDOW_CHILD_SCRIPT);
@@ -297,12 +294,12 @@ describe('pwsh',{concurrency:true},()=>{
 
   test('--dry-run prints the plan in Constrained Language Mode and writes nothing',{skip:SKIP},async t=>{
     const project=setup(t,windowsState({count:2,clis:['claude','codex'],models:['','gpt-5.1:high']}));
-    const before=listTree(project.root);
+    const before=tree(project.root);
     const result=await project.launch(['--dry-run']);
     assert.equal(result.status,0,result.stdout+result.stderr);
     assert.deepEqual(parsePlan(result.stdout),{mode:'dry-run',os:'windows',root:project.root,agents:'A B','cli.A':'claude','model.A':'','cli.B':'codex','model.B':'gpt-5.1:high',
       'path.claude':path.join(project.stub,'claude.cmd'),'path.codex':path.join(project.stub,'codex.cmd'),git:'not-repo',context:'empty',setup:'ask','snapshot.B':'.workflow/runtime/context/B.json'});
-    assert.deepEqual(listTree(project.root),before,'no file written');
+    assert.deepEqual(tree(project.root),before,'no file written');
     assert.deepEqual(project.calls(),[]);
     assert.ok(!existsSync(path.join(project.logs,'git.log')),'git is not run');
     assert.deepEqual(result.stdout.split('\n').filter(line=>line&&!/^[a-z][a-zA-Z.]*=/.test(line)),[],'only key=value lines');
@@ -566,7 +563,7 @@ describe('pwsh',{concurrency:true},()=>{
   });
 
   test('the window script passes hostile paths and values as exact arguments in Constrained Language Mode',{skip:SKIP},async t=>{
-    const base=realpathSync(mkdtempSync(path.join(tmpdir(),'ws-child-')));t.after(()=>rmSync(base,{recursive:true,force:true}));
+    const base=realpathSync(tempDir(t,'ws-child-'));
     const root=path.join(base,"프로젝트 ’$(ZQ1)` & %PATH% [x] ;"),bin=path.join(base,"bin ‘q’ $(x) ;");
     mkdirSync(root);mkdirSync(bin);
     const cli=path.join(bin,"claude ’ $x.cmd");sh(cli,fakeCli('claude'));

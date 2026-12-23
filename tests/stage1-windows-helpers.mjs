@@ -1,36 +1,18 @@
-import {existsSync,mkdirSync,readFileSync,statSync,writeFileSync,chmodSync,readdirSync} from 'node:fs';
+import {readFileSync,statSync} from 'node:fs';
 import path from 'node:path';
-import {createStage1Defaults,AGENT_IDS} from '../web/stage1-config.mjs';
-import {buildStage1Files} from '../web/stage1-package.mjs';
+import {stage1State} from './stage1-project.mjs';
 
 /** Shared by tests/stage1-windows-format.test.mjs and tests/stage1-launcher-windows.test.mjs. */
 
-export function windowsState({count=2,name='윈도우 앱',context='',clis=['claude','codex','codex'],models=[],os='windows'}={}){
-  const state=createStage1Defaults();
-  Object.assign(state,{os,project:{name,context},agentCount:count,commonInstructions:'공통 지침'});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할',roleDocument:id+' 역할 문서'}));
-  return state;
-}
-const relative=item=>item.path.split('/').slice(1).join('/');
-export const fileOf=(files,name)=>files.find(item=>relative(item)===name);
-/** Writes the ZIP's files under `parent` and returns the project folder. */
-export function writeProject(parent,state){
-  const files=buildStage1Files(state);
-  for(const item of files){
-    const file=path.join(parent,...item.path.split('/'));
-    mkdirSync(path.dirname(file),{recursive:true});
-    writeFileSync(file,item.content);
-    if(item.mode&&process.platform!=='win32')chmodSync(file,item.mode);
-  }
-  return {root:path.join(parent,files[0].path.split('/')[0]),files};
-}
+/** stage1State for Windows, with user text that no launcher may hold. */
+export const windowsState=options=>stage1State({os:'windows',name:'윈도우 앱',common:'공통 지침',...options});
 
 /** Independent JS version of the launcher's snapshot: JSON.stringify(…, null, 2) with every UTF-16
  * code unit above 0x7F as a lowercase \uXXXX, the rule launch.ps1 follows (docs/STAGE1_DESIGN.md 7). */
 export const snapshotJson=value=>JSON.stringify(value,null,2).replace(/[^\x00-\x7f]/g,character=>'\\u'+character.charCodeAt(0).toString(16).padStart(4,'0'));
 /** A document's `lines` in the snapshot: each line with its LF, and a line of more than 500 code points
  * cut into parts of at most 500 (a surrogate pair is one code point and stays whole). */
-export const SNAPSHOT_LINE_LIMIT=500;
+const SNAPSHOT_LINE_LIMIT=500;
 export function snapshotLines(text){
   const lines=[];
   for(const line of text.match(/[^\n]*\n|[^\n]+/g)??[]){
@@ -71,10 +53,6 @@ export const CONTEXT_CASES=Object.freeze([
   ['','filled'],
 ]);
 
-/** key=value lines of --dry-run. */
-export function parsePlan(stdout){
-  return Object.fromEntries(stdout.split(/\r?\n/).filter(line=>/^[a-z][a-z.ABCD]*=/.test(line)).map(line=>{const at=line.indexOf('=');return [line.slice(0,at),line.slice(at+1)];}));
-}
 export const decodePowerShellCommand=encoded=>Buffer.from(encoded,'base64').toString('utf16le');
 
 /** PowerShell 7 for the portable checks: WORKFLOW_TEST_PWSH, then pwsh on PATH. Windows itself
@@ -102,5 +80,3 @@ export function powerShellCode(source){
     return code;
   }).join('\n');
 }
-
-export const listTree=directory=>existsSync(directory)?readdirSync(directory,{recursive:true}).map(String).sort():[];

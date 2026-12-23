@@ -1,18 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
-import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {CONTENT_SECURITY_POLICY, SITE_HEADERS, siteHeadersFile} from '../scripts/site-headers.mjs';
+import {tempDir} from './stage1-project.mjs';
 
 const project=fileURLToPath(new URL('../',import.meta.url));
 const files=async root=>(await readdir(root,{recursive:true,withFileTypes:true})).filter(item=>item.isFile()).map(item=>path.relative(root,path.join(item.parentPath,item.name))).sort();
 
 test('the build publishes web/ byte for byte with _headers, and nothing of an earlier dist/',async t=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),'workflow-static-export-')),web=path.join(root,'web'),dist=path.join(root,'dist');
-  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:25}));
+  const root=tempDir(t),web=path.join(root,'web'),dist=path.join(root,'dist');
   for(const name of ['scripts','web'])await cp(path.join(project,name),path.join(root,name),{recursive:true});
   await mkdir(dist);await writeFile(path.join(dist,'old.html'),'stale');
   const build=()=>spawnSync(process.execPath,[path.join(root,'scripts/export-static.mjs')],{encoding:'utf8'});

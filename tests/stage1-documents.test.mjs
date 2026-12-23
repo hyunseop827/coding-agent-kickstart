@@ -1,15 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
+import {resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
+import {stage1State} from './stage1-project.mjs';
 import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
 
-function resolved({os='macos',count=2,clis=['claude','codex','claude','codex'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
-  const state=createStage1Defaults();
-  Object.assign(state,{os,project:{name,context},agentCount:count,commonInstructions:common});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할 '+'|'.repeat(index),roleDocument:`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`}));
-  if(templateId)Object.assign(state,{mode:'template',templateId});
-  return resolveStage1(state,{templates});
-}
+const resolved=({templates,templateId,...options}={})=>resolveStage1({...stage1State({name:'내 프로젝트',roles:AGENT_IDS.map((id,index)=>id+' 역할 '+'|'.repeat(index)),documents:AGENT_IDS.map(id=>`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`),...options}),...(templateId&&{mode:'template',templateId})},{templates});
 const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(config,agent))];
 // Stage-1 documents describe no Node.js runner, stage-2 command or feature.
 const FORBIDDEN=[/node/i,/workflow\.mjs/,/\bnpm\b/,/\brun\b/,/resume/i,/--detach/,/native/i,/자동 인계/,/웹 기록/,/작업 현황/,/대시보드/,/\bdoctor\b/,/--model-a/];
@@ -184,10 +179,7 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
 
 test('AGENTS.md stays far below the 32 KiB Codex reads, even at every length limit',()=>{
   const big='가'.repeat(5000),name='나'.repeat(64),role='다'.repeat(40);
-  const state=createStage1Defaults();
-  Object.assign(state,{os:'windows',project:{name,context:''},agentCount:4,commonInstructions:big});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:['claude','codex','claude','codex'][index],roleName:role,roleDocument:'x'}));
-  const bytes=new TextEncoder().encode(agentsDocument(resolveStage1(state))).length;
+  const bytes=new TextEncoder().encode(agentsDocument(resolved({os:'windows',count:4,name,common:big,roles:Array(4).fill(role)}))).length;
   assert.ok(bytes<=24*1024,`${bytes} bytes`);
 });
 

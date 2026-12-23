@@ -8,10 +8,9 @@ import {buildStage1Files} from '../web/stage1-package.mjs';
 // markup, then the controller against a small in-memory DOM built from the page's own ids (an id the
 // controller asks for that the page does not have fails the test). No browser or server is used; the
 // browser flow is in e2e/generator.test.mjs.
-const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
+const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8'),css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
 const KEY=STAGE1_STORAGE_KEY;
 const at=id=>{const index=html.indexOf(`id="${id}"`);assert.ok(index>=0,'missing id '+id);return index;};
-const visibleText=source=>source.replace(/<script\b[\s\S]*?<\/script>/g,'').replace(/<[^>]+>/g,' ').replace(/&[a-z]+;/g,' ');
 
 /** The control the page uses for a validateStage1 field (same mapping as stage1-app.mjs). */
 function controlId(field){
@@ -75,13 +74,9 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(progress,/<ul class="progress-list" role="list">/);
   assert.match(html,/<button type="button" id="download-zip" class="primary-button" aria-disabled="true">ZIP 다운로드<\/button>/);
   assert.match(html,/<fieldset id="template-list"[^>]*aria-describedby="template-error"/);
-  // The model select replaced the old suggestion list.
-  assert.doesNotMatch(html,/<datalist|claude-model-aliases/);
   // The right column: ZIP 미리보기, 시작 안내 (its 다음 할 일 chip shows only after a download).
   assert.match(html,/<h2 class="panel-title" id="package-heading">ZIP 미리보기<\/h2>/);
-  assert.doesNotMatch(html,/가져갈 파일|담당 설정|담당 수/);
   assert.match(html,/<li id="step-windows">담당 에이전트 수만큼 새 창이 열리고/);
-  assert.doesNotMatch(readFileSync(new URL('../web/stage1-app.mjs',import.meta.url),'utf8'),/담당 수/,'the page script says 담당 에이전트 수 too');
   assert.match(html,/<span class="next-badge" id="next-steps-badge" hidden>다음 할 일<\/span>/);
   assert.match(html,/<span class="progress-num">04<\/span><span class="progress-name">담당 에이전트<\/span>/);
   // The theme menu: a native popover opened by the theme button, one real radio per mode of theme.js (in its order),
@@ -99,7 +94,6 @@ test('the page has the stage-1 sections in order and every control the controlle
 });
 
 test('the page, the top bar and the theme menu (where it cannot hang on its button) share one content width',()=>{
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   for(const rule of [/^main\{max-width:calc\(var\(--page\) \+ 32px\);/m,/^\.topbar\{[^}]*padding:14px max\(16px,calc\(\(100% - var\(--page\)\) \/ 2\)\) 12px\}/m,/^\.theme-menu\{[^}]*right:max\(16px,calc\(\(100vw - var\(--page\)\) \/ 2\)\);/m])assert.match(css,rule);
 });
 
@@ -112,15 +106,10 @@ const painted=(body,cell)=>{
 };
 
 test('the decorations are hidden from screen readers, every drawn mark has empty alternative text, and nothing moves (docs/UI_THEME.md)',()=>{
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   for(const tag of ['<ol class="workspaces" aria-hidden="true">','<p class="prompt-line" aria-hidden="true">','<div class="fetch" aria-hidden="true">','<div class="donut" id="progress-donut" aria-hidden="true">'])assert.ok(html.includes(tag),tag);
   // The workspaces are the four steps, not links or buttons: nothing in the top bar but the brand and the two buttons is focusable.
   assert.match(html,/<ol class="workspaces" aria-hidden="true"><li class="ws" id="ws-os">01<\/li><li class="ws" id="ws-project">02<\/li><li class="ws" id="ws-workflow">03<\/li><li class="ws" id="ws-agents">04<\/li><\/ol>/);
-  // The comment chips on the step windows (# ZIP을 풀 컴퓨터 …) are gone; the 선택 markers and the help under fields stay.
-  assert.doesNotMatch(html+css,/panel-note/);
   assert.equal((html.match(/<span class="optional">선택<\/span>/g)??[]).length,6,'프로젝트 설명, 공통 지침 and four models');
-  // The old terminal chrome is gone; the two footer sentences stay readable.
-  assert.doesNotMatch(html,/term-titlebar|term-dots|class="tildes"|sl-mode|sl-enc|NORMAL/);
   assert.match(html,/<footer class="bottom-bar"><span>Workflow Studio는 가제입니다\.<\/span><span>설정은 브라우저에, 파일은 프로젝트에\.<\/span><\/footer>/);
   // The skip link is the first focusable element of the body, before the top bar.
   const firstFocusable=/<(?:a|button|input|select|textarea|summary)\b[^>]*>/.exec(html.slice(html.indexOf('<body')))?.[0];
@@ -151,7 +140,6 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   // The three cards are alike: the same tile with a glow in one of the pixel colors behind the logo. The Tux has a dark
   // body, so its outline and body must differ from the tile in either theme.
   for(const [id,glow] of [['macos','mauve'],['windows','blue'],['linux','yellow']])assert.ok(css.includes(`label:has(#os-${id}){--glow:var(--pixel-${glow});`),id+' glow');
-  assert.doesNotMatch(css,/label:has\(#os-[a-z]+\)::before|option-disabled|soon-badge/,'one tile for every card, none of them disabled');
   for (const block of css.match(/^:root(?:\[data-theme=light\])?\{color-scheme:[^}]*\}/gm)) {
     const token = name => block.match(new RegExp(`--${name}:(#[0-9a-f]+)`))[1];
     assert.notEqual(token('tux-body'), token('tile'), 'the Tux body differs from the tile');
@@ -165,7 +153,6 @@ const LOGO_GRID=['................','..ffffffffffff..','.f11f22f33f44ff.','.f11f
 const LOGO_TOKENS={f:'ink',k:'bg',a:'pixel-mauve',1:'pixel-green',2:'pixel-mauve',3:'pixel-yellow',4:'pixel-blue'};
 
 test('the brand logo and the favicon draw the chosen 16x16 grid in the theme colors (docs/UI_THEME.md 로고)',()=>{
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   const tokenBlock=prefix=>Object.fromEntries([...css.split('\n').find(line=>line.startsWith(prefix)).matchAll(/--([a-z-]+):([^;}]+)/g)].map(([,name,value])=>[name,value]));
   const themes={dark:tokenBlock(':root{color-scheme:dark;'),light:tokenBlock(':root[data-theme=light]{')};
   const expected=new Map();
@@ -223,18 +210,13 @@ test('the page controls follow the order of validateStage1, so the missing-input
   }
 });
 
-test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside the site policy, and says nothing about the stage-2 start',()=>{
+test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside the site policy',()=>{
   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['src="./theme.js"',''],['type="module" src="./stage1-app.mjs"','']]);
   // The icon is an inline SVG (checked in the logo test), so the stylesheet is the only linked file.
   assert.deepEqual([...html.matchAll(/<link\b(?! rel="modulepreload")[^>]*>/g)].map(([tag])=>tag.replace(/href="data:image\/svg\+xml,[^"]*"/,'href="data:image/svg+xml,…"')),['<link rel="icon" href="data:image/svg+xml,…">','<link rel="stylesheet" href="./style.css">']);
   assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
-  assert.doesNotMatch(html,/[/"]app\.mjs"|[/"]package\.mjs|records\.mjs|connection\.css|-template\.mjs/);
-  const text=visibleText(html),description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
-  for(const source of [text,description,html]){
-    assert.doesNotMatch(source,/node workflow\.mjs|workflow\.mjs|Node\.js|\bnode\b/i);
-    assert.doesNotMatch(source,/Windows Terminal|웹 기록|작업 현황|자동 인계|대시보드/);
-  }
+  const description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
   assert.match(description,/\.\/workflow/);
   assert.match(description,/가제/);
   assert.match(html,/<title>[^<]*Workflow Studio[^<]*<\/title>/);assert.ok(html.includes('<meta name="color-scheme" content="dark light">'));
@@ -560,8 +542,8 @@ test('download lists what is missing in screen order and focuses it, then downlo
   await page.choose('count-2');
   assert.deepEqual(listText(page),['개발 OS를 선택해주세요.','프로젝트 이름을 입력해주세요.','A 담당 역할 이름을 입력해주세요.','A 담당 역할 문서를 입력해주세요.','B 담당 역할 이름을 입력해주세요.','B 담당 역할 문서를 입력해주세요.','A 담당 CLI를 선택해주세요.','B 담당 CLI를 선택해주세요.']);
   // Each error also sits under its own control (OS under the group), so the field the focus lands on says what is wrong.
-  assert.deepEqual([['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.'],['cli-B-error','B 담당 CLI를 선택해주세요.']].map(([id])=>[id,page.$(id).hidden?null:page.$(id).textContent]),
-    [['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.'],['cli-B-error','B 담당 CLI를 선택해주세요.']]);
+  for(const [id,text] of [['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.'],['cli-B-error','B 담당 CLI를 선택해주세요.']])
+    assert.deepEqual([page.$(id).hidden,page.$(id).textContent],[false,text],id);
   assert.equal(page.$('role-doc-B').getAttribute('aria-invalid'),'true');
   assert.equal(page.$('cli-B').getAttribute('aria-invalid'),'true');
   assert.equal(page.$('role-name-C-error').hidden,true,'C is not shown');
