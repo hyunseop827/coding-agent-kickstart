@@ -9,8 +9,7 @@ import {buildStage1Files} from '../web/stage1-package.mjs';
 // controller asks for that the page does not have fails the test). No browser or server is used; the
 // browser flow is in e2e/generator.test.mjs.
 const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
-const KEY=STAGE1_STORAGE_KEY,UNREADABLE=KEY+'.unreadable';
-const V1='workflow-studio.config.v1',V2='workflow-studio.config.v2';
+const KEY=STAGE1_STORAGE_KEY;
 const at=id=>{const index=html.indexOf(`id="${id}"`);assert.ok(index>=0,'missing id '+id);return index;};
 const visibleText=source=>source.replace(/<script\b[\s\S]*?<\/script>/g,'').replace(/<[^>]+>/g,' ').replace(/&[a-z]+;/g,' ');
 
@@ -277,24 +276,17 @@ function pageElements(page){
 
 let scenario=0;
 /** Opens stage1-app.mjs on a fake page. `storage` is a Map of this tab's sessionStorage (`stored`: what a
- * reload of the tab finds) and `local` one of the browser's localStorage (`local`: what earlier versions and
- * stage 2 left there). `writes` lists sessionStorage writes and `localWrites` localStorage ones. `failing`
- * names sessionStorage keys whose setItem throws; `blocked` makes both accessors throw, `localBlocked` and
- * `sessionBlocked` only one; `readFails` makes sessionStorage getItem throw. `navigation` is how the page
- * was reached (performance navigation type): a reload when the tab already holds something, else a new visit. */
-async function openPage(t,{stored={},local:localStored={},failing=[],blocked=false,localBlocked=blocked,sessionBlocked=blocked,readFails=false,
+ * reload of the tab finds) and `writes` lists the writes to it. `failing` names keys whose setItem throws;
+ * `blocked` makes the accessor throw, `readFails` getItem. `navigation` is how the page was reached
+ * (performance navigation type): a reload when the tab already holds something, else a new visit. */
+async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
   navigation=Object.keys(stored).length?'reload':'navigate'}={}){
-  const page={clicks:[],downloads:[],writes:[],localWrites:[],clipboard:[],listeners:{},windowListeners:{}};
-  const storage=new Map(Object.entries(stored)),local=new Map(Object.entries(localStored)),elements=pageElements(page);
+  const page={clicks:[],downloads:[],writes:[],clipboard:[],listeners:{},windowListeners:{}};
+  const storage=new Map(Object.entries(stored)),elements=pageElements(page);
   const sessionStorage={
     getItem:key=>{if(readFails)throw new Error('SecurityError');return storage.has(key)?storage.get(key):null;},
     setItem:(key,value)=>{page.writes.push(['set',key]);if(failing.includes(key))throw new Error('QuotaExceededError');storage.set(key,String(value));},
     removeItem:key=>{page.writes.push(['remove',key]);storage.delete(key);},
-  };
-  const localStorage={
-    getItem:key=>local.has(key)?local.get(key):null,
-    setItem:(key,value)=>{page.localWrites.push(['set',key]);local.set(key,String(value));},
-    removeItem:key=>{page.localWrites.push(['remove',key]);local.delete(key);},
   };
   page.document={
     activeElement:null,body:new FakeElement(page,'body'),
@@ -304,8 +296,8 @@ async function openPage(t,{stored={},local:localStored={},failing=[],blocked=fal
     addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
   };
   const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);}};
-  Object.defineProperty(window,'sessionStorage',{get(){if(sessionBlocked)throw new Error('SecurityError');return sessionStorage;}});
-  Object.defineProperty(window,'localStorage',{get(){if(localBlocked)throw new Error('SecurityError');return localStorage;}});
+  Object.defineProperty(window,'sessionStorage',{get(){if(blocked)throw new Error('SecurityError');return sessionStorage;}});
+  Object.defineProperty(window,'localStorage',{get(){assert.fail('the controller saves in this tab only');}});
   const originals=Object.fromEntries(['document','window','navigator','setTimeout','performance'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   const createObjectURL=URL.createObjectURL,revokeObjectURL=URL.revokeObjectURL,nativeTimeout=globalThis.setTimeout;
   const define=(name,value)=>Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
@@ -336,14 +328,7 @@ async function openPage(t,{stored={},local:localStored={},failing=[],blocked=fal
     await fire('change',$('text-file'));
     for(let i=0;i<20;i++)await Promise.resolve();
   };
-  return {...page,storage,local,$,fire,type,choose,select,click,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))};
-}
-const STAGE_TWO={[V1]:'{"schemaVersion":1,"stage":"two"}',[V2]:'{"schemaVersion":2,"stage":"two"}'};
-function assertStageTwoUntouched(page){
-  assert.equal(page.local.get(V1),STAGE_TWO[V1]);
-  assert.equal(page.local.get(V2),STAGE_TWO[V2]);
-  assert.deepEqual(page.writes.filter(([,key])=>key!==KEY&&key!==UNREADABLE&&!/^workflow-studio\.stage1\.v1\.unreadable\.[2-9]$/.test(key)),[],'only the stage-1 keys are written');
-  assert.deepEqual(page.localWrites.filter(write=>write.join()!=='remove,'+KEY),[],'in localStorage only the old stage-1 key is removed');
+  return {...page,storage,$,fire,type,choose,select,click,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))};
 }
 /** The option values of an agent's model select. */
 const modelOptions=(page,id)=>page.$('model-choice-'+id).children.map(option=>option.value);
@@ -359,7 +344,7 @@ function progress(page){
 }
 
 test('a first visit opens blank without writing: nothing is chosen, 설정 진행 says 0/4 and the ZIP button looks unavailable',async t=>{
-  const page=await openPage(t,{local:STAGE_TWO});
+  const page=await openPage(t);
   assert.deepEqual(page.writes,[],'opening the page writes nothing');
   for(const id of ['os-macos','os-windows','os-linux','mode-template','mode-custom','count-1','count-2','count-3','count-4'])assert.equal(page.$(id).checked,false,id);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true]);
@@ -400,7 +385,6 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   assert.deepEqual(['fetch-host','fetch-os','fetch-window','fetch-agents'].map(id=>page.$(id).textContent),['windows','Windows','Windows 기본 터미널','2명 · CLI 아직 안 고름']);
   assert.equal(page.$('fetch-cmd').hidden,false,'Windows also names workflow for cmd');
   assert.equal(page.$('announcer').textContent,'','설정 진행 is never announced');
-  assertStageTwoUntouched(page);
 });
 
 test('설정 진행 follows the four steps to 4/4, the ZIP button becomes available, and a step that loses its value goes back',async t=>{
@@ -460,7 +444,7 @@ test('a saved state comes back with its radios, values and agent slots',async t=
   const state=createStage1Defaults();
   Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:4,commonInstructions:'공통'});
   AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex','claude'][index],model:['','opus','gpt-5.1-codex','claude-sonnet-4-5'][index]}));
-  const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:JSON.stringify(state)}});
+  const page=await openPage(t,{stored:{[KEY]:JSON.stringify(state)}});
   assert.equal(page.$('os-macos').checked,true);assert.equal(page.$('os-windows').checked,false);
   assert.equal(page.$('count-4').checked,true);assert.equal(page.$('count-2').checked,false);
   assert.equal(page.$('project-name').value,'앱');assert.equal(page.$('project-context').value,'설명');assert.equal(page.$('common-instructions').value,'공통');
@@ -481,57 +465,16 @@ test('a saved state comes back with its radios, values and agent slots',async t=
   assert.equal(page.$('progress-count').textContent,'4/4');
   assert.equal(page.$('download-zip').getAttribute('aria-disabled'),null);
   assert.deepEqual(page.writes,[]);
-  assertStageTwoUntouched(page);
 });
 
-test('an unreadable saved state is moved to the .unreadable key before the page starts fresh',async t=>{
+test('tab storage the page cannot read opens blank and is replaced by the next change',async t=>{
   for(const raw of ['{not json','{"format":"workflow-studio.stage1","version":9}','null','[]']){
-    const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:raw}});
-    assert.equal(page.storage.get(UNREADABLE),raw,raw);
-    assert.equal(page.storage.has(KEY),false,'moved, not copied');
-    assert.deepEqual(page.writes,[['set',UNREADABLE],['remove',KEY]]);
-    assert.match(page.$('toast').textContent,/읽지 못해 새로 시작합니다/);
-    assert.equal(page.$('toast').hidden,false);
-    assert.match(page.$('announcer').textContent,/이전 내용은 따로 보관했습니다/);
-    assert.deepEqual(['count-2','mode-custom','os-macos'].map(id=>page.$(id).checked),[false,false,false],'blank, not the old defaults');
+    const page=await openPage(t,{stored:{[KEY]:raw}});
+    assert.deepEqual(['count-2','mode-custom','os-macos'].map(id=>page.$(id).checked),[false,false,false],raw);
     assert.equal(page.$('progress-count').textContent,'0/4');
     await page.type('project-name','새 앱');
     assert.equal(page.saved().project.name,'새 앱');
-    assert.equal(page.storage.get(UNREADABLE),raw,'the kept copy stays');
-    assertStageTwoUntouched(page);
   }
-});
-
-test('an earlier kept value is never overwritten: the next unreadable value goes to the next free .unreadable key',async t=>{
-  const second=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:'second-bad',[UNREADABLE]:'first-bad-backup'}});
-  assert.equal(second.storage.get(UNREADABLE),'first-bad-backup','the earlier copy stays');
-  assert.equal(second.storage.get(UNREADABLE+'.2'),'second-bad');
-  assert.equal(second.storage.has(KEY),false);
-  assert.match(second.$('toast').textContent,/이전 내용은 따로 보관했습니다/);
-  assertStageTwoUntouched(second);
-  // The same value already kept (an earlier move whose removal failed): no second copy.
-  const again=await openPage(t,{stored:{[KEY]:'same-bad',[UNREADABLE]:'other',[UNREADABLE+'.2']:'same-bad'}});
-  assert.deepEqual(again.writes,[['remove',KEY]]);
-  assert.equal(again.storage.has(UNREADABLE+'.3'),false);
-  // Every slot taken: nothing is overwritten and the page does not save, as when the copy cannot be written.
-  const slots=Object.fromEntries([UNREADABLE,...[2,3,4,5,6,7,8,9].map(slot=>UNREADABLE+'.'+slot)].map((key,index)=>[key,'kept '+index]));
-  const full=await openPage(t,{stored:{...slots,[KEY]:'tenth-bad'}});
-  assert.deepEqual(full.writes,[]);
-  assert.equal(full.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중');
-  await full.type('project-name','새 앱');
-  assert.equal(full.storage.get(KEY),'tenth-bad');
-  for(const [key,value] of Object.entries(slots))assert.equal(full.storage.get(key),value,key);
-});
-
-test('when the unreadable state cannot be kept, the page does not overwrite it',async t=>{
-  const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:'{broken'},failing:[UNREADABLE]});
-  assert.equal(page.storage.get(KEY),'{broken');
-  assert.match(page.$('toast').textContent,/저장하지 않습니다/);
-  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중','said from the start, not only after the first change');
-  await page.type('project-name','새 앱');
-  assert.equal(page.storage.get(KEY),'{broken','still the original');
-  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중');
-  assertStageTwoUntouched(page);
 });
 
 test('blocked or full browser storage leaves a working page that says it cannot save',async t=>{
@@ -541,15 +484,6 @@ test('blocked or full browser storage leaves a working page that says it cannot 
     assert.equal(page.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다','the status line says so from the start, not the default');
     assert.deepEqual(page.writes,[]);
   }
-  // Only localStorage blocked: the old key cannot be looked at, but the tab still saves.
-  const localOnly=await openPage(t,{localBlocked:true});
-  await localOnly.type('project-name','앱');
-  assert.equal(localOnly.$('save-state').textContent,'이 탭에 저장됨');
-  assert.equal(localOnly.saved().project.name,'앱');
-  // Only sessionStorage blocked: the page cannot save, and says so.
-  const sessionOnly=await openPage(t,{sessionBlocked:true,local:{[KEY]:'{"old":true}'}});
-  assert.equal(sessionOnly.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
-  assert.equal(sessionOnly.local.has(KEY),false,'the old key still goes');
   const blocked=await openPage(t,{blocked:true});
   await blocked.type('project-name','앱');
   assert.equal(blocked.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
@@ -603,7 +537,7 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
 });
 
 test('download lists what is missing in screen order and focuses it, then downloads the ZIP and updates the start guide',async t=>{
-  const page=await openPage(t,{local:STAGE_TWO});
+  const page=await openPage(t);
   assert.equal(page.$('download-zip').getAttribute('aria-disabled'),'true');
   await page.click('download-zip');
   assert.equal(page.downloads.length,0);
@@ -727,7 +661,6 @@ test('download lists what is missing in screen order and focuses it, then downlo
   assert.equal(page.$('next-steps-done').hidden,true);
   await page.choose('count-2');
   assert.equal(page.$('next-steps-done').hidden,false);
-  assertStageTwoUntouched(page);
 });
 
 test('the model select: disabled until a CLI is chosen; 직접 입력… shows the model ID field; the state and the ZIP hold only the model text',async t=>{
@@ -814,29 +747,16 @@ test('back/forward cannot leave the radios and selects on a choice the state doe
   assert.deepEqual(page.writes,[['set',KEY]],'pageshow writes nothing');
 });
 
-test('settings stay in this tab only: a new visit opens blank, and settings an earlier version left in localStorage are removed unread',async t=>{
-  const state=createStage1Defaults();
-  Object.assign(state,{os:'windows',project:{name:'예전 앱',context:''}});
-  const old=JSON.stringify(state);
-  // A new visit: the old localStorage settings are not restored, and they go.
-  const visit=await openPage(t,{local:{...STAGE_TWO,[KEY]:old}});
-  assert.equal(visit.local.has(KEY),false,'removed from localStorage');
-  assert.deepEqual(visit.localWrites,[['remove',KEY]]);
+test('settings stay in this tab: a new visit opens blank, a reload or a back/forward visit continues',async t=>{
+  const visit=await openPage(t);
   assert.deepEqual(visit.writes,[],'nothing written to this tab yet');
-  assert.deepEqual(['os-macos','os-windows'].map(id=>visit.$(id).checked),[false,false]);
-  assert.equal(visit.$('project-name').value,'');
-  assert.equal(visit.$('progress-count').textContent,'0/4');
-  assertStageTwoUntouched(visit);
-  // What this tab saves goes to sessionStorage only.
   await visit.choose('os-macos');
   assert.equal(visit.saved().os,'macos');
-  assert.equal(visit.local.has(KEY),false,'nothing goes back to localStorage');
   assert.equal(visit.$('save-state').textContent,'이 탭에 저장됨');
   // A reload or a back/forward visit of the same tab finds its own settings.
   for(const navigation of ['reload','back_forward']){
     const again=await openPage(t,{stored:{[KEY]:visit.storage.get(KEY)},navigation});
     assert.equal(again.$('os-macos').checked,true,navigation);
-    assert.deepEqual(again.localWrites,[],'no old key, nothing removed');
   }
   // Any other visit in the same tab (the address again, a link, a bookmark, an unknown type) starts blank,
   // and the tab's old settings go unread.
@@ -847,10 +767,6 @@ test('settings stay in this tab only: a new visit opens blank, and settings an e
     assert.deepEqual(fresh.writes,[['remove',KEY]]);
     assert.equal(fresh.$('toast').hidden,true,'unread, so nothing to say');
   }
-  // An unreadable old localStorage value goes too, without a toast: it is never read.
-  const broken=await openPage(t,{local:{[KEY]:'{not json'}});
-  assert.equal(broken.local.has(KEY),false);
-  assert.equal(broken.$('toast').hidden,true);
 });
 
 test('an imported file with CRLF or CR line ends is kept as the field shows it (LF), so the ZIP matches the screen',async t=>{

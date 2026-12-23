@@ -6,12 +6,7 @@ import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.
  * delegated to the document, so a render never replaces a form control: agent slots, panes and
  * cards are shown or hidden in place, and hidden slots keep their text. The state is saved under
  * STAGE1_STORAGE_KEY in this tab's sessionStorage only and read back only on a reload or a back/forward
- * visit, so every other visit starts blank; the same key left in localStorage by earlier versions is
- * removed. The stage-2 keys (workflow-studio.config.v1/v2) are never read, written or removed. */
-const UNREADABLE_KEY=STAGE1_STORAGE_KEY+'.unreadable';
-// An unreadable value goes to the first of .unreadable, .unreadable.2 … .unreadable.9 that is free
-// (or already holds it), so an earlier kept value is never overwritten.
-const UNREADABLE_SLOTS=9;
+ * visit, so every other visit starts blank. */
 const COMMAND='./workflow';
 const $=id=>document.getElementById(id);
 const templates=STAGE1_TEMPLATES;
@@ -25,7 +20,7 @@ const ERROR_BOXES={os:'os-error',mode:'mode-error',templateId:'template-error',a
 const read=path=>path.reduce((value,key)=>value[key],state);
 const write=(path,text)=>{read(path.slice(0,-1))[path.at(-1)]=text;};
 
-let state=createStage1Blank(),storage=null,saveBlocked=false,startNotice=null;
+let state=createStage1Blank(),storage=null;
 let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
 const templateRadios=[],treeFolders=new Map();
 // 모델 select: CLI 기본값 (''), the aliases of the agent's CLI, and 직접 입력… (CUSTOM_MODEL, which no model ID can be:
@@ -37,49 +32,23 @@ const templateRadios=[],treeFolders=new Map();
 const CUSTOM_MODEL='_custom',MODEL_ALIASES={claude:CLAUDE_MODEL_ALIASES,codex:[]};
 const customModel=Object.fromEntries(AGENT_IDS.map(id=>[id,false])),customText=Object.fromEntries(AGENT_IDS.map(id=>[id,''])),modelOptions=Object.fromEntries(AGENT_IDS.map(id=>[id,null]));
 
-/** Keeps `raw` under a free .unreadable key (or the one that already holds it); false when it could not be kept. */
-function keepUnreadable(raw){
-  for(let slot=1;slot<=UNREADABLE_SLOTS;slot++){
-    const key=slot===1?UNREADABLE_KEY:`${UNREADABLE_KEY}.${slot}`;
-    let kept;
-    try{kept=storage.getItem(key);}catch{return false;}
-    if(kept===raw)return true;
-    if(kept!==null)continue;
-    try{storage.setItem(key,raw);return true;}catch{return false;}
-  }
-  return false;
-}
 function load(){
-  // Settings earlier versions kept in localStorage would come back on every visit; they go once, unread.
-  try{const old=window.localStorage;if(old.getItem(STAGE1_STORAGE_KEY)!==null)old.removeItem(STAGE1_STORAGE_KEY);}catch{}
-  try{storage=window.sessionStorage;}catch{storage=null;}
   let raw=null;
-  try{if(storage)raw=storage.getItem(STAGE1_STORAGE_KEY);}catch{storage=null;}
-  if(!storage){startNotice='이 브라우저에서는 설정을 저장할 수 없습니다.';return;}
+  try{storage=window.sessionStorage;raw=storage.getItem(STAGE1_STORAGE_KEY);}catch{storage=null;}
   if(raw===null)return;
   // Only a reload or a back/forward visit continues the tab's work. Coming back to the address in the same
   // tab, a link or a bookmark starts blank (2026-10-29 user decision); the tab's old settings go, unread.
   let visit;
   try{visit=performance.getEntriesByType('navigation')[0]?.type;}catch{}
   if(visit!=='reload'&&visit!=='back_forward'){try{storage.removeItem(STAGE1_STORAGE_KEY);}catch{}return;}
-  try{state=normalizeStage1State(JSON.parse(raw));return;}catch{state=createStage1Blank();}
-  // Keep what could not be read before anything overwrites it.
-  if(!keepUnreadable(raw)){saveBlocked=true;startNotice='저장된 설정을 읽지 못했습니다. 그 내용을 지키려고 이 화면의 설정은 저장하지 않습니다.';return;}
-  try{storage.removeItem(STAGE1_STORAGE_KEY);}catch{}
-  startNotice='저장된 설정을 읽지 못해 새로 시작합니다. 이전 내용은 따로 보관했습니다.';
+  // Only this page writes the key; a value it cannot read leaves the blank state.
+  try{state=normalizeStage1State(JSON.parse(raw));}catch{}
 }
 
 // Live regions (#save-state, #announcer) are written only when their text changes.
 function setText(element,text){if(element.textContent!==text)element.textContent=text;}
-/** The status line when this page does not save at all; false when it can save. */
-function showNoSaveState(){
-  if(saveBlocked)setText($('save-state'),'저장하지 않음 · 읽지 못한 설정을 보관 중');
-  else if(!storage)setText($('save-state'),'이 브라우저에서는 저장할 수 없습니다');
-  else return false;
-  return true;
-}
 function save(){
-  if(showNoSaveState())return;
+  if(!storage)return;
   try{storage.setItem(STAGE1_STORAGE_KEY,JSON.stringify(state));setText($('save-state'),'이 탭에 저장됨');}
   catch{setText($('save-state'),'저장하지 못했습니다 · 저장 공간을 확인하세요');}
 }
@@ -507,12 +476,11 @@ load();
 renderTemplateOptions();
 applyValues();
 render();
-// From the start, not only after the first change: the line under the button stays while the toast goes.
-showNoSaveState();
 document.addEventListener('input',onInput);
 document.addEventListener('change',onChange);
 document.addEventListener('click',onClick);
 // Second guard against browser form restoration (autocomplete="off" is the first): pageshow comes after
 // any restored values, and on a back/forward visit, so every control is set from the state once more.
 window.addEventListener('pageshow',()=>{applyValues();render();});
-if(startNotice)notify(startNotice);
+// The line under the button stays while the toast goes.
+if(!storage){$('save-state').textContent='이 브라우저에서는 저장할 수 없습니다';notify('이 브라우저에서는 설정을 저장할 수 없습니다.');}

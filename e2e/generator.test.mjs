@@ -14,14 +14,13 @@ import {chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile} from 
 import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright';
-import {STAGE1_STORAGE_KEY, AGENT_IDS, createStage1Blank} from '../web/stage1-config.mjs';
+import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
 import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 import {buildStage1Files, buildStage1Zip} from '../web/stage1-package.mjs';
 import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
 import {startStaticServer, siteHeaders, observe, runAxe, saveFailureEvidence, resultsRoot, distRoot} from './support.mjs';
 
-const KEY = STAGE1_STORAGE_KEY, UNREADABLE = KEY + '.unreadable';
-const V1 = 'workflow-studio.config.v1', V2 = 'workflow-studio.config.v2';
+const KEY = STAGE1_STORAGE_KEY;
 const viewports = {
   desktop:{viewport:{width:1440, height:900}},
   mobile:{viewport:{width:390, height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2},
@@ -1019,42 +1018,20 @@ for (const [label, options] of Object.entries(viewports)) {
       });
     });
 
-    test('stored stage-2 configurations and old stage-1 settings in localStorage do not reach the page; unreadable tab storage is moved aside', async t => {
+    test('the tab keeps its settings on a reload; the address again in the same tab or a new tab opens blank', async t => {
       await withPage(t, options, async ({page, context, observer}) => {
         await openGenerator(page);
-        const stageTwo = {[V1]:'{"schemaVersion":1,"project":{"name":"v1-name"}}', [V2]:'{\n  "schemaVersion": 2,\n  "project": {"name": "stage2-name", "context": "v2"}\n}'};
-        const old = JSON.stringify({...createStage1Blank(), os:'windows', project:{name:'예전 설정', context:''}});
-        const unreadable = '{"format":"workflow-studio.stage1","version":1,';
-        await page.evaluate(([values, key, oldRaw, raw]) => {
-          for (const [name, value] of Object.entries(values)) localStorage.setItem(name, value);
-          localStorage.setItem(key, oldRaw);
-          sessionStorage.setItem(key, raw);
-        }, [stageTwo, KEY, old, unreadable]);
-        await page.reload();
-        await waitForRender(page);
-        const area = name => page.evaluate(name => Object.fromEntries(Object.keys(window[name]).sort().map(key => [key, window[name].getItem(key)])), name);
-        assert.deepEqual(await area('localStorage'), stageTwo, 'the old stage-1 settings are removed; stage-2 keys untouched');
-        assert.deepEqual(await area('sessionStorage'), {[UNREADABLE]:unreadable}, 'the unreadable tab value moved to its own key');
-        assert.match(await page.locator('#toast').textContent(), /읽지 못해 새로 시작합니다/);
-        assert.match(await page.locator('#announcer').textContent(), /이전 내용은 따로 보관했습니다/);
-        assert.equal(await page.locator('#project-name').inputValue(), '', 'neither stage-2 nor old values reach the page');
-        assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0, 'it starts blank');
         await page.locator('#project-name').fill('새 시작');
         assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
-        const saved = await area('sessionStorage');
-        assert.equal(JSON.parse(saved[KEY]).project.name, '새 시작');
-        assert.equal(saved[UNREADABLE], unreadable);
-        assert.deepEqual(await area('localStorage'), stageTwo, 'nothing goes back to localStorage');
         await page.reload();
         await waitForRender(page);
         assert.equal(await page.locator('#project-name').inputValue(), '새 시작', 'a reload keeps this tab\'s settings');
-        assert.equal(await page.locator('#toast').isVisible(), false, 'a readable state opens quietly');
         // The address again in the same tab (a link or a bookmark would do the same) opens blank, and the tab's
         // settings go.
         await openGenerator(page);
         assert.equal(await page.locator('#project-name').inputValue(), '');
         assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
-        assert.deepEqual(await area('sessionStorage'), {[UNREADABLE]:unreadable});
+        assert.equal(await page.evaluate(() => sessionStorage.length), 0);
         // A new visit (another tab) opens blank.
         const visit = await context.newPage();
         await openGenerator(visit);
