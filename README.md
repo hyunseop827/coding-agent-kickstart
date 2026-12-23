@@ -1,6 +1,6 @@
 # Workflow Studio (가제)
 
-AI 코딩 에이전트 팀을 위한 설정 사이트입니다. 웹에서 개발 OS·프로젝트·작업 방식과 담당(Claude Code·Codex)마다 역할과 모델을 정하면, 프로젝트 폴더를 ZIP으로 만들어 줍니다. 압축을 푼 폴더에서 `./workflow` 하나로 담당마다 창이 열리고, 각 담당이 자기 문서를 읽고 일을 기다립니다.
+AI 코딩 에이전트(Claude Code·Codex)와 시작할 프로젝트 폴더를 만들어 주는 사이트입니다. 웹에서 개발 OS·프로젝트·작업 방식과 담당마다 역할과 모델을 정하면, 프로젝트 폴더를 ZIP으로 만들어 줍니다. 압축을 푼 폴더에서 `./workflow` 하나로 담당마다 창이 열리고, 각 담당이 자기 문서를 읽고 일을 기다립니다.
 
 **사이트:** <https://ai-workflow-studio.hs827.workers.dev/>
 
@@ -17,7 +17,14 @@ AI 코딩 에이전트 팀을 위한 설정 사이트입니다. 웹에서 개발
    ./workflow
    ```
 
-PC에 필요한 것은 쓰려는 CLI의 설치와 로그인뿐입니다. 자세한 흐름은 [사용 시나리오](docs/SCENARIOS.md)에 있습니다.
+PC에 필요한 것은 쓰려는 CLI의 설치와 로그인뿐이고, 템플릿을 쓰면 Git도 필요합니다. 자세한 흐름은 [사용 시나리오](docs/SCENARIOS.md)에 있습니다.
+
+## 문의와 사용 조건
+
+- **문의:** 이 저장소의 [Issues](https://github.com/hyunseop827/ai-workflow/issues)에 남겨 주세요.
+- **사용 조건:** 회사 일을 포함해 어떤 프로젝트에든 쓰고 고쳐도 됩니다. 이 사이트나 템플릿 자체를 팔거나 유료 서비스로 내놓는 것은 안 됩니다. 보증은 없습니다.
+- 개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다.
+- 저장소 전체의 조건은 [LICENSE](LICENSE)에 있고, 화면 글꼴과 아이콘에는 각자의 라이선스가 따로 있습니다([web/fonts/SOURCES.txt](web/fonts/SOURCES.txt), [web/fonts/OFL.txt](web/fonts/OFL.txt)).
 
 ## 개발
 
@@ -37,6 +44,8 @@ npx --prefix e2e playwright install --only-shell chromium
 ```
 
 ## 문서
+
+`AGENTS.md`와 `docs/`는 이 사이트를 만들고 고칠 때 쓰는 문서입니다.
 
 | 문서 | 내용 |
 | --- | --- |

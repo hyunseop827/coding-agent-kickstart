@@ -238,6 +238,8 @@ test('what is needed first, where the text goes, who made this, the terms and wh
   assert.deepEqual(new Set([...html.matchAll(/href="(https?:[^"]*)"/g)].map(match=>match[1])),new Set([CLI_SETUP.claude.guide,CLI_SETUP.codex.guide,REPOSITORY_URL]));
   for(const {account} of Object.values(CLI_SETUP))assert.ok(guide.includes(account),account);
   assert.ok(guide.includes(USE_TERMS));
+  // The repository says the same: README.md in one line, LICENSE a sentence per line.
+  for(const file of ['README.md','LICENSE'])assert.ok(readFileSync(new URL('../'+file,import.meta.url),'utf8').replace(/\n/g,' ').includes(USE_TERMS),file);
   for(const place of [steps,guide])assert.match(place,/데스크톱 앱이 아니라 터미널/);
   assert.match(steps,/템플릿에는 Git도 필요합니다/);assert.match(guide,/템플릿을 고르면 Git도 있어야 합니다/);
   assert.match(guide,/그 CLI는 프로젝트 파일을 읽어 자기 회사의 서비스로 보냅니다/);
@@ -297,7 +299,8 @@ let scenario=0;
  * reload of the tab finds) and `writes` lists the writes to it. `failing` names keys whose setItem throws;
  * `blocked` makes the accessor throw, `readFails` getItem. `navigation` is how the page was reached
  * (performance navigation type): a reload when the tab already holds something, else a new visit.
- * `page.edits` lists what the browser's Undo could bring back ([field, its text before], none with `undo` false) and
+ * `page.edits` lists what the browser's Undo could bring back ([field, its text before]; none with `undo` false, and
+ * with 'partly' the browser leaves a character out) and
  * `page.asked` the questions of confirm(), answered with `page.answer`. */
 async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,undo=true,
   navigation=Object.keys(stored).length?'reload':'navigate'}={}){
@@ -314,7 +317,12 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,un
     createElement:tag=>new FakeElement(page,tag),
     createTextNode:text=>({textContent:String(text)}),
     addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
-    execCommand:(command,ui,text)=>{const field=page.document.activeElement;if(undo){page.edits.push([field.id,field.value]);field.value=command==='delete'?'':text;}return undo;},
+    execCommand:(command,ui,text)=>{
+      const field=page.document.activeElement;if(!undo)return false;
+      page.edits.push([field.id,field.value]);field.value=command==='delete'?'':undo==='partly'?text.slice(1):text;
+      for(const listener of page.listeners.input)listener({target:field});
+      return true;
+    },
   };
   const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);},scrollTo:(...to)=>{page.scrolls.push(to);}};
   Object.defineProperty(window,'sessionStorage',{get(){if(blocked)throw new Error('SecurityError');return sessionStorage;}});
@@ -852,6 +860,10 @@ test('an imported file replaces the text as an edit that Undo takes back, or onl
   const plain=await openPage(t,{undo:false});
   await plain.importText('project-context','하나');assert.deepEqual([plain.saved().project.context,plain.asked.length],['하나',0]);
   plain.answer=false;await plain.importText('project-context','둘');assert.deepEqual([plain.saved().project.context,plain.$('project-context').value,plain.asked.length],['하나','하나',1]);
+  // One that takes the text only partly: the whole text after a yes, all of the old one after a no.
+  const partly=await openPage(t,{undo:'partly'}),both=()=>[partly.saved().project.context,partly.$('project-context').value,partly.asked.length];
+  await partly.type('project-context','하나');await partly.importText('project-context','둘셋');assert.deepEqual(both(),['둘셋','둘셋',1]);
+  partly.answer=false;await partly.importText('project-context','넷다섯');assert.deepEqual(both(),['둘셋','둘셋',2]);
 });
 
 test('the brand goes to the top and the line under 04 to ZIP 다운로드, both without leaving the page or a #name in the address',async t=>{

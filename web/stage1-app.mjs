@@ -419,14 +419,13 @@ async function importFile(input){
   // reaches a field's undo history. Where it cannot be used the old text would be lost, so that is asked first.
   control.focus();control.select();
   const undoable=text.split('\n').length<=MAX_UNDOABLE_LINES&&document.execCommand(text?'insertText':'delete',false,text)&&control.value===text;
-  if(!undoable){
-    if(before&&!confirm(`지금 적힌 글을 ${file.name} 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.`)){control.value=before;return;}
-    control.value=text;
-  }
+  // No puts the old text back, also in the state: a browser that took only part of the text has told it that part.
+  const keep=!undoable&&before&&!confirm(`지금 적힌 글을 ${file.name} 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.`);
+  if(!undoable)control.value=keep?before:text;
   control.scrollTop=0;
-  write(TEXTS[target],text);
+  write(TEXTS[target],control.value);
   changed();
-  notify(`${file.name} 내용을 불러왔습니다.`+(before&&undoable?' 실행 취소하면 전에 적은 글로 돌아갑니다.':''));
+  if(!keep)notify(`${file.name} 내용을 불러왔습니다.`+(before&&undoable?' 실행 취소하면 전에 적은 글로 돌아갑니다.':''));
 }
 
 function onInput(event){
