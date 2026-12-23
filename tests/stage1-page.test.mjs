@@ -230,9 +230,9 @@ test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside th
   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['src="./theme.js"',''],['type="module" src="./stage1-app.mjs"','']]);
   // The icon is an inline SVG (checked in the logo test), so the stylesheet is the only linked file.
-  assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(([tag])=>tag.replace(/href="data:image\/svg\+xml,[^"]*"/,'href="data:image/svg+xml,…"')),['<link rel="icon" href="data:image/svg+xml,…">','<link rel="stylesheet" href="./style.css">']);
+  assert.deepEqual([...html.matchAll(/<link\b(?! rel="modulepreload")[^>]*>/g)].map(([tag])=>tag.replace(/href="data:image\/svg\+xml,[^"]*"/,'href="data:image/svg+xml,…"')),['<link rel="icon" href="data:image/svg+xml,…">','<link rel="stylesheet" href="./style.css">']);
   assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
-  assert.doesNotMatch(html,/[/"]app\.mjs"|package\.mjs|records\.mjs|connection\.css|-template\.mjs/);
+  assert.doesNotMatch(html,/[/"]app\.mjs"|[/"]package\.mjs|records\.mjs|connection\.css|-template\.mjs/);
   const text=visibleText(html),description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
   for(const source of [text,description,html]){
     assert.doesNotMatch(source,/node workflow\.mjs|workflow\.mjs|Node\.js|\bnode\b/i);

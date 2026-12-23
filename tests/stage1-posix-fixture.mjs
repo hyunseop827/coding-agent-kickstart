@@ -2,7 +2,7 @@
 // files in a temp project, a stub bin directory (fake uname, open, git, xcode-select, claude, codex, cmd.exe; for
 // Linux also setsid, sleep and terminal apps) as the whole PATH, and an optional terminal through script(1). Nothing
 // here opens a window or runs a real CLI.
-import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,readdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,linkSync,copyFileSync,readdirSync,rmSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,7 +57,7 @@ export function tree(root,base=root){
   }).sort();
 }
 
-const ENV=hostTool('env');
+const TOOLS=['grep','chmod','mkdir','rm','env'].map(name=>[name,hostTool(name)]),ENV=TOOLS.at(-1)[1];
 function record(tool,log){
   return [
     '{',
@@ -71,7 +71,20 @@ function record(tool,log){
     `} >> ${sq(log)}`,
   ].join('\n');
 }
-function writeScript(file,body){writeFileSync(file,'#!/bin/sh\n'+body+'\n');chmodSync(file,0o755);}
+// macOS checks every newly written executable on its first run (about 0.2 s each), and never again. So every stub is a link
+// to one small script that runs the text file next to it: the text is only read, never checked.
+let runner;
+function stubRunner(){
+  if(!runner){
+    const dir=mkdtempSync(path.join(os.tmpdir(),'stage1-stub-'));
+    process.on('exit',()=>rmSync(dir,{recursive:true,force:true}));
+    runner=path.join(dir,'run');writeFileSync(runner,'#!/bin/sh\n. "$0.stub"\n');chmodSync(runner,0o555);
+  }
+  return runner;
+}
+export function writeScript(file,body){writeFileSync(file+'.stub',body+'\n');linkSync(stubRunner(),file);}
+/** The stub `from` under another name or in another folder; its calls still go to the same log. */
+export function copyStub(from,to){copyFileSync(from+'.stub',to+'.stub');linkSync(from,to);}
 
 // What a fake terminal does with its command line: it runs the program, given as separate words or as one string (kgx,
 // tilix), and like qterminal puts the variable in.
@@ -124,8 +137,7 @@ export function makeStubs(dir,{uname='Darwin',open=0,xcode=true,git=true,gitInit
   const onWindow={sigint,caught:"trap 'exit 0' INT; kill -s INT 0; exit 5"}[window]??':';
   for(const cli of clis)writeScript(path.join(bin,cli),record(cli,log)+`\ncase "$*" in *'its setup agent'*) ${onSetup} ;; *) ${onWindow}; exit ${Number(windowStatus)} ;; esac`);
   // Only the external commands the launcher and these stubs need besides the fakes.
-  for(const name of ['grep','chmod','mkdir','rm','env']){
-    const found=hostTool(name);
+  for(const [name,found] of TOOLS){
     if(!found)throw new Error('missing host tool '+name);
     symlinkSync(found,path.join(bin,name));
   }

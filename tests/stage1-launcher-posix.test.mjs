@@ -8,7 +8,7 @@ import {resolveStage1,CONTEXT_MARKER} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
 import {posixLauncher,posixWindowsStub,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
 import {CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
-import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runLauncher,runInTerminal,terminalSkipReason,RECORDED_ENV} from './stage1-posix-fixture.mjs';
+import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,copyStub,calls,baseEnv,runLauncher,runInTerminal,terminalSkipReason,RECORDED_ENV} from './stage1-posix-fixture.mjs';
 import {CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // The real macOS `workflow` from buildStage1Files, run with a stub bin directory as its whole PATH (no
@@ -225,7 +225,7 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
   const local=path.join(s.home,'.local/bin/claude');
   mkdirSync(path.dirname(local),{recursive:true});
   const {bin}=makeStubs(path.join(s.dir,'cli-source'),{clis:['claude']});
-  writeFileSync(local,readFileSync(path.join(bin,'claude')));chmodSync(local,0o755);
+  copyStub(path.join(bin,'claude'),local);
   assert.ok(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout).some(([key,value])=>key==='path.claude'&&value===local));
   assert.equal(runLauncher(s.root,{env:s.env}).status,0);
   assert.equal(commandTail(readFileSync(commandPath(s.real,'A'),'utf8')).cli,[local,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
@@ -233,7 +233,7 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
   const older=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
   const legacy=path.join(older.home,'.claude/local/claude');
   mkdirSync(path.dirname(legacy),{recursive:true});
-  writeFileSync(legacy,readFileSync(path.join(bin,'claude')));chmodSync(legacy,0o755);
+  copyStub(path.join(bin,'claude'),legacy);
   assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy);
   assert.equal(runLauncher(older.root,{env:older.env}).status,0);
   assert.equal(commandTail(readFileSync(commandPath(older.real,'A'),'utf8')).cli,[legacy,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
@@ -460,7 +460,7 @@ test('a .command keeps the PATH ./workflow found the CLI with, for a CLI started
   const npm=path.join(s.dir,'npm bin'),node=path.join(s.dir,"node 'bin'");
   mkdirSync(npm);mkdirSync(node);
   // The fake codex (it records to the same log) moves out of the stub folder and gets an env shebang.
-  writeFileSync(path.join(npm,'codex'),readFileSync(path.join(s.bin,'codex'),'utf8').replace(/^#!\/bin\/sh\n/,'#!/usr/bin/env fakenode\n'));
+  writeFileSync(path.join(npm,'codex'),'#!/usr/bin/env fakenode\n'+readFileSync(path.join(s.bin,'codex.stub'),'utf8'));
   chmodSync(path.join(npm,'codex'),0o755);unlinkSync(path.join(s.bin,'codex'));
   writeFileSync(path.join(node,'fakenode'),'#!/bin/sh\nexec /bin/sh "$@"\n');chmodSync(path.join(node,'fakenode'),0o755);
   const launcherPath=[s.bin,npm,node].join(':');

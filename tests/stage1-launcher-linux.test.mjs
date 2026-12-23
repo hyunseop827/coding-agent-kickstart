@@ -263,7 +263,7 @@ test('a window that does not open: no more are tried, and each remaining agent g
   }
   // The first window opens and the second does not: A counts as opened, B gets its command.
   const s=project(t,{state:{count:2,clis:['codex','codex']},parents:['konsole'],stubs:{terminals:{konsole:'runs'}}});
-  const konsole=path.join(s.bin,'konsole'),text=readFileSync(konsole,'utf8');
+  const konsole=path.join(s.bin,'konsole.stub'),text=readFileSync(konsole,'utf8');
   writeFileSync(konsole,text.replace('while [','case $workflow_file in *B.sh) exit 0 ;; esac\nwhile ['));
   const result=run(s);
   assert.equal(result.status,1);
@@ -281,7 +281,7 @@ test('the mark of an earlier run does not count: a window that no longer opens i
   const s=project(t,{state:{count:1},parents:['konsole'],stubs:{terminals:{konsole:'runs'}}});
   assert.equal(run(s).status,0);
   assert.ok(existsSync(path.join(s.root,'.workflow/runtime/start/A.opened')));
-  writeFileSync(path.join(s.bin,'konsole'),'#!/bin/sh\nexit 0\n');
+  writeFileSync(path.join(s.bin,'konsole.stub'),'exit 0\n');
   const again=run(s);
   assert.equal(again.status,1);
   assert.match(again.stderr,/열린 것을 확인하지 못한 담당: A /);
@@ -357,7 +357,7 @@ test('on Linux: found through the real /proc, the window is detached from the la
   writeFileSync(file,readFileSync(file,'utf8').replace(s.proc+'/','/proc/'));
   for(const name of ['setsid','sleep']){unlinkSync(path.join(s.bin,name));symlinkSync(hostTool(name),path.join(s.bin,name));}
   // The window stays open for a moment, as a real one does, so the launcher cannot be waiting for its end.
-  writeFileSync(path.join(s.bin,'codex'),`#!/bin/sh\n{ readlink /proc/self/cwd; grep SigIgn /proc/$$/status; IFS= read -r stat < /proc/$$/stat; echo "$stat"; echo end; } > ${sq(s.dir)}/window.$$\n${sq(hostTool('sleep'))} 2\n`);
+  writeFileSync(path.join(s.bin,'codex.stub'),`{ readlink /proc/self/cwd; grep SigIgn /proc/$$/status; IFS= read -r stat < /proc/$$/stat; echo "$stat"; echo end; } > ${sq(s.dir)}/window.$$\n${sq(hostTool('sleep'))} 2\n`);
   symlinkSync(hostTool('readlink'),path.join(s.bin,'readlink'));
   const konsole=path.join(s.bin,'konsole');
   writeFileSync(konsole,`#!/bin/sh\ncase $1 in\n  --separate) shift 2; exec "$@" ;;\n  start) ./workflow --dry-run; ./workflow; echo "status $?" ;;\nesac\n`);

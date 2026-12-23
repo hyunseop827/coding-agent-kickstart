@@ -389,16 +389,16 @@ function downloadKey(){
 }
 /** True while the settings are still those of the ZIP last downloaded: a change that alters the ZIP ends it. */
 function downloadedNow(){return Boolean(lastDownload)&&downloadKey()===lastDownload.key;}
-function renderNextSteps(){
+function renderNextSteps(downloaded){
   const os=state.os,folder=folderName()??'프로젝트 이름',ids=agentIds(),windows=os==='windows',mac=os==='macos',linux=os==='linux';
   // "<file> 을 내려받았습니다" only while the settings are still those of that ZIP; the steps below always
   // follow the current settings, so after a change they would describe a different ZIP.
-  const done=$('next-steps-done'),current=downloadedNow();
-  done.hidden=!current;
-  if(current)setParts(done,[{code:lastDownload.fileName},'을 내려받았습니다. 아래 순서로 시작하세요.']);
+  const done=$('next-steps-done');
+  done.hidden=!downloaded;
+  if(downloaded)setParts(done,[{code:lastDownload.fileName},'을 내려받았습니다. 아래 순서로 시작하세요.']);
   // The next thing to do once the ZIP is in hand.
-  $('next-steps').dataset.next=String(current);
-  $('next-steps-badge').hidden=!current;
+  $('next-steps').dataset.next=String(downloaded);
+  $('next-steps-badge').hidden=!downloaded;
   setText($('next-steps-os'),os?OS_LABELS[os]+'에서 이렇게 시작합니다.':'개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.');
   setParts($('step-unzip'),windows?['받은 ',{code:folder+'.zip'},'을 탐색기에서 "압축 풀기"로 풉니다.']
     :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']
@@ -429,7 +429,7 @@ function render(){
   renderValidation(errors,downloaded);
   renderProgress(errors,downloaded);
   renderFetch();
-  renderNextSteps();
+  renderNextSteps(downloaded);
 }
 function changed(){save();render();}
 

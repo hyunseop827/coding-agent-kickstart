@@ -50,10 +50,12 @@ test('the stage-1 page loads only theme.js and stage1-app.mjs, whose whole impor
   const scripts=[...html.matchAll(/<script\b([^>]*)>/g)].map(match=>/\bsrc="([^"]*)"/.exec(match[1])?.[1]??null);
   assert.deepEqual(scripts,['./theme.js','./stage1-app.mjs'],'the classic theme script, then the one module script; nothing inline');
   assert.doesNotMatch(read(path.join(web,'theme.js')),/\b(?:import|export)\b/,'theme.js is a classic script that loads nothing');
-  assert.doesNotMatch(html,/importmap|modulepreload/,'no other module named by the page');
+  assert.doesNotMatch(html,/importmap/);
   const graph=new Set(),queue=['stage1-app.mjs'];
   while(queue.length){const current=queue.shift();if(graph.has(current))continue;graph.add(current);queue.push(...localImports(current));}
   for(const name of graph)assert.ok(isStage1(name),'stage1-app.mjs reaches '+name);
+  const preloaded=[...html.matchAll(/<link rel="modulepreload" href="\.\/([^"]*)">/g)].map(match=>match[1]);
+  assert.deepEqual([...preloaded,'stage1-app.mjs'].sort(),[...graph].sort(),'the page preloads exactly the modules stage1-app.mjs imports');
   // Templates are imported statically (connect-src 'none'), so the browser test can swap that one module.
   assert.ok(specifiers(read(path.join(web,'stage1-app.mjs'))).includes('./stage1-templates.mjs'));
   for(const name of ['stage1-config.mjs','stage1-templates.mjs','stage1-package.mjs'])assert.ok(graph.has(name),name);

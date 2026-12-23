@@ -107,7 +107,7 @@ test('production assets resolve from a GitHub Pages-style project subpath withou
   const html=await(await fetch(base)).text();
   // The inline data: icon is not a request; every file the page loads is relative.
   const assets=[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match=>match[1]).filter(url=>!url.startsWith('data:image/svg+xml,'));
-  assert.deepEqual(assets,['./theme.js','./style.css','./stage1-app.mjs'],'the stage-1 page loads its theme script, stylesheet and own controller only');
+  assert.deepEqual(assets.filter(url=>!/^\.\/stage1-(?!app)/.test(url)),['./theme.js','./style.css','./stage1-app.mjs'],'the stage-1 page loads its theme script, stylesheet and own controller only');
   for(const asset of assets){assert.ok(asset.startsWith('./'),'browser assets must use relative URLs');const response=await fetch(new URL(asset,base));assert.equal(response.status,200,asset);}
   assert.equal(await readFile(path.join(built.outputDir,'index.html'),'utf8'),await readFile(path.join(root,'web','index.html'),'utf8'));
   assert.equal((await fetch(new URL('/api/auth/session',base))).status,404,'the fixture hosts files only');
