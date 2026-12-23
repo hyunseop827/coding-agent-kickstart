@@ -277,7 +277,9 @@ for (const [label, options] of Object.entries(viewports)) {
       await assertAccessibleInBothThemes(page, 'first view');
       await assertNoHorizontalOverflow(page, 'first view');
       if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
-      assert.equal(await page.locator('.phone-note').isVisible(), label === 'mobile', 'a phone cannot use the ZIP');
+      const phoneNote = async () => assert.equal(await page.locator('.phone-note').isVisible(), label === 'mobile', 'a phone cannot use the ZIP');
+      await phoneNote();
+      await atSize(page, 844, 390, phoneNote);
 
       // OS: arrow keys move through the three choices and around.
       await page.keyboard.press('Tab');
@@ -684,7 +686,7 @@ for (const [label, options] of Object.entries(viewports)) {
       await assertNoHorizontalOverflow(page, 'four agents');
       if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
       await assertAccessibleInBothThemes(page, 'four agents');
-      // The browser's own Undo in the field takes a file back, and the saved settings follow.
+      // The browser's own Undo and Redo in the field take a file back and bring it again, and the saved settings follow.
       const [again] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
       await again.setFiles({name:'other.md', mimeType:'text/markdown', buffer:Buffer.from('다른 문서\n둘째 줄\n')});
       await page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('other.md'));
@@ -692,6 +694,8 @@ for (const [label, options] of Object.entries(viewports)) {
       assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
       await page.keyboard.press('ControlOrMeta+z');
       assert.deepEqual(await roleB(), Array(2).fill('# B 역할\n\n파일에서 불러온 문서\n'));
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
     });
 
     pageTest('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', options, async ({page}) => {

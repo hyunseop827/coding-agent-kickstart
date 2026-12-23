@@ -92,6 +92,7 @@ test('launch.ps1 is UTF-8 with one BOM and CRLF, without typographic quotes or b
     // PowerShell reads U+2018-U+201E as quotes, and the backtick is its escape character.
     assert.doesNotMatch(ps1,/[\u2018-\u201e`]/);
     assert.doesNotMatch(ps1,/\$\{/,'no braced variables');
+    assert.ok(ps1.includes("\r\n  Write-Host ('Coding Agent Kickstart (Windows) - 담당 '"),'the first line names the product');
   }
 });
 
@@ -427,6 +428,7 @@ describe('pwsh',{concurrency:true},()=>{
     const setupSnapshot=expectedSnapshot(project.root,'B',project.spec.agents[1].documents);
     const result=await project.launch([],{input:'n\nx\nb\n',extraEnv:{WS_TEST_FILL:'1'}});
     assert.equal(result.status,0,result.stdout+result.stderr);
+    assert.match(result.stdout,/^Coding Agent Kickstart \(Windows\) - 담당 3명: A, B, C\n/);
     const menu=fileOf(project.files,'.workflow/start/menu.txt').content;
     menu.trimEnd().split('\n').forEach((line,index)=>assert.ok(result.stdout.includes('  '+(index+1)+') '+line+'\n'),'menu line printed as is: '+line));
     assert.match(result.stdout,/1~3 중에서 번호를 고르세요\./);

@@ -16,8 +16,8 @@ export const CLI_SETUP=Object.freeze({
 });
 // The last check of each launcher (docs/MVP_STATUS.md). Change it with the next one: it also tells how old a ZIP is.
 const CHECKED={
-  macos:'macOS 27.3에서 Claude Code 2.1.352와 Codex 0.179.0으로 확인했습니다(2026-12-22).',
-  windows:'Windows용은 자동 시험으로 확인했고, 실제 컴퓨터에서는 일부만 확인했습니다(2026-12-22). 막히면 알려 주세요.',
+  macos:'macOS 27.3에서 Claude Code 2.1.352와 Codex 0.179.0으로 확인했습니다(2026-12-24).',
+  windows:'Windows용은 자동 시험으로 확인했고(2026-12-22), 실제 컴퓨터에서는 일부만 확인했습니다(2026-10-19). 막히면 알려 주세요.',
   linux:'Linux용은 자동 시험으로 확인했고, 실제 컴퓨터에서는 아직 확인하지 못했습니다(2026-12-22). 막히면 알려 주세요.',
 };
 
@@ -157,16 +157,21 @@ export function readmeDocument(config){
   // macOS: the app ./workflow runs in (Ghostty, otherwise Terminal); Linux: the terminal it runs in, otherwise the
   // system's default; Windows: the system's default terminal.
   const windows=ghostty?'새 Terminal 창(Ghostty에서 실행하면 Ghostty 창이나 탭)':mac?'새 Terminal 창':linux?'새 터미널 창':'새 창(Windows 기본 터미널)';
-  const gitMissing=mac?'Git이 없으면 `xcode-select --install`로 Command Line Tools를 설치하면 Git도 함께 설치됩니다.':linux?'Git이 없으면 배포판의 패키지 관리자로 설치하세요(예: Ubuntu는 `sudo apt install git`).':'Git이 없으면 Git for Windows를 설치하세요.';
+  const gitMissing=mac?'Git이 없으면 `xcode-select --install`로 Command Line Tools를 설치하면 Git도 함께 설치됩니다.':linux?'Git이 없으면 배포판의 패키지 관리자로 설치하세요(예: Ubuntu는 `sudo apt install git`).':'Git이 없으면 Git for Windows(<https://git-scm.com/install/windows>)를 설치하고 PowerShell 창을 새로 여세요.';
   // Every template works in a Git repository (its own documents say what happens without one).
   const prepare=[...clis(config).map(cli=>`- **${CLI_LABELS[cli]}:** 터미널에서 쓰는 \`${cli}\`를 설치하고 로그인해 두세요(데스크톱 앱이 아닙니다). ${CLI_SETUP[cli].account} 설치 안내: <${CLI_SETUP[cli].guide}>`),
-    ...(template?['- **Git:** 이 작업 방식(템플릿)은 Git 저장소에서 일합니다. '+gitMissing]:[])];
+    ...(template?['- **Git:** 이 작업 방식(템플릿)은 Git 저장소에서 일합니다. '+gitMissing+' Git을 처음 쓰면 커밋에 적힐 이름과 메일도 한 번 정해 두세요: `git config --global user.name "이름"`, `git config --global user.email "메일 주소"`.']:[])];
   // Merging a new ZIP into this folder, keeping the project description. In Finder, Replace deletes the whole old folder,
   // code and all. ditto and cp -T merge folders, also when the path is dragged in (it ends in a space, which would turn
-  // cp -R <folder>/. . into a copy of the whole disk).
-  const merge=posix?'이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(mac?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```'
+  // cp -R <folder>/. . into a copy of the whole disk). Windows: the copy comes before unpacking, because Explorer offers a
+  // folder that can be this project's own. A description nobody has touched stays the new ZIP's: its setup steps fit the new agents.
+  const replaced='`AGENTS.md`'+(hasClaude(config)?'·`CLAUDE.md`':'')+'와 역할 문서';
+  const merge=posix?'열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. '+replaced+'는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. `PROJECT_CONTEXT.md`에 정리하거나 더한 것이 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(mac?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```'
       +(mac?'\n\n   Finder에서 새 폴더를 이 폴더 위에 옮겨 `대치`를 누르지 마세요. 이 폴더가 코드까지 통째로 지워집니다.':'')
-    :'`.workflow`의 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다. 새 폴더 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.';
+    :'열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(정리하거나 더한 것이 아직 없으면 건너뜁니다). '+replaced+'도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.';
+  // Codex on Windows, once the folder is trusted and while no sandbox is set (its tui/src/chatwidget/windows_sandbox_prompts.rs,
+  // read in 0.179.0 and 0.180.0): not yet seen on a real PC (docs/MVP_STATUS.md W8).
+  const sandbox=!posix&&hasCodex(config)?' Codex는 처음 한 번 샌드박스(명령이 닿는 범위를 막는 장치)를 어떻게 둘지도 물을 수 있습니다. 첫 번째를 고르면 Windows가 관리자 권한을 묻고, `Use non-admin sandbox`는 관리자 권한 없이 됩니다.':'';
   const reopen=posix?'새 터미널 창':'새 PowerShell 창';
   // The file that starts one agent again (macOS and Linux; the launcher writes it).
   const startFile='`.workflow/runtime/start/<ID>.'+(mac?'command':'sh')+'`';
@@ -175,7 +180,7 @@ export function readmeDocument(config){
   const trouble=[...(posix?[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다. 이 명령은 되는데 찾지 못한다고 하면 셸 별칭(alias)으로만 등록된 경우입니다. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로(Claude Code는 `~/.local/bin/claude`, `~/.claude/local/claude`도 봅니다) 실행 파일이 있는 폴더를 PATH에 넣으세요.',
     '- **`permission denied`가 나올 때:** 압축을 푼 도구가 실행 권한을 남기지 않은 경우입니다. `sh workflow`로 실행하거나, `chmod +x workflow`를 한 번 실행한 뒤 `./workflow`를 실행하세요.',
-    ...(mac?['- **Terminal이 붙여넣기를 막을 때:** 웹에서 복사한 명령을 붙여 넣으면 macOS가 `멀웨어로 추정되어 붙여넣기가 차단됨`이라고 알릴 수 있습니다. 붙여 넣지 말고 `./workflow`를 직접 입력하세요.',
+    ...(mac?['- **Terminal이 붙여넣기를 막을 때:** 웹에서 복사한 명령을 붙여 넣으면 macOS가 `붙여넣기가 차단됨`이라고 알릴 수 있습니다. 붙여 넣지 말고 `./workflow`를 직접 입력하세요.',
       '- **Terminal·Ghostty가 폴더 접근 권한을 물을 때:** 문서·데스크탑·다운로드 폴더 아래에서 실행하면 macOS가 그 앱(Terminal 또는 Ghostty)이 그 폴더의 파일에 접근해도 되는지 묻는 창을 띄울 수 있습니다. 허용을 누르세요. 거부했다면 시스템 설정 → 개인정보 보호 및 보안 → 파일 및 폴더에서 그 앱을 허용한 뒤 다시 실행하세요.']:[]),
     ...(linux?['- **담당 창이 열리지 않을 때:** 실행기는 담당마다 창이 실제로 열렸는지 확인하고, 확인하지 못한 담당은 그 담당을 시작하는 명령(`sh \'…/.workflow/runtime/start/<ID>.sh\'`)을 보여 줍니다. 담당마다 새 터미널 창이나 탭을 열고 그 명령을 붙여 넣으세요. 터미널 앱을 찾지 못했을 때와 화면이 없는 곳(SSH, 데스크톱 없는 서버, WSL 등)에서 실행했을 때도 같습니다.']:[]),
     // Status 0 ends the window script, also for an unintended Ctrl+C on empty input (Codex: one press) or Codex's
@@ -189,10 +194,10 @@ export function readmeDocument(config){
   ]:[
     '- **CLI를 찾지 못한다고 할 때:** 각 CLI의 공식 안내에 따라 설치하고 로그인한 뒤 '+reopen+'에서 다시 `./workflow`를 실행하세요. cmd(명령 프롬프트)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다(PowerShell에서는 설치 방법에 따라 CLI가 스크립트 실행 정책 때문에 실행되지 않을 수 있습니다).',
     '- **PowerShell에서 `./workflow`가 실행되지 않을 때:** `.\\workflow.cmd`를 실행하세요. cmd에서는 `workflow`입니다. 폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd(명령 프롬프트)에서 `workflow`를 실행하세요.',
-    '- **`workflow.cmd`를 두 번 눌러 열었을 때:** 끝나거나 멈추면 그 창이 바로 닫혀 안내를 읽을 수 없습니다. 위 "시작하기"처럼 PowerShell에서 `./workflow`를 실행하세요.',
+    '- **`workflow.cmd`(탐색기에는 `workflow`로 보일 수 있음)를 두 번 눌러 열었을 때:** 끝나거나 멈추면 그 창이 바로 닫혀 안내를 읽을 수 없습니다. 위 "시작하기"처럼 PowerShell에서 `./workflow`를 실행하세요.',
     // -NoExit: however the CLI ends, the window stays as PowerShell (docs/STAGE1_DESIGN.md 7).
     '- **담당 창에 `PS C:\\…>`만 남았을 때:** 그 창의 CLI가 끝난 것입니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행하세요. 그 창에서 `claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다.',
-    '- **폴더가 한 겹 더 생겼을 때:** 탐색기의 "압축 풀기"는 '+code(folder+'\\'+folder)+'처럼 바깥 폴더를 하나 더 만들 수 있습니다. 그때는 `workflow.cmd`가 들어 있는 안쪽 '+code(folder)+' 폴더에서 실행하세요.',
+    '- **폴더가 한 겹 더 생겼을 때:** 탐색기의 "압축 풀기"는 '+code(folder+'\\'+folder)+'처럼 바깥 폴더를 하나 더 만들 수 있습니다. 그때는 `README-workflow` 파일이 보이는 안쪽 '+code(folder)+' 폴더에서 실행하세요.',
     '- **폴더 경로에 `[` 또는 `]`가 있다고 멈출 때:** Windows PowerShell 5.1은 실행기 경로의 `[ ]`를 와일드카드로 읽어 실행기를 찾지 못하거나 이름이 비슷한 다른 폴더의 실행기를 실행할 수 있어서, `workflow`가 PowerShell을 부르기 전에 멈춥니다. 바깥 폴더까지 포함한 경로에 `[ ]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요.',
     '- **폴더 경로가 `\\\\`로 시작한다고 멈출 때:** 네트워크 공유(`\\\\서버\\공유\\…`, 회사에서 문서 폴더를 공유로 옮겨 둔 경우 포함)나 WSL 폴더(`\\\\wsl.localhost\\…`)는 cmd가 현재 폴더로 쓸 수 없어 실행할 수 없습니다. `C:\\work`처럼 드라이브 문자로 시작하는 폴더로 이 폴더를 옮기거나, 그 공유를 네트워크 드라이브(예: `Z:`)로 연결한 뒤 그 드라이브의 폴더에서 다시 실행하세요.',
     '- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.',
@@ -234,13 +239,13 @@ ${agentTable(config,{model:true})}${config.workflow.templateName?`\n작업 방�
    2. **CLI:** 설정한 CLI(${cliList(config)})가 설치되어 있는지 확인합니다. 없으면 무엇이 없는지 알려 주고 창을 열지 않습니다.
    3. **Git:** Git이 있고 이 폴더가 아직 Git 저장소가 아니면 \`Git 저장소로 만들까요? (git init) [Y/n]\`를 묻습니다. ${template?'이 작업 방식에는 Git 저장소가 필요하니 Enter를 누르세요. ':''}거절하면 다음부터 묻지 않습니다. Git이 없으면 한 줄 안내만 하고 계속합니다.
    4. **프로젝트 설명:** ${context}
-4. 담당 수만큼 ${windows}이 ${linux?'차례로':'한 번에'} 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다.${allow} 각 담당은 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다. 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창(정리 단계에서는 지금 터미널)에서 답하면 담당이 문서를 읽기 시작합니다. Claude Code의 폴더 신뢰 화면은 기본 선택이 \`No, exit\`이라 Enter만 누르면 종료됩니다. 화살표로 \`Yes, I trust this folder\`를 고른 뒤 Enter를 누르세요.
+4. 담당 수만큼 ${windows}이 ${linux?'차례로':'한 번에'} 열리고, 각 창에서 설정한 CLI가 웹에서 고른 모델로 시작합니다.${allow} 각 담당은 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다. 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창${multi?'(정리 단계에서는 지금 터미널)':''}에서 답하면 담당이 문서를 읽기 시작합니다.${hasClaude(config)?' Claude Code의 폴더 신뢰 화면은 기본 선택이 `No, exit`이라 Enter만 누르면 종료됩니다. 화살표로 `Yes, I trust this folder`를 고른 뒤 Enter를 누르세요.':''}${sandbox}
 
 \`./workflow\`를 다시 실행하면 창이 새로 열립니다.
 
 ## Git
 
-${template?'이 작업 방식(템플릿)은 Git 저장소에서 일합니다. 위 질문을 거절했거나 Git을 나중에 설치했으면 이 폴더에서 `git init`을 실행하세요.':'Git 저장소로 만들지 않아도 담당들은 일할 수 있습니다. 나중에 Git을 쓰려면 이 폴더에서 `git init`을 실행하세요. '+gitMissing} \`.workflow/runtime/\`은 실행할 때 만들어지는 파일이라 \`.workflow/.gitignore\`로 Git에서 뺍니다.
+${template?'이 작업 방식(템플릿)은 Git 저장소에서 일합니다. 위 질문을 거절했거나 Git을 나중에 설치했으면 이 폴더에서 '+(posix?'':'PowerShell을 새로 열고 ')+'`git init`을 실행하세요.':'Git 저장소로 만들지 않아도 담당들은 일할 수 있습니다. 나중에 Git을 쓰려면 이 폴더에서 `git init`을 실행하세요. '+gitMissing} \`.workflow/runtime/\`은 실행할 때 만들어지는 파일이라 \`.workflow/.gitignore\`로 Git에서 뺍니다.
 
 ## 담당과 일하기
 
@@ -263,9 +268,8 @@ ${multi?`
 
 담당 수·CLI·모델·역할 같은 설정을 바꾸려면 웹에서 다시 설정해 ZIP을 새로 받으세요. 일하던 이 폴더에서 계속하려면 새 파일을 이 폴더에 합치되, 담당과 정리한 프로젝트 설명은 남겨야 합니다.
 
-1. 열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다.
-2. ${merge}
-3. \`./workflow\`를 다시 실행합니다. \`AGENTS.md\`와 역할 문서는 새 ZIP의 것으로 바뀌므로, 직접 고친 것이 있었다면 다시 고칩니다.
+1. ${merge}
+3. 복사해 둔 문서가 있으면 직접 고쳤던 내용을 새 문서에 옮겨 적고, \`./workflow\`를 다시 실행합니다.
 
 ## 문제 해결
 

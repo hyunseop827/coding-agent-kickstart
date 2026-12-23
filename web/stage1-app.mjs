@@ -11,7 +11,7 @@ const COMMAND='./workflow';
 const $=id=>document.getElementById(id);
 const templates=STAGE1_TEMPLATES;
 const MAX_IMPORT_BYTES=1024*1024;
-// Chromium inserts line by line (measured 2026-12-23): 500 lines take about half a second, 2,000 more than five.
+// Chromium inserts line by line (measured 2026-12-24): 500 lines take about a third of a second, 2,000 more than four.
 const MAX_UNDOABLE_LINES=500;
 // Every text control and where its text is in the state; the path joined with dots is its validateStage1 field.
 const TEXTS={'project-name':['project','name'],'project-context':['project','context'],'common-instructions':['commonInstructions'],
@@ -23,7 +23,7 @@ const read=path=>path.reduce((value,key)=>value[key],state);
 const write=(path,text)=>{read(path.slice(0,-1))[path.at(-1)]=text;};
 
 let state=createStage1Blank(),storage=null;
-let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
+let showValidation=false,shownErrors=null,invalidControls=[],alertCount=0,toastTimer,importTarget=null,importing=false,lastDownload=null,previewFiles=[],renderedTemplate,renderedTree=null;
 const templateRadios=[],treeFolders=new Map();
 // 모델 select: CLI 기본값 (''), the aliases of the agent's CLI, and 직접 입력… (CUSTOM_MODEL, which no model ID can be:
 // an ID starts with a letter or digit). Which one shows follows the state's model text; customModel only remembers,
@@ -313,14 +313,15 @@ function renderNextSteps(downloaded){
     :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다. Safari로 받았으면 이미 풀려 있을 수 있습니다.']
     :linux?['받은 ',{code:folder+'.zip'},'을 파일 관리자에서 오른쪽 클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
   // "터미널에서 열기" comes with Windows Terminal (Windows 11); the address bar works on Windows 10 too.
-  setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
+  setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'README-workflow'},' 파일이 보이는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
     :mac?['Terminal이나 Ghostty를 열고 압축을 풀면 생긴 ',{code:folder},' 폴더로 이동합니다. ',{code:'cd '},'(끝에 공백)를 입력하고 폴더를 그 창에 끌어다 놓은 뒤 Return을 누르면 됩니다.']
     :linux?['압축을 풀면 생긴 ',{code:folder},' 폴더를 파일 관리자에서 오른쪽 클릭해 "터미널에서 열기"를 고릅니다(없으면 그 폴더를 열고 빈 곳을 오른쪽 클릭). 그런 메뉴가 없으면 터미널을 열고 ',{code:'cd '},'(끝에 공백)를 입력한 뒤 폴더를 그 창에 끌어다 놓고 Enter를 누르면 됩니다.']
     :['압축을 풀면 생긴 ',{code:folder},' 폴더에서 터미널을 엽니다.']);
   $('step-run-cmd').hidden=!windows;
-  setParts($('step-checks'),ids.length===1
-    ?['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.']
-    :['처음에는 Git 저장소로 만들지(',{code:'git init'},') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.']);
+  setParts($('step-checks'),['처음에는 Git 저장소로 만들지(',{code:'git init'},ids.length===1
+    ?') 묻습니다. 프로젝트 설명이 비어 있으면 A 담당이 창에서 먼저 정리합니다.'
+    :') 묻고, 프로젝트 설명이 비어 있으면 누구와 정리할지 묻습니다.',
+    ...(state.mode==='template'?[' 템플릿은 Git 저장소에서 일하니 Git 질문에는 Enter를 누르세요.']:[])]);
   const count=ids.length?ids.length+'개':'담당 에이전트 수만큼';
   // macOS opens them in the app ./workflow runs in (Ghostty, otherwise Terminal); Ghostty asks before each one.
   // A path with non-ASCII text opens Terminal even from Ghostty, as the launcher does: known here for the
@@ -328,7 +329,8 @@ function renderNextSteps(downloaded){
   // Linux opens them in the terminal ./workflow runs in and prints the command of a window it could not open.
   const app=linux?'(./workflow를 실행한 터미널 앱의 창. 열지 못한 창이 있으면 대신 실행할 명령을 보여 줍니다)':!mac?'':nonAsciiFolder()?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
     :'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창)';
-  setText($('step-windows'),`새 ${mac?'Terminal ':os?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 요청을 기다립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
+  setText($('step-windows'),`새 ${mac?'Terminal ':os?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 요청을 기다립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`
+    +(windows&&ids.some(id=>state.agents[id].cli==='codex')?' Codex는 샌드박스 설정도 물을 수 있습니다(고르는 방법은 README-workflow에 있습니다).':''));
   // The first request: every template begins with A; the page's own roles have no such rule.
   setText($('step-ask'),`${ids.length===1||state.mode==='template'?'A 담당':'맡길 담당'}의 창에 할 일을 적으면 시작합니다.`+(ids.length===1?'':' 담당끼리는 이어져 있지 않으니, 넘길 말은 복사해 받을 담당의 창에 붙여 넣으세요.'));
 }
@@ -412,16 +414,25 @@ async function importFile(input){
   // Fatal: a file in another encoding (an old Korean .txt, UTF-16) is refused instead of filling the field with broken letters.
   try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
   catch(error){notify(error instanceof TypeError?'UTF-8 파일이 아니라 글자가 깨집니다. UTF-8로 다시 저장해 골라 주세요.':'파일을 읽지 못했습니다.');return;}
-  // As a textarea keeps it (its value turns CRLF and CR into LF), so the state, the screen and the ZIP agree.
-  text=text.replace(/\r\n?/g,'\n');
+  // As a textarea keeps it (its value turns CRLF and CR into LF), so the state, the screen and the ZIP agree. A last line
+  // without a line end gets the one that its document in the ZIP adds anyway.
+  text=text.replace(/\r\n?/g,'\n').replace(/[^\n]$/,'$&\n');
   const control=$(target),before=control.value;
   // As if typed over the selected text, so that Undo brings the old text back: execCommand is deprecated, but nothing else
-  // reaches a field's undo history. Where it cannot be used the old text would be lost, so that is asked first.
-  control.focus();control.select();
-  const undoable=text.split('\n').length<=MAX_UNDOABLE_LINES&&document.execCommand(text?'insertText':'delete',false,text)&&control.value===text;
+  // reaches a field's undo history. Where it cannot be used the old text would be lost, so that is asked first. A line end
+  // that closes both texts stays out of the edit: in Chromium, Redo would lose the first line. A field that was hidden
+  // while the file was read cannot take the focus, and the edit would land in another one.
+  const shared=before.endsWith('\n')&&text?1:0,typed=text.slice(0,text.length-shared);
+  let undoable=false;
+  control.focus();control.setSelectionRange(0,before.length-shared);
+  importing=true;
+  try{undoable=document.activeElement===control&&text.split('\n').length<=MAX_UNDOABLE_LINES&&document.execCommand(typed?'insertText':'delete',false,typed)&&control.value===text;}
+  catch{/* a browser that refuses the command: asked below */}
+  importing=false;
   // No puts the old text back, also in the state: a browser that took only part of the text has told it that part.
   const keep=!undoable&&before&&!confirm(`지금 적힌 글을 ${file.name} 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.`);
   if(!undoable)control.value=keep?before:text;
+  if(keep)control.setSelectionRange(0,0); // else the next key would replace the text just kept
   control.scrollTop=0;
   write(TEXTS[target],control.value);
   changed();
@@ -430,7 +441,8 @@ async function importFile(input){
 
 function onInput(event){
   const target=event.target,path=TEXTS[target?.id];
-  if(!path)return;
+  // The browser reports an import line by line; importFile saves and renders once, after it.
+  if(!path||importing)return;
   // Typed into the model ID field: it stays shown even when the text becomes an alias or empty.
   if(path.at(-1)==='model'){customModel[path[1]]=true;customText[path[1]]=target.value;}
   write(path,target.value);changed();

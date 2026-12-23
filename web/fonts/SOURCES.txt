@@ -25,7 +25,8 @@ The icons and some symbols in these files come from the sets Nerd Fonts adds:
 # Colours and the penguin
 
 The colours are those of Catppuccin: Copyright (c) 2021 Catppuccin, MIT.
-The penguin is drawn after Tux by Larry Ewing.
+The penguin is drawn after Tux by Larry Ewing, freely usable as long as he is named as
+the original artist (https://www.kernel.org/doc/Documentation/COPYING-logo).
 
 # MIT License (for the entries marked MIT)
 

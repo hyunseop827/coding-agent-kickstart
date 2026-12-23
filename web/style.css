@@ -132,7 +132,7 @@ main{max-width:calc(var(--page) + 32px);margin:0 auto;padding:22px 16px 0}
 .intro p:not(.prompt-line)::before{content:"# ";content:"# "/"";color:var(--subtle)}
 /* Phones: the ZIP is for a computer. Only where the screen is narrow and pressed with a finger. */
 .phone-note{display:none}
-@media(max-width:760px) and (pointer:coarse){.intro p.phone-note{display:block;margin-top:8px;color:var(--yellow)}}
+@media(max-width:760px) and (pointer:coarse),(max-height:500px) and (pointer:coarse){.intro p.phone-note{display:block;margin-top:8px;color:var(--yellow)}}
 
 /* Layout. Two columns: the four steps; on the right 설정 진행 over the files, ZIP 다운로드 and the start guide, all moving
    with the page. Wide screens (below) give 설정 진행 a column of its own and narrow ones have one column. The document
