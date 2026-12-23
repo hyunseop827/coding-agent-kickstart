@@ -148,7 +148,7 @@ test('README for people new to it: what to prepare, how to merge a new ZIP witho
     // before they are gone. Windows: the copy comes before unpacking, and the folder to move from is the inner one.
     const merge=section(own,'설정 바꾸기');
     const steps=os==='windows'?'\n1. 열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 건너뜁니다). `AGENTS.md`·`CLAUDE.md`와 역할 문서도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.\n'
-      :'\n1. 열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. `AGENTS.md`·`CLAUDE.md`와 역할 문서는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. `PROJECT_CONTEXT.md`에 웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(os==='macos'?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```\n';
+      :'\n1. 열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. `AGENTS.md`·`CLAUDE.md`와 역할 문서는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. 이 폴더의 `PROJECT_CONTEXT.md`에 웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(os==='macos'?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```\n';
     assert.ok(merge.includes(steps),os);
     assert.ok(merge.endsWith('\n3. 복사해 둔 문서가 있으면 직접 고쳤던 내용을 새 문서에 옮겨 적고, `./workflow`를 다시 실행합니다.\n'));
     // A ZIP without Claude Code has no CLAUDE.md, but the next one can bring it over one the user wrote.

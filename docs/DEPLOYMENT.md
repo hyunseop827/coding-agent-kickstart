@@ -52,6 +52,7 @@ E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`�
 3. 새 주소에 지금 사이트가 보이는지(길면 2분), Settings → Build에 GitHub 연결이 남아 있는지 본다.
    - 새 주소가 안 열리면 이름이 저장됐는지부터 본다.
    - 이름이 `wrangler.jsonc`와 다르다는 알림이 보여도 그대로 둔다. 4번의 push 뒤에 같아진다.
+   - "Set up Worker Previews"는 누르지 않는다. main 배포와 상관없는 미리보기 방식을 바꾸는 것이고 [되돌릴 수 없다](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/).
    - 연결이 없으면 같은 화면의 Connect로 저장소와 `main`을 다시 연결하고 위 표의 값을 넣는다. 빌드는 그다음 push부터 돈다.
 4. 준비한 커밋을 push하고 아래 "배포 뒤 확인"을 새 주소로 한다.
 
@@ -80,6 +81,7 @@ git commit
 ```
 
 - 병합이 아닌 커밋이면 `-m 1`을 뺀다.
+- 첫 줄이 `docs/MVP_STATUS.md` 충돌로 멈춰도 그대로 둘째 줄로 간다. 커밋마다 고치는 문서라 거의 늘 충돌하고, 둘째 줄이 지금 것으로 풀어 준다. 둘째 줄에 없는 파일도 충돌하면 그 파일을 고쳐 `git add`한 뒤 셋째 줄을 한다.
 - 둘째 줄은 문서와 Worker 이름을 지금 것으로 둔다. 이유: 이름을 바꾼 병합을 통째로 되돌리면 이름과 주소도 옛것이 되고, 시험은 이것을 잡지 못한다.
 - 다시 내보낼 때는 고치기 전에 그 되돌리기 커밋부터 `git revert`한다. 이유: 같은 브랜치를 다시 병합해도 되돌린 변경은 돌아오지 않는다.
 - 위 명령은 저장소 사본에서 해 봤다(2026-12-24). Cloudflare에서 되돌리기는 해 보지 않았다. 근거: [Cloudflare 문서](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
