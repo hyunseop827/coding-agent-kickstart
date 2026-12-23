@@ -5,7 +5,7 @@
 ## 1. 제품
 
 - **한 문장:** 웹에서 작업 방식을 고르고 담당(AI 코딩 에이전트)마다 기본 작업 지침을 정하면, 받은 ZIP에서 명령 하나로 담당들이 바로 일을 시작하게 하는 도구. 사용자 간섭 없이 담당끼리 끝까지 일을 처리하게 하는 최종 목표(2단계)는 보류다.
-- **사용자:** 저장소 주인 혼자 쓴다(사이트 주소는 열려 있고 저장소는 비공개). 공개는 보류다.
+- **사용자:** 지금은 저장소 주인 혼자 쓴다. **지금 목표는 공개다(2026-12-23 사용자 결정):** 처음 온 사람이 혼자 쓸 수 있게 고친 뒤 사이트 주소를 알린다. 주소는 이미 열려 있고 저장소는 비공개다. 할 일과 순서는 `docs/MVP_STATUS.md` "공개 전에 할 일".
 - **이름:** "Workflow Studio"는 가제다.
 - **배포 주소:** <https://ai-workflow-studio.hs827.workers.dev/>
 
@@ -18,7 +18,7 @@
 | 3 | 대시보드(작업 진행률, 현재 진행 과정) | 보류 |
 | 4 | 웹에서 원격으로 지시 | 보류 |
 
-- **보류(2026-12-22 사용자 결정):** `docs/MVP_STATUS.md` "보류"에 적은 것(2~4단계, 공개 등)은 사용자가 다시 꺼낼 때까지 설계도 구현도 하지 않는다. 지금은 1단계를 쓰면서 불편한 것만 고친다. 이유: 혼자 쓰는 데는 1단계로 충분하다.
+- **보류(2026-12-22 사용자 결정):** `docs/MVP_STATUS.md` "보류"에 적은 것(2~4단계 등)은 사용자가 다시 꺼낼 때까지 설계도 구현도 하지 않는다. 지금은 공개 준비와 1단계의 불편한 것만 한다. 이유: 1단계만으로 쓸 수 있다.
 - **1단계 완료 기준:** `docs/MVP_STATUS.md`의 "남은 일"을 모두 마친 상태(macOS 실제 PC 확인과 템플릿 포함). Windows 실제 PC 확인은 공개 전에 한다(`docs/MVP_STATUS.md` "사용자가 할 확인", 사용자 결정. 이유: 지금은 Windows를 자주 쓰지 않음).
 - **담당 수:** 1~4명(A~D). 역할 이름은 정해져 있지 않다(예: 기획·설계·구현·리뷰).
 - **지원 CLI:** Claude Code, Codex. 다른 CLI는 나중에 검토.
@@ -107,7 +107,8 @@ web/index.html, web/style.css, web/theme.js, web/fonts/, web/stage1-*.mjs   1단
 scripts/                     빌드(export-static.mjs → dist/), 보안 헤더(site-headers.mjs)
 tests/                       단위 시험(Node 내장 모듈만)
 e2e/                         브라우저 E2E(별도 패키지, Playwright·axe-core 버전 고정)
-tools/real-cli/              실제 CLI 템플릿 확인 하네스(모델을 부름. 시험에는 resume-chain.mjs·draft-web.mjs·usage.mjs만 들어감)
+tools/real-cli/              실제 CLI 템플릿 확인 하네스(모델을 부름. 시험에는 resume-chain.mjs·usage.mjs만 들어감)
+tools/fonts/                 번들 글꼴 만들기(원본 TTF에서 쓰는 아이콘만 남긴 WOFF2)
 .github/workflows/ci.yml     CI: changes, test, e2e, windows, linux
 wrangler.jsonc               Cloudflare 정적 자산 배포 설정
 ```

@@ -1,22 +1,14 @@
-import {AGENT_IDS,AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT as TRUST_HINT,CLI_CHOICES,CONTEXT_MARKER,MODEL_PATTERN,OS_LABELS} from './stage1-config.mjs';
-import {isSafePrompt,IDENTITY_FLAGS,CODEX_IDENTITY_KEY} from './stage1-prompts.mjs';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT as TRUST_HINT,CONTEXT_MARKER,OS_LABELS} from './stage1-config.mjs';
 
 /** Stage-1 POSIX sh scripts (docs/STAGE1_DESIGN.md 6). The launcher embeds spec tokens only (agent
  * IDs, CLI names, model IDs, fixed ASCII prompts and identity text, and file paths); menu labels are
  * read from .workflow/start/menu.txt at run time and printed as they are. */
-export const POSIX_ENV_VARS=AGENT_SESSION_ENV_VARS;
 const sq=value=>"'"+value.replaceAll("'","'\\''")+"'";
 // String.raw cannot hold a bare `${`, so the sh source writes ${D}{x} for the sh expansion ${x}.
 const D='$';
-const DOC=/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-const docs=list=>Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOC.test(item));
-// The CLI's own instructions flag and its value (stage1-prompts.mjs identityArgs).
-const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
-
 /** What only the macOS launcher does: windows open with open(1) in the app ./workflow runs in (Ghostty, otherwise Terminal). */
 const MACOS={
-  uname:'Darwin',ext:'command',forget:'',rmMore:'',shellLine:'',windowSign:'',find:'',
-  get other(){return {uname:LINUX.uname,label:OS_LABELS.linux};},
+  uname:'Darwin',label:OS_LABELS.macos,ext:'command',forget:'',rmMore:'',shellLine:'',windowSign:'',find:'',
   top:String.raw`# The agent windows open in the app ./workflow runs in, read once before anything changes the environment:
 # Ghostty sets TERM_PROGRAM=ghostty; anything else (Terminal, tmux, an editor, iTerm2, none) gets Terminal.
 case ${D}{TERM_PROGRAM-} in ghostty) WINDOW_APP=Ghostty ;; *) WINDOW_APP=Terminal ;; esac
@@ -71,14 +63,13 @@ done
 /** What only the Linux launcher does: there is no open(1) and no one terminal app, so it looks for the app ./workflow
  * runs in, asks that app for a window in its own way and waits until the window script says it runs. */
 const LINUX={
-  uname:'Linux',ext:'sh',rmMore:' ".workflow/runtime/start/$1.opened"',
+  uname:'Linux',label:OS_LABELS.linux,ext:'sh',rmMore:' ".workflow/runtime/start/$1.opened"',
   forget:`# Every variable of this script, before the first one is set. The windows inherit this environment: one that the user
 # exported under the same name (MODEL, say) would reach the CLIs with the value it gets here.
 unset AGENTS CLAUDE_PATH CLI CLIS CODEX_PATH CONTEXT CR ENV_VARS FILES GIT GIT_PATH ID_FLAG ID_TEXT L1 L2 L3 L4 MARKER MODE
 unset MODEL OS_NAME P PICK Q ROOT SETUP SETUP_PROMPT T WINDOW_APP WINDOW_PROMPT absent answer arg c candidate d dir f failed
 unset id label lost n name opened path_line pid rest run stat title title_env tries workflow_file
 `,
-  get other(){return {uname:MACOS.uname,label:OS_LABELS.macos};},
   top:'',
   functions:String.raw`# Sets T to the command of the terminal app with this process or command name if it is installed, or to nothing.
 known_terminal(){
@@ -205,24 +196,12 @@ if [ -n "$failed" ]; then
 fi
 `,
 };
-function checked(spec){
-  const agents=spec?.agents;
-  const ok=['macos','linux'].includes(spec?.os)&&spec.contextMarker===CONTEXT_MARKER&&Array.isArray(agents)&&agents.length>=1&&agents.length<=4&&spec.hasMenu===(agents.length>1)
-    &&agents.every((agent,index)=>agent?.id===AGENT_IDS[index]&&CLI_CHOICES.includes(agent.cli)&&(agent.model===null||typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model))
-      &&identity(agent.cli,agent.identityArgs)&&isSafePrompt(agent.windowPrompt)&&docs(agent.documents?.window)
-      &&(agents.length>1?isSafePrompt(agent.setupPrompt)&&docs(agent.documents.setup):agent.setupPrompt===null&&agent.documents.setup===null));
-  if(!ok)throw new Error('Invalid stage-1 launcher spec.');
-  const files=['AGENTS.md',...new Set(agents.flatMap(agent=>[...agent.documents.window,...(agent.documents.setup??[])]).map(item=>'.workflow/'+item))];
-  if(spec.hasMenu)files.push('.workflow/start/menu.txt');
-  return {agents,multi:spec.hasMenu,files,clis:[...new Set(agents.map(agent=>agent.cli))]};
-}
-
 /** The macOS or Linux `workflow`: cd to its folder, arguments, OS, required files, CLIs, Git, project
  * context (setup session in this terminal), then one window per agent. MACOS and LINUX hold what differs:
  * finding the terminal app, opening a window in it and the texts around that. */
 export function posixLauncher(spec){
-  const {agents,multi,files,clis}=checked(spec),ids=agents.map(agent=>agent.id),claude=clis.includes('claude');
-  const label=OS_LABELS[spec.os],os=spec.os==='macos'?MACOS:LINUX;
+  const {agents,hasMenu:multi,clis,files}=spec,ids=agents.map(agent=>agent.id),claude=clis.includes('claude');
+  const [os,other]=spec.os==='macos'?[MACOS,LINUX]:[LINUX,MACOS],{label}=os;
   const loads=agents.map(agent=>`    ${agent.id}) CLI=${agent.cli} MODEL=${sq(agent.model??'')} ID_FLAG=${sq(agent.identityArgs[0])} ID_TEXT=${sq(agent.identityArgs[1])} WINDOW_PROMPT=${sq(agent.windowPrompt)}${multi?' SETUP_PROMPT='+sq(agent.setupPrompt):''} ;;`).join('\n');
   const picks=agents.map((agent,index)=>`      ${index?'':"''|"}${index+1}|${agent.id}|${agent.id.toLowerCase()}) PICK=${agent.id} ;;`).join('\n');
   const setup=multi?String.raw`
@@ -289,7 +268,7 @@ MARKER=${sq(CONTEXT_MARKER)}
 AGENTS='${ids.join(' ')}'
 CLIS='${clis.join(' ')}'
 FILES='${files.join(' ')}'
-ENV_VARS='${POSIX_ENV_VARS.join(' ')}'
+ENV_VARS='${AGENT_SESSION_ENV_VARS.join(' ')}'
 ${os.top}
 load_agent(){
   case $1 in
@@ -413,7 +392,7 @@ OS_NAME=$(uname -s 2>/dev/null) || OS_NAME=
 case $OS_NAME in
   ${os.uname}) ;;
   MINGW*|MSYS*|CYGWIN*) warn '이 ZIP은 ${label}용입니다. 웹에서 Windows를 골라 다시 받으세요.'; exit 1 ;;
-  ${os.other.uname}) warn '이 ZIP은 ${label}용입니다. 웹에서 ${os.other.label}를 골라 다시 받으세요.'; exit 1 ;;
+  ${other.uname}) warn '이 ZIP은 ${label}용입니다. 웹에서 ${other.label}를 골라 다시 받으세요.'; exit 1 ;;
   *) warn "이 ZIP은 ${label}용입니다. 이 OS(${D}{OS_NAME:-알 수 없음})에서는 실행할 수 없습니다."; exit 1 ;;
 esac
 

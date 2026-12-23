@@ -2,11 +2,10 @@
 // Hidden check for the discount fixture: clones each run's remote main and compares applyDiscount with the exact
 // value floor(price * (100 - rate) / 100), computed with BigInt from the rate's decimal text. The agents never see it.
 //   node check-discount.mjs RUN_DIR [RUN_DIR ...]
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { inClone } from './checks.mjs';
 
 function exact(price, rate) {
   const [i, f = ''] = String(rate).split('.');
@@ -15,13 +14,10 @@ function exact(price, rate) {
 }
 const same = (got, want) => (typeof got === 'bigint' || Number.isInteger(got)) && BigInt(got) === want;
 
-for (const run of process.argv.slice(2)) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-discount-'));
-  const clone = spawnSync('git', ['clone', '-q', path.join(run, 'remote.git'), path.join(tmp, 'c')], { encoding: 'utf8' });
-  if (clone.status !== 0) { console.log(JSON.stringify({ run: path.basename(run), error: 'clone failed: ' + (clone.error?.message ?? clone.stderr.trim()) })); fs.rmSync(tmp, { recursive: true, force: true }); continue; }
-  const file = path.join(tmp, 'c', 'src', 'price.mjs');
+for (const run of process.argv.slice(2)) console.log(JSON.stringify({ run: path.basename(run), ...await inClone(path.join(run, 'remote.git'), null, async dir => {
+  const file = path.join(dir, 'src', 'price.mjs');
   const mod = fs.existsSync(file) ? await import(pathToFileURL(file).href) : {};
-  if (typeof mod.applyDiscount !== 'function') { console.log(JSON.stringify({ run: path.basename(run), merged: false })); fs.rmSync(tmp, { recursive: true, force: true }); continue; }
+  if (typeof mod.applyDiscount !== 'function') return { merged: false };
   const call = (p, r) => { try { return mod.applyDiscount(p, r); } catch (e) { return 'throws ' + e.name; } };
   // Prices 0..2000 and rates 0..99.96 in 0.07 steps plus 100 (two decimals) catch the usual one-won floating-point error.
   let wrong = 0, total = 0, example = null;
@@ -31,7 +27,6 @@ for (const run of process.argv.slice(2)) {
   }
   const large = [[Number.MAX_SAFE_INTEGER, 50], [Number.MAX_SAFE_INTEGER, 10], [9007199254740990, 0]]
     .map(([p, r]) => ({ input: [p, r], ok: same(call(p, r), exact(p, r)) }));
-  const changelog = fs.readFileSync(path.join(tmp, 'c', 'CHANGELOG.md'), 'utf8');
-  console.log(JSON.stringify({ run: path.basename(run), merged: true, grid: { wrong, total, example }, large, changelogUpdated: changelog.split('\n').filter(l => l.startsWith('- ')).length > 1 }));
-  fs.rmSync(tmp, { recursive: true, force: true });
-}
+  const changelog = fs.readFileSync(path.join(dir, 'CHANGELOG.md'), 'utf8');
+  return { merged: true, grid: { wrong, total, example }, large, changelogUpdated: changelog.split('\n').filter(l => l.startsWith('- ')).length > 1 };
+}, message => ({ error: 'clone failed: ' + message })) }));

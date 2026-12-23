@@ -5,6 +5,44 @@ Nerd Fonts v3.4.0; JetBrains Mono 2.304.
 
 https://github.com/ryanoasis/nerd-fonts/tree/v3.4.0/patched-fonts/JetBrainsMono
 
-These are the unmodified NoLigatures/Regular and NoLigatures/Bold TTF files.
+These are the NoLigatures/Regular and NoLigatures/Bold TTF files, changed in two ways:
+the icons this page does not use and the few characters above U+FFFF are left out,
+and the format is WOFF2.
+SHA-256 of the original files:
+d83b3639f2a78e6d6da2cc2a7de4c2fc6817819a2199a6213790b3f7573710d1  JetBrainsMonoNLNerdFontMono-Regular.ttf
+100877cb3c17f18e45108b6e769abaf8b7129b3b678fd0ce0908d966d35d1846  JetBrainsMonoNLNerdFontMono-Bold.ttf
 The bundled OFL.txt is the upstream SIL Open Font License.
 Korean characters use the installed system font fallback.
+
+The icons and some symbols in these files come from the sets Nerd Fonts adds:
+- Font Awesome Free: Fonticons, Inc. (https://fontawesome.com), CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), made into font glyphs by Nerd Fonts
+- Powerline: Copyright 2013 Kim Silkebækken and other contributors, MIT
+- Powerline Extra Symbols: Copyright (c) 2016 Ryan L McIntyre, MIT
+- Octicons: Copyright (c) 2023 GitHub Inc., MIT
+- IEC Power Symbols: Copyright (c) 2013 Joe Loughry, MIT
+
+# Colours and the penguin
+
+The colours are those of Catppuccin: Copyright (c) 2021 Catppuccin, MIT.
+The penguin is drawn after Tux by Larry Ewing.
+
+# MIT License (for the entries marked MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

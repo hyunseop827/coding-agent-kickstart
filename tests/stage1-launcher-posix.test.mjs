@@ -4,22 +4,15 @@ import {mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unlinkSync,real
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
-import {resolveStage1,CONTEXT_MARKER} from '../web/stage1-config.mjs';
+import {resolveStage1,CONTEXT_MARKER,CLAUDE_TRUST_HINT,AGENT_SESSION_ENV_VARS} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
-import {posixLauncher,posixWindowsStub,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
-import {CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
-import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runLauncher,runInTerminal,terminalSkipReason,RECORDED_ENV} from './stage1-posix-fixture.mjs';
+import {posixLauncher,posixWindowsStub} from '../web/stage1-launcher-posix.mjs';
+import {sq,tempDir,stage1State,writeProject,parsePlan,tree,makeStubs,copyStub,calls,of,baseEnv,runLauncher,runInTerminal,terminalSkipReason,assertWrongOs,skip,SHELLS,shellName,DIRTY,RECORDED_ENV} from './stage1-posix-fixture.mjs';
 import {CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // The real macOS `workflow` from buildStage1Files, run with a stub bin directory as its whole PATH (no
 // Node.js) and a temp HOME. Fake open only records its arguments, so no Terminal or Ghostty window is opened.
-const skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
-const ttySkip=POSIX?terminalSkipReason()??false:skip;
-const DASH=hostTool('dash'),BASH=hostTool('bash'),ZSH=hostTool('zsh');
-// Shells for the flows where shells differ (traps, read, redirections): the shebang /bin/sh, then dash,
-// bash and zsh (the macOS login shell, for "zsh workflow"; the launcher switches it to sh emulation).
-const SHELLS=[null,...[DASH,BASH,ZSH].filter(Boolean)];
-const shellName=shell=>shell?path.basename(shell):'/bin/sh';
+const ttySkip=skip||(terminalSkipReason()??false);
 
 const LANGUAGE='Respond to the user in the language of the project documents.';
 const PROMPT={
@@ -33,22 +26,23 @@ const IDENTITY=(cli,id)=>{
   const text=`You are workflow agent ${id} in this project folder. Follow AGENTS.md as agent ${id}. Your role document is .workflow/agents/${id}.md.`;
   return cli==='claude'?['--append-system-prompt',text]:['-c','developer_instructions='+text];
 };
-// Every variable the launcher removes, plus TERM=dumb (removed) and KEEP_ME (kept).
-const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
-const CLEAN=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['GIT_EDITOR','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
+const CLEAN=Object.fromEntries([...AGENT_SESSION_ENV_VARS.map(name=>[name,'<unset>']),['TERM','<unset>'],['GIT_EDITOR','<unset>'],['KEEP_ME','kept'],['CLAUDE_CODE_DISABLE_TERMINAL_TITLE','<unset>']]);
 // A Claude Code window also gets CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1, so Claude Code keeps the 'Workflow <X>' title.
 const windowEnv=cli=>({...CLEAN,CLAUDE_CODE_DISABLE_TERMINAL_TITLE:cli==='claude'?'1':'<unset>'});
 
-function project(t,{state={},stubs={},parent='p'}={}){
+function project(t,{state={},stubs={},parent='p',repo=false}={}){
   const dir=tempDir(t),base=path.join(dir,parent);
   mkdirSync(base,{recursive:true});
   const {root}=writeProject(base,stage1State(state));
   const {bin,log,survived,shell}=makeStubs(path.join(dir,'stubs'),stubs);
   const home=path.join(dir,'home');mkdirSync(home);
+  if(repo)mkdirSync(path.join(root,'.git'));
   return {dir,root,real:realpathSync(root),bin,log,survived,shell,home,env:baseEnv(bin,home)};
 }
 const plan=text=>text.trimEnd().split('\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]);
-const of=(log,tool)=>calls(log).filter(item=>item.tool===tool);
+const dryPlan=(s,env=s.env)=>parsePlan(runLauncher(s.root,{args:['--dry-run'],env}).stdout);
+// The names open got, for the last `count` calls; the stub shell adds its own PWD, SHLVL and _.
+const openEnv=(s,count)=>readFileSync(s.log,'utf8').split('---\n').filter(text=>text.startsWith('tool=open\n')).slice(-count).map(text=>text.split('\n').filter(line=>line.startsWith('envline=')).map(line=>line.slice(8,line.indexOf('=',8))).filter(name=>!['PWD','SHLVL','_','OLDPWD'].includes(name)).sort());
 const commandPath=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.command');
 // The end of a .command: the CLI as a child under an empty INT handler. Status 0 (/exit, /quit) ends the
 // script, so the window closes; any other status prints the notice and starts the user's shell.
@@ -74,7 +68,7 @@ function insideGit(dir){
 const gitSkip=skip||(insideGit(realpathSync(os.tmpdir()))&&'the temp directory is inside a Git repository');
 const ttyGitSkip=ttySkip||gitSkip;
 
-test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh with LF and call commands by name',()=>{
+test('both scripts are POSIX sh with LF and call commands by name',()=>{
   const spec=buildStage1Spec(resolveStage1(stage1State({count:3,models:['claude-opus-4[1m]','','gpt-5.1:high']})));
   const solo=buildStage1Spec(resolveStage1(stage1State({count:1})));
   for(const script of [posixLauncher(spec),posixLauncher(solo),posixWindowsStub()]){
@@ -84,20 +78,11 @@ test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh wit
     const absolute=new Set([...script.matchAll(/(?<![\w.$-])\/(?:usr|bin|sbin|opt|Library)\/[\w./-]*/g)].map(match=>match[0]));
     assert.ok([...absolute].every(item=>['/bin/sh','/usr/bin/git'].includes(item)),[...absolute].join(' '));
   }
-  const edit=(index,change)=>({...spec,agents:spec.agents.map((agent,position)=>position===index?{...agent,...change}:agent)});
-  for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'},{...spec.agents[0],id:'E'}]},
-    edit(1,{model:"x' ; touch pwned ; '"}),edit(0,{windowPrompt:'Read $(touch pwned)'}),edit(0,{setupPrompt:null}),edit(0,{id:'B'}),edit(0,{cli:'sh'}),
-    edit(0,{documents:{...spec.agents[0].documents,window:['../outside.md']}}),edit(0,{documents:{...spec.agents[0].documents,setup:['a b.md']}}),
-    // The identity arguments: the CLI's own flag, safe text, and for Codex the developer_instructions key.
-    edit(0,{identityArgs:null}),edit(0,{identityArgs:['-c',spec.agents[0].identityArgs[1]]}),edit(0,{identityArgs:[spec.agents[0].identityArgs[0],"You are A' ; touch pwned ; '"]}),
-    edit(1,{identityArgs:['-c','model=x']}),edit(1,{identityArgs:[...spec.agents[1].identityArgs,'extra']}),
-    {...solo,hasMenu:true},{...solo,agents:[{...solo.agents[0],setupPrompt:PROMPT.codexSetup("A")}]},null,undefined])
-    assert.throws(()=>posixLauncher(broken),/Invalid stage-1 launcher spec/);
 });
 
-test('the scripts pass sh -n and, where installed, dash -n',{skip},()=>{
+test('the scripts pass sh -n and, where installed, dash, bash and zsh -n',{skip},()=>{
   const scripts=[posixWindowsStub(),...[1,2,3,4].map(count=>posixLauncher(buildStage1Spec(resolveStage1(stage1State({count,clis:['codex','claude','codex','claude']})))))];
-  for(const shell of ['/bin/sh',...(DASH?[DASH]:[])])for(const script of scripts){
+  for(const shell of ['/bin/sh',...SHELLS.filter(Boolean)])for(const script of scripts){
     const result=spawnSync(shell,['-n'],{input:script,encoding:'utf8'});
     assert.equal(result.status,0,shell+': '+result.stderr);
   }
@@ -150,20 +135,13 @@ test('--help works before the OS check; an unknown argument stops with exit 2 an
 
 test('OS check: only Darwin goes on; Git Bash, Linux and others stop with exit 1 before any other step',{skip},t=>{
   const s=project(t);
-  const before=tree(s.root);
-  for(const [uname,message] of [
+  assertWrongOs(s,options=>runLauncher(s.root,options),[
     ['MINGW64_NT-10.0-26100','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['MSYS_NT-10.0','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['CYGWIN_NT-10.0','이 ZIP은 macOS용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['Linux','이 ZIP은 macOS용입니다. 웹에서 Linux를 골라 다시 받으세요.'],
     ['FreeBSD','이 ZIP은 macOS용입니다. 이 OS(FreeBSD)에서는 실행할 수 없습니다.'],
-  ])for(const args of [[],['--dry-run']]){
-    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname+args.length),{uname});
-    const result=runLauncher(s.root,{args,env:baseEnv(stubs.bin,s.home)});
-    assert.deepEqual([result.status,result.stdout,result.stderr],[1,'',message+'\n'],uname);
-    assert.deepEqual(calls(stubs.log),[]);
-  }
-  assert.deepEqual(tree(s.root),before);
+  ]);
 });
 
 test('--dry-run prints the plan for 1-4 agents, CLI mixes and model IDs, and writes or runs nothing',{skip:gitSkip},t=>{
@@ -220,29 +198,23 @@ test('missing CLIs are all reported and nothing is opened; claude is also found 
     assert.deepEqual(calls(s.log),[]);
     assert.ok(!existsSync(path.join(s.root,'.workflow/runtime')));
   }
-  // The native installer puts claude in ~/.local/bin, which a fresh shell may not have on PATH.
-  const s=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
-  const local=path.join(s.home,'.local/bin/claude');
-  mkdirSync(path.dirname(local),{recursive:true});
-  const {bin}=makeStubs(path.join(s.dir,'cli-source'),{clis:['claude']});
-  writeFileSync(local,readFileSync(path.join(bin,'claude')));chmodSync(local,0o755);
-  assert.ok(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout).some(([key,value])=>key==='path.claude'&&value===local));
-  assert.equal(runLauncher(s.root,{env:s.env}).status,0);
-  assert.equal(commandTail(readFileSync(commandPath(s.real,'A'),'utf8')).cli,[local,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
-  // The older local install (~/.claude/local/claude) is often only a shell alias, which sh never sees.
-  const older=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});
-  const legacy=path.join(older.home,'.claude/local/claude');
-  mkdirSync(path.dirname(legacy),{recursive:true});
-  writeFileSync(legacy,readFileSync(path.join(bin,'claude')));chmodSync(legacy,0o755);
-  assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy);
-  assert.equal(runLauncher(older.root,{env:older.env}).status,0);
-  assert.equal(commandTail(readFileSync(commandPath(older.real,'A'),'utf8')).cli,[legacy,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
+  // The native installer puts claude in ~/.local/bin, which a fresh shell may not have on PATH; the older local
+  // install (~/.claude/local/claude) is often only a shell alias, which sh never sees.
+  const claude=path.join(makeStubs(path.join(tempDir(t),'cli-source'),{clis:['claude']}).bin,'claude');
+  let s,file;
+  for(const place of ['.local/bin/claude','.claude/local/claude']){
+    s=project(t,{state:{count:1,clis:['claude'],context:'설명'},stubs:{clis:[]}});file=path.join(s.home,place);
+    mkdirSync(path.dirname(file),{recursive:true});copyStub(claude,file);
+    assert.equal(dryPlan(s)['path.claude'],file);
+    assert.equal(runLauncher(s.root,{env:s.env}).status,0);
+    assert.equal(commandTail(readFileSync(commandPath(s.real,'A'),'utf8')).cli,[file,...IDENTITY('claude','A'),PROMPT.claudeWindow('A')].map(sq).join(' '));
+  }
   // ~/.local/bin comes first; a non-executable file does not count.
-  const first=path.join(older.home,'.local/bin/claude');
+  const first=path.join(s.home,'.local/bin/claude');
   mkdirSync(path.dirname(first),{recursive:true});writeFileSync(first,'#!/bin/sh\n');
-  assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],legacy,'not executable');
+  assert.equal(dryPlan(s)['path.claude'],file,'not executable');
   chmodSync(first,0o755);
-  assert.equal(Object.fromEntries(plan(runLauncher(older.root,{args:['--dry-run'],env:older.env}).stdout))['path.claude'],first);
+  assert.equal(dryPlan(s)['path.claude'],first);
 });
 
 test('the marker anywhere in PROJECT_CONTEXT.md means an empty description, the same cases as launch.ps1',{skip:gitSkip},t=>{
@@ -252,13 +224,13 @@ test('the marker anywhere in PROJECT_CONTEXT.md means an empty description, the 
     for(const shell of SHELLS){
       const result=runLauncher(s.root,{shell,args:['--dry-run'],env:s.env});
       assert.equal(result.status,0,result.stderr);
-      assert.equal(Object.fromEntries(plan(result.stdout)).context,expected,shellName(shell)+' '+JSON.stringify(text));
+      assert.equal(parsePlan(result.stdout).context,expected,shellName(shell)+' '+JSON.stringify(text));
     }
   }
 });
 
 test('Git without a terminal: repository, declined marker and missing Git are detected without asking',{skip:gitSkip},t=>{
-  const gitOf=s=>Object.fromEntries(plan(runLauncher(s.root,{args:['--dry-run'],env:s.env}).stdout)).git;
+  const gitOf=s=>dryPlan(s).git;
   const s=project(t,{state:{count:1,context:'설명'}});
   assert.equal(gitOf(s),'not-repo');
   let result=runLauncher(s.root,{env:s.env});
@@ -288,7 +260,7 @@ test('/usr/bin/git counts as missing while xcode-select -p fails, so the install
     const env={...s.env,PATH:s.bin+':/usr/bin'};
     const result=runLauncher(s.root,{args:['--dry-run'],env});
     assert.equal(result.status,0,result.stderr);
-    assert.equal(Object.fromEntries(plan(result.stdout)).git,xcode?'not-repo':'missing');
+    assert.equal(parsePlan(result.stdout).git,xcode?'not-repo':'missing');
     assert.deepEqual(calls(s.log).map(({tool,args})=>[tool,args]),[['xcode-select',['-p']]]);
   }
 });
@@ -308,10 +280,8 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
   // Real-CLI check, 2026-10-17: a Terminal started from an agent session passed CLAUDE_CODE_CHILD_SESSION
   // on to the Claude Code window, which then saved no transcript.
   for(const call of of(s.log,'open'))assert.deepEqual(call.env,Object.fromEntries(RECORDED_ENV.map(name=>[name,'<unset>'])),'open runs with env -i');
-  // Only PATH goes along (launchd gives a newly started app HOME, USER, SHELL, TMPDIR; Terminal sets LANG);
-  // the stub shell adds its own PWD, SHLVL and _.
-  const openEnv=readFileSync(s.log,'utf8').split('---\n').filter(text=>text.startsWith('tool=open\n')).map(text=>text.split('\n').filter(line=>line.startsWith('envline=')).map(line=>line.slice(8,line.indexOf('=',8))).filter(name=>!['PWD','SHLVL','_','OLDPWD'].includes(name)).sort());
-  assert.deepEqual(openEnv,[['PATH'],['PATH'],['PATH']]);
+  // Only PATH goes along (launchd gives a newly started app HOME, USER, SHELL, TMPDIR; Terminal sets LANG).
+  assert.deepEqual(openEnv(s,3),[['PATH'],['PATH'],['PATH']]);
   assert.ok(result.stdout.trimEnd().endsWith(CLAUDE_TRUST_HINT),'a Claude Code window: the trust hint ends the summary');
   assert.deepEqual(added(before,tree(s.root)),['.workflow/runtime/','.workflow/runtime/start/',...['A','B','C'].map(id=>`.workflow/runtime/start/${id}.command`)],'runtime files only');
   const expected={A:[...IDENTITY('claude','A'),'--model','claude-opus-4[1m]',PROMPT.claudeWindow('A')],B:[...IDENTITY('codex','B'),PROMPT.codexWindow('B')],C:[...IDENTITY('codex','C'),'--model','openai/gpt-5.1:high',PROMPT.codexWindow('C')]};
@@ -406,8 +376,7 @@ test('the windows open in the app ./workflow runs in: Ghostty for TERM_PROGRAM=g
     assert.deepEqual(opens.map(({tool,args,cwd})=>[tool,args,cwd]),['A','B'].map(id=>['open',['-a',app,commandPath(s.real,id)],s.real]),label);
     // The same env -i for both apps: no agent-session marker and no TERM_PROGRAM reach open.
     for(const call of opens)assert.deepEqual(call.env,Object.fromEntries(RECORDED_ENV.map(name=>[name,'<unset>'])),label);
-    const openEnv=readFileSync(s.log,'utf8').split('---\n').filter(text=>text.startsWith('tool=open\n')).slice(-2).map(text=>text.split('\n').filter(line=>line.startsWith('envline=')).map(line=>line.slice(8,line.indexOf('=',8))).filter(name=>!['PWD','SHLVL','_','OLDPWD'].includes(name)).sort());
-    assert.deepEqual(openEnv,[['PATH'],['PATH']],label);
+    assert.deepEqual(openEnv(s,2),[['PATH'],['PATH']],label);
     assert.doesNotMatch(result.stdout+result.stderr,/Terminal 창|Ghostty 창/,label);
     // Ghostty asks before it runs each file (Ghostty 1.3.1): said once, just before the windows open.
     assert.equal(result.stdout.split(ALLOW).length-1,app==='Ghostty'?1:0,label);
@@ -422,7 +391,7 @@ test('the windows open in the app ./workflow runs in: Ghostty for TERM_PROGRAM=g
       const result=spawnSync(shell??'/bin/sh',[...flags,'workflow','--dry-run'],{cwd:s.root,env,encoding:'utf8',timeout:20000});
       assert.equal(result.status,0,`${name} ${flags}: ${result.stderr}`);
       assert.equal(result.stderr,'',`${name} ${flags}`);
-      assert.equal(Object.fromEntries(plan(result.stdout)).terminal,app,`${name} ${flags}`);
+      assert.equal(parsePlan(result.stdout).terminal,app,`${name} ${flags}`);
     }
     const before=calls(s.log).length;
     const run=spawnSync(shell??'/bin/sh',['-u','workflow'],{cwd:s.root,env:bare,encoding:'utf8',timeout:20000});
@@ -439,7 +408,7 @@ test('a folder path with non-ASCII text opens Terminal even from Ghostty, which 
     const env={...s.env,TERM_PROGRAM:'ghostty'};
     const dry=runLauncher(s.root,{args:['--dry-run'],env});
     assert.equal(dry.status,0,dry.stderr);
-    assert.equal(Object.fromEntries(plan(dry.stdout)).terminal,'Terminal',s.real);
+    assert.equal(parsePlan(dry.stdout).terminal,'Terminal',s.real);
     const result=runLauncher(s.root,{env});
     assert.equal(result.status,0,result.stderr);
     assert.deepEqual(of(s.log,'open').map(({args})=>args),['A','B'].map(id=>['-a','Terminal',commandPath(s.real,id)]));
@@ -460,7 +429,7 @@ test('a .command keeps the PATH ./workflow found the CLI with, for a CLI started
   const npm=path.join(s.dir,'npm bin'),node=path.join(s.dir,"node 'bin'");
   mkdirSync(npm);mkdirSync(node);
   // The fake codex (it records to the same log) moves out of the stub folder and gets an env shebang.
-  writeFileSync(path.join(npm,'codex'),readFileSync(path.join(s.bin,'codex'),'utf8').replace(/^#!\/bin\/sh\n/,'#!/usr/bin/env fakenode\n'));
+  writeFileSync(path.join(npm,'codex'),'#!/usr/bin/env fakenode\n'+readFileSync(path.join(s.bin,'codex.stub'),'utf8'));
   chmodSync(path.join(npm,'codex'),0o755);unlinkSync(path.join(s.bin,'codex'));
   writeFileSync(path.join(node,'fakenode'),'#!/bin/sh\nexec /bin/sh "$@"\n');chmodSync(path.join(node,'fakenode'),0o755);
   const launcherPath=[s.bin,npm,node].join(':');
@@ -555,7 +524,7 @@ test('a hostile project path (spaces, quotes, ’, $, backticks, ;&, Korean) rea
   const s=project(t,{parent,state:{name,count:2,clis:['claude','codex'],models:['claude-opus-4[1m]',''],context:'설명'},stubs:{windowStatus:1}});
   assert.ok(s.real.endsWith(path.join(parent,name)));
   const dry=runLauncher(s.root,{args:['--dry-run'],env:s.env});
-  assert.equal(Object.fromEntries(plan(dry.stdout)).root,s.real);
+  assert.equal(parsePlan(dry.stdout).root,s.real);
   for(const shell of SHELLS){
     const result=runLauncher(s.root,{shell,env:s.env});
     assert.equal(result.status,0,shellName(shell)+': '+result.stderr);
@@ -648,8 +617,7 @@ test('a decline marker that cannot be written is only a warning, in every shell'
 });
 
 test('one agent with an empty context: no question, its window does the setup',{skip:ttySkip},t=>{
-  const s=project(t,{state:{count:1,clis:['codex']}});
-  mkdirSync(path.join(s.root,'.git'));
+  const s=project(t,{repo:true,state:{count:1,clis:['codex']}});
   const {status,output}=tty(s);
   assert.equal(status,0,output);
   assert.doesNotMatch(output,/누구와 정리할까요|번호를 고르세요/);
@@ -662,8 +630,7 @@ test('two to four agents with an empty context: the menu from menu.txt, then the
   const roles=['$(touch pwned) `touch pwned2` 설계','a;b&c|d ’‘ 구현',"it's 리뷰 %PATH% !x!",'`touch pwned` 테스트 ^%x%'];
   for(const shell of SHELLS)for(const [count,input,pick] of [[2,'2\n','B'],[3,'\n','A'],[3,'c\n','C'],[4,'4\n','D'],[4,'d\n','D']]){
     const label=`${shellName(shell)} ${count} ${JSON.stringify(input)}`;
-    const s=project(t,{state:{count,clis:['claude','codex','codex','claude'],models:['claude-opus-4[1m]','gpt-5.1:high','','sonnet'],roles}});
-    mkdirSync(path.join(s.root,'.git'));
+    const s=project(t,{repo:true,state:{count,clis:['claude','codex','codex','claude'],models:['claude-opus-4[1m]','gpt-5.1:high','','sonnet'],roles}});
     const {status,output}=tty(s,{shell,input,env:DIRTY});
     assert.equal(status,0,label+'\n'+output);
     const menu=readFileSync(path.join(s.root,'.workflow/start/menu.txt'),'utf8').trimEnd().split('\n');
@@ -683,8 +650,7 @@ test('two to four agents with an empty context: the menu from menu.txt, then the
 
 test('the menu asks again on bad input and cancels after three tries or on EOF, opening nothing',{skip:ttySkip},t=>{
   for(const [input,tries] of [['x\n9\nD\n',3],['0\n\x04',1],['\x04',0]]){
-    const s=project(t,{state:{count:2}});
-    mkdirSync(path.join(s.root,'.git'));
+    const s=project(t,{repo:true,state:{count:2}});
     const {status,output}=tty(s,{input});
     assert.equal(status,1,output);
     assert.equal(output.split('1~2 중에서 번호를 고르세요.').length-1,tries,JSON.stringify(input));
@@ -698,8 +664,7 @@ test('the menu asks again on bad input and cancels after three tries or on EOF, 
 test('a context still empty after the setup asks [y/N]; Ctrl+C in the setup CLI does not stop the launcher',{skip:ttySkip},t=>{
   const QUESTION='프로젝트 설명이 아직 비어 있습니다. 그대로 작업 창을 열까요? [y/N] ';
   for(const [input,opens] of [['1\ny\n',true],['1\n\n',false],['1\nn\n',false],['1\n\x04',false]]){
-    const s=project(t,{state:{count:2},stubs:{setup:'none'}});
-    mkdirSync(path.join(s.root,'.git'));
+    const s=project(t,{repo:true,state:{count:2},stubs:{setup:'none'}});
     const {status,output}=tty(s,{input});
     assert.ok(output.includes(QUESTION),output);
     assert.equal(status,opens?0:1,JSON.stringify(input)+'\n'+output);
@@ -709,8 +674,7 @@ test('a context still empty after the setup asks [y/N]; Ctrl+C in the setup CLI 
   // The fake CLI sends SIGINT to its whole process group, as Ctrl+C in a terminal does. The launcher's empty
   // handler keeps it alive, while the CLI still gets the default action (an ignored SIGINT would survive exec).
   for(const shell of SHELLS){
-    const s=project(t,{state:{count:2},stubs:{setup:'sigint'}});
-    mkdirSync(path.join(s.root,'.git'));
+    const s=project(t,{repo:true,state:{count:2},stubs:{setup:'sigint'}});
     const {status,output}=tty(s,{shell,input:'\ny\n'});
     assert.equal(status,0,shellName(shell)+'\n'+output);
     assert.ok(output.includes(QUESTION));
@@ -720,8 +684,7 @@ test('a context still empty after the setup asks [y/N]; Ctrl+C in the setup CLI 
 });
 
 test('a filled context opens the windows without the menu',{skip:ttySkip},t=>{
-  const s=project(t,{state:{count:3,context:'이미 쓴 설명'}});
-  mkdirSync(path.join(s.root,'.git'));
+  const s=project(t,{repo:true,state:{count:3,context:'이미 쓴 설명'}});
   const {status,output}=tty(s);
   assert.equal(status,0,output);
   assert.doesNotMatch(output,/누구와 정리할까요/);

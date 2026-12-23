@@ -4,22 +4,16 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,statSync,unl
 import {spawn,spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import {resolveStage1,CLAUDE_TRUST_HINT} from '../web/stage1-config.mjs';
+import {resolveStage1,CLAUDE_TRUST_HINT,AGENT_SESSION_ENV_VARS} from '../web/stage1-config.mjs';
 import {buildStage1Spec} from '../web/stage1-package.mjs';
-import {posixLauncher,POSIX_ENV_VARS} from '../web/stage1-launcher-posix.mjs';
-import {POSIX,sq,hostTool,tempDir,stage1State,writeProject,tree,makeStubs,calls,baseEnv,runInTerminal,terminalSkipReason} from './stage1-posix-fixture.mjs';
+import {posixLauncher} from '../web/stage1-launcher-posix.mjs';
+import {sq,hostTool,tempDir,stage1State,writeProject,parsePlan as plan,tree,makeStubs,calls,of,baseEnv,runInTerminal,terminalSkipReason,assertWrongOs,skip,SHELLS,shellName,DIRTY} from './stage1-posix-fixture.mjs';
 
 // The Linux `workflow` from buildStage1Files. What it shares with the macOS one (arguments, required files, CLIs, Git,
 // the setup menu) is tested in tests/stage1-launcher-posix.test.mjs; here is what differs: finding the terminal app,
 // asking it for a window and checking that the window runs. The apps are fakes, and so is the process tree: the test
 // copy of the script reads a temp folder instead of /proc, so everything but the last test also runs on macOS.
-const skip=POSIX?false:'the POSIX launcher needs a POSIX shell';
-const ttySkip=POSIX?terminalSkipReason()??false:skip;
-const SHELLS=[null,...['dash','bash','zsh'].map(hostTool).filter(Boolean)];
-const shellName=shell=>shell?path.basename(shell):'/bin/sh';
-const DIRTY=Object.fromEntries([...POSIX_ENV_VARS.map(name=>[name,'from-parent']),['TERM','dumb'],['GIT_EDITOR','true'],['KEEP_ME','kept']]);
-const plan=text=>Object.fromEntries(text.trimEnd().split('\n').map(line=>[line.slice(0,line.indexOf('=')),line.slice(line.indexOf('=')+1)]));
-const of=(log,tool)=>calls(log).filter(item=>item.tool===tool);
+const ttySkip=skip||(terminalSkipReason()??false);
 const windowFile=(real,id)=>path.join(real,'.workflow/runtime/start',id+'.sh');
 const byHand=(real,ids)=>'담당마다 새 터미널 창이나 탭을 열고 그 담당의 명령을 실행하세요:\n'+ids.map(id=>`  sh ${sq(windowFile(real,id))}\n`).join('');
 
@@ -89,7 +83,7 @@ const terminalOf=(s,options={})=>{
 };
 const all=kind=>Object.fromEntries(FALLBACK.map(name=>[name,kind]));
 
-test('the Linux script: a valid Linux spec only, POSIX sh, no absolute path but /bin/sh and /proc, nothing of macOS',{skip},()=>{
+test('the Linux script: POSIX sh, no absolute path but /bin/sh and /proc, nothing of macOS',{skip},()=>{
   for(const count of [1,2,3,4]){
     const spec=buildStage1Spec(resolveStage1(stage1State({os:'linux',count,clis:['codex','claude','codex','claude']}))),script=posixLauncher(spec);
     assert.ok(script.startsWith('#!/bin/sh\n'));
@@ -101,23 +95,16 @@ test('the Linux script: a valid Linux spec only, POSIX sh, no absolute path but 
       const result=spawnSync(shell,['-n'],{input:script,encoding:'utf8'});
       assert.equal(result.status,0,shell+': '+result.stderr);
     }
-    assert.throws(()=>posixLauncher({...spec,os:'windows'}),/Invalid stage-1 launcher spec/);
   }
 });
 
 test('OS check: only Linux goes on; the others are told which OS to choose, before any other step',{skip},t=>{
-  const s=project(t),before=tree(s.root);
-  for(const [uname,message] of [
+  const s=project(t);
+  assertWrongOs(s,options=>run(s,options),[
     ['Darwin','이 ZIP은 Linux용입니다. 웹에서 macOS를 골라 다시 받으세요.'],
     ['MINGW64_NT-10.0-26100','이 ZIP은 Linux용입니다. 웹에서 Windows를 골라 다시 받으세요.'],
     ['FreeBSD','이 ZIP은 Linux용입니다. 이 OS(FreeBSD)에서는 실행할 수 없습니다.'],
-  ])for(const args of [[],['--dry-run']]){
-    const stubs=makeStubs(path.join(s.dir,'stubs-'+uname+args.length),{uname});
-    const result=run(s,{args,env:baseEnv(stubs.bin,s.home)});
-    assert.deepEqual([result.status,result.stdout,result.stderr],[1,'',message+'\n'],uname);
-    assert.deepEqual(calls(stubs.log),[]);
-  }
-  assert.deepEqual(tree(s.root),before);
+  ]);
   const help=run(s,{args:['--help']});
   assert.equal(help.status,0);
   assert.match(help.stdout,/담당마다 새 창을 엽니다\.\n {15}창은 \.\/workflow를 실행한 터미널 앱에서 열립니다\. 모르는 앱이나 tmux 안이면 시스템의 기본 터미널에서 엽니다\.\n {15}창을 열 수 없으면\(SSH 등\) 담당마다 실행할 명령을 보여 줍니다\.\n/);
@@ -129,6 +116,8 @@ test('--dry-run: the plan with the terminal app and the window files; nothing is
   for(const shell of SHELLS){
     const result=run(s,{shell,args:['--dry-run']});
     assert.deepEqual([result.status,result.stderr],[0,''],shellName(shell));
+    assert.equal(result.stdout.trimEnd().split('\n').map(line=>line.split('=')[0]).join(' '),
+      'mode os root agents cli.A model.A cli.B model.B cli.C model.C path.codex path.claude git context setup terminal window.A window.B window.C',shellName(shell));
     const lines=plan(result.stdout);
     assert.deepEqual(['mode','os','root','agents','cli.B','model.B','path.codex','context','setup','terminal','window.A','window.C'].map(key=>lines[key]),
       ['dry-run','linux',s.real,'A B C','claude','opus',path.join(s.bin,'codex'),'empty','skip','xterm','.workflow/runtime/start/A.sh','.workflow/runtime/start/C.sh'],shellName(shell));
@@ -217,7 +206,7 @@ test('each terminal app is asked for a window in its own way; the window runs th
       assert.deepEqual([terminal.args,terminal.cwd,terminal.tty],[args,s.real,'no'],name);
       assert.deepEqual([cli.cwd,cli.args.at(-1).slice(0,16)],[s.real,'You are agent '+id+'.'],name);
       for(const call of [terminal,cli]){
-        for(const variable of POSIX_ENV_VARS)assert.equal(call.env[variable],'<unset>',name+' '+variable);
+        for(const variable of AGENT_SESSION_ENV_VARS)assert.equal(call.env[variable],'<unset>',name+' '+variable);
         assert.deepEqual([call.env.KEEP_ME,call.env.TERM,call.env.GIT_EDITOR],['kept','<unset>','<unset>'],name);
       }
       assert.deepEqual([terminal.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE,cli.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE],['<unset>',id==='A'?'1':'<unset>'],name);
@@ -263,7 +252,7 @@ test('a window that does not open: no more are tried, and each remaining agent g
   }
   // The first window opens and the second does not: A counts as opened, B gets its command.
   const s=project(t,{state:{count:2,clis:['codex','codex']},parents:['konsole'],stubs:{terminals:{konsole:'runs'}}});
-  const konsole=path.join(s.bin,'konsole'),text=readFileSync(konsole,'utf8');
+  const konsole=path.join(s.bin,'konsole.stub'),text=readFileSync(konsole,'utf8');
   writeFileSync(konsole,text.replace('while [','case $workflow_file in *B.sh) exit 0 ;; esac\nwhile ['));
   const result=run(s);
   assert.equal(result.status,1);
@@ -281,7 +270,7 @@ test('the mark of an earlier run does not count: a window that no longer opens i
   const s=project(t,{state:{count:1},parents:['konsole'],stubs:{terminals:{konsole:'runs'}}});
   assert.equal(run(s).status,0);
   assert.ok(existsSync(path.join(s.root,'.workflow/runtime/start/A.opened')));
-  writeFileSync(path.join(s.bin,'konsole'),'#!/bin/sh\nexit 0\n');
+  writeFileSync(path.join(s.bin,'konsole.stub'),'exit 0\n');
   const again=run(s);
   assert.equal(again.status,1);
   assert.match(again.stderr,/열린 것을 확인하지 못한 담당: A /);
@@ -357,7 +346,7 @@ test('on Linux: found through the real /proc, the window is detached from the la
   writeFileSync(file,readFileSync(file,'utf8').replace(s.proc+'/','/proc/'));
   for(const name of ['setsid','sleep']){unlinkSync(path.join(s.bin,name));symlinkSync(hostTool(name),path.join(s.bin,name));}
   // The window stays open for a moment, as a real one does, so the launcher cannot be waiting for its end.
-  writeFileSync(path.join(s.bin,'codex'),`#!/bin/sh\n{ readlink /proc/self/cwd; grep SigIgn /proc/$$/status; IFS= read -r stat < /proc/$$/stat; echo "$stat"; echo end; } > ${sq(s.dir)}/window.$$\n${sq(hostTool('sleep'))} 2\n`);
+  writeFileSync(path.join(s.bin,'codex.stub'),`{ readlink /proc/self/cwd; grep SigIgn /proc/$$/status; IFS= read -r stat < /proc/$$/stat; echo "$stat"; echo end; } > ${sq(s.dir)}/window.$$\n${sq(hostTool('sleep'))} 2\n`);
   symlinkSync(hostTool('readlink'),path.join(s.bin,'readlink'));
   const konsole=path.join(s.bin,'konsole');
   writeFileSync(konsole,`#!/bin/sh\ncase $1 in\n  --separate) shift 2; exec "$@" ;;\n  start) ./workflow --dry-run; ./workflow; echo "status $?" ;;\nesac\n`);

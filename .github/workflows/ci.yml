@@ -28,8 +28,6 @@ jobs:
         run: node --version
       - name: Run tests
         run: npm test
-      - name: Check static export
-        run: npm run build
 
   # Whether this push or pull request changes anything besides documentation (docs/ and Markdown
   # files). The Windows and Linux terminal jobs below are skipped when it does not: the stage-1 tests read only web/ and

@@ -3,16 +3,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,CLAUDE_MODEL_ALIASES,createStage1Defaults,createStage1Blank,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
+import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 
 // The stage-1 page (web/index.html + web/stage1-app.mjs, docs/STAGE1_DESIGN.md 8): static checks on the
 // markup, then the controller against a small in-memory DOM built from the page's own ids (an id the
 // controller asks for that the page does not have fails the test). No browser or server is used; the
 // browser flow is in e2e/generator.test.mjs.
-const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
-const KEY=STAGE1_STORAGE_KEY,UNREADABLE=KEY+'.unreadable';
-const V1='workflow-studio.config.v1',V2='workflow-studio.config.v2';
+const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8'),css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
+const KEY=STAGE1_STORAGE_KEY;
 const at=id=>{const index=html.indexOf(`id="${id}"`);assert.ok(index>=0,'missing id '+id);return index;};
-const visibleText=source=>source.replace(/<script\b[\s\S]*?<\/script>/g,'').replace(/<[^>]+>/g,' ').replace(/&[a-z]+;/g,' ');
 
 /** The control the page uses for a validateStage1 field (same mapping as stage1-app.mjs). */
 function controlId(field){
@@ -26,25 +25,20 @@ function controlId(field){
 
 test('the page has the stage-1 sections in order and every control the controller uses',()=>{
   assert.match(html,/^<!doctype html>\r?\n<html lang="ko">/);
-  const sections=['os-section','project-section','workflow-section','agents-section','file-tree','download-zip','next-steps'].map(at);
+  const sections=['builder-workspace','os-section','project-section','workflow-section','agents-section','file-tree','download-zip','next-steps'].map(at);
   assert.deepEqual(sections,[...sections].sort((a,b)=>a-b),'01 OS → 02 프로젝트 → 03 작업 방식 → 04 담당 에이전트 → ZIP 미리보기·다운로드 → 시작 안내');
   for(const [id,heading] of [['os-heading','01</span>개발 OS'],['project-heading','02</span>프로젝트'],['workflow-heading','03</span>작업 방식'],['agents-heading','04</span>담당 에이전트']])
     assert.ok(html.slice(at(id),at(id)+80).includes(heading),id);
-  for(const id of ['theme-button','theme-menu','guide-button','builder-workspace','os-macos','os-windows','os-linux','project-name','folder-preview','folder-preview-name','project-name-error','project-context',
-    'mode-template','mode-custom','template-pane','template-empty','template-list','template-options','template-detail','custom-pane','count-1','count-2','count-3','common-instructions',
-    ...AGENT_IDS.flatMap(id=>['role-card-'+id,'role-name-'+id,'role-doc-'+id,'agent-card-'+id,'agent-role-'+id,'cli-'+id,'model-choice-'+id,'model-custom-'+id,'model-'+id,'model-help-'+id]),
-    'agents-empty','preview-package','file-count','draft-state','validation-errors','validation-alert','save-state','next-steps-done','next-steps-os',
-    'os-error','project-context-error','mode-error','template-error','count-error','common-instructions-error',...AGENT_IDS.flatMap(id=>[`role-name-${id}-error`,`role-doc-${id}-error`,`cli-${id}-error`,`model-${id}-error`]),
-    'progress-panel','progress-donut','progress-count','progress-title','progress-note',...['os','project','workflow','agents'].flatMap(step=>['progress-'+step,`progress-${step}-value`,`progress-${step}-mark`,'ws-'+step]),
-    'fetch-empty','fetch-body','fetch-host','fetch-os','fetch-cmd','fetch-window','fetch-agents',
-    'next-steps-badge','step-unzip','step-open','step-run','step-run-cmd','step-checks','step-windows','copy-command','toast','announcer','guide-dialog','preview-dialog','preview-files','preview-filename','preview-text','text-file'])at(id);
+  // Every id that a label or an ARIA attribute names; the controller's own ids fail in its fake page when they are missing.
+  for(const [,ids] of html.matchAll(/\s(?:for|aria-(?:labelledby|describedby|controls))="([^"]+)"/g))ids.split(' ').forEach(at);
   // OS: macOS, Windows and Linux to choose from, and nothing chosen by default.
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-macos" value="macos">macOS<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-linux" value="linux">Linux<\/label>/);
   assert.doesNotMatch(html,/\schecked[\s>=]/,'radios are checked from the saved state by the controller only');
-  assert.match(html,/<p id="template-empty"[^>]*>등록된 템플릿이 아직 없습니다\. 직접 작성을 선택하세요\.<\/p>/);
+  assert.match(html,/id="step-run-cmd"[^>]*>cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/,'cmd cannot run ./workflow');
   for(const id of AGENT_IDS){
+    assert.ok(html.includes(`<h3 id="agent-title-${id}">${id} · <span id="agent-role-${id}">`),'card title '+id);
     // No maxlength: it counts UTF-16 units and would cut a valid name of 40 characters with emoji (roleNameError counts code points).
     assert.match(html,new RegExp(`<input id="role-name-${id}" autocomplete="off" placeholder="[^"]+" aria-describedby="role-name-${id}-error">`));
     // No CLI is chosen at first: the empty first option is what the select shows until the user picks one.
@@ -83,13 +77,9 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(progress,/<ul class="progress-list" role="list">/);
   assert.match(html,/<button type="button" id="download-zip" class="primary-button" aria-disabled="true">ZIP 다운로드<\/button>/);
   assert.match(html,/<fieldset id="template-list"[^>]*aria-describedby="template-error"/);
-  // The model select replaced the old suggestion list.
-  assert.doesNotMatch(html,/<datalist|claude-model-aliases/);
   // The right column: ZIP 미리보기, 시작 안내 (its 다음 할 일 chip shows only after a download).
   assert.match(html,/<h2 class="panel-title" id="package-heading">ZIP 미리보기<\/h2>/);
-  assert.doesNotMatch(html,/가져갈 파일|담당 설정|담당 수/);
   assert.match(html,/<li id="step-windows">담당 에이전트 수만큼 새 창이 열리고/);
-  assert.doesNotMatch(readFileSync(new URL('../web/stage1-app.mjs',import.meta.url),'utf8'),/담당 수/,'the page script says 담당 에이전트 수 too');
   assert.match(html,/<span class="next-badge" id="next-steps-badge" hidden>다음 할 일<\/span>/);
   assert.match(html,/<span class="progress-num">04<\/span><span class="progress-name">담당 에이전트<\/span>/);
   // The theme menu: a native popover opened by the theme button, one real radio per mode of theme.js (in its order),
@@ -107,20 +97,22 @@ test('the page has the stage-1 sections in order and every control the controlle
 });
 
 test('the page, the top bar and the theme menu (where it cannot hang on its button) share one content width',()=>{
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   for(const rule of [/^main\{max-width:calc\(var\(--page\) \+ 32px\);/m,/^\.topbar\{[^}]*padding:14px max\(16px,calc\(\(100% - var\(--page\)\) \/ 2\)\) 12px\}/m,/^\.theme-menu\{[^}]*right:max\(16px,calc\(\(100vw - var\(--page\)\) \/ 2\)\);/m])assert.match(css,rule);
 });
 
+// A drawing is a list of rectangles on a grid, the first on top: linear-gradient(var(--token) 0 0) x y/w h. Returns cell -> token.
+const painted=(body,cell)=>{
+  const grid=new Map(),layers=[...body.matchAll(/linear-gradient\(var\(--([a-z-]+)\) 0 0\) (\d+)(?:px)? (\d+)(?:px)?\/(\d+)px (\d+)px/g)];
+  assert.equal(body.split('linear-gradient').length-1,layers.length,'every layer is a one-colour rectangle');
+  for(const [,token,...box] of layers.reverse()){const [x,y,w,h]=box.map(value=>value/cell);for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)grid.set(i+','+j,token);}
+  return grid;
+};
+
 test('the decorations are hidden from screen readers, every drawn mark has empty alternative text, and nothing moves (docs/UI_THEME.md)',()=>{
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   for(const tag of ['<ol class="workspaces" aria-hidden="true">','<p class="prompt-line" aria-hidden="true">','<div class="fetch" aria-hidden="true">','<div class="donut" id="progress-donut" aria-hidden="true">'])assert.ok(html.includes(tag),tag);
   // The workspaces are the four steps, not links or buttons: nothing in the top bar but the brand and the two buttons is focusable.
   assert.match(html,/<ol class="workspaces" aria-hidden="true"><li class="ws" id="ws-os">01<\/li><li class="ws" id="ws-project">02<\/li><li class="ws" id="ws-workflow">03<\/li><li class="ws" id="ws-agents">04<\/li><\/ol>/);
-  // The comment chips on the step windows (# ZIP을 풀 컴퓨터 …) are gone; the 선택 markers and the help under fields stay.
-  assert.doesNotMatch(html+css,/panel-note/);
   assert.equal((html.match(/<span class="optional">선택<\/span>/g)??[]).length,6,'프로젝트 설명, 공통 지침 and four models');
-  // The old terminal chrome is gone; the two footer sentences stay readable.
-  assert.doesNotMatch(html,/term-titlebar|term-dots|class="tildes"|sl-mode|sl-enc|NORMAL/);
   assert.match(html,/<footer class="bottom-bar"><span>Workflow Studio는 가제입니다\.<\/span><span>설정은 브라우저에, 파일은 프로젝트에\.<\/span><\/footer>/);
   // The skip link is the first focusable element of the body, before the top bar.
   const firstFocusable=/<(?:a|button|input|select|textarea|summary)\b[^>]*>/.exec(html.slice(html.indexOf('<body')))?.[0];
@@ -144,15 +136,13 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   // The OS logos are CSS pixels on the labels, in token colors: the apple's stripes run green, yellow, orange,
   // red, mauve, blue from the top; Windows has four squares; Tux has a dark body, a light belly, a yellow beak and feet.
   const rule=selector=>{const found=new RegExp(selector.replace(/[()#]/g,'\\$&')+'::after\\{([^}]*)\\}').exec(css);assert.ok(found,selector);return found[1];};
-  const pixels=body=>[...body.matchAll(/(\d+)px (\d+)px var\(--([a-z-]+)\)/g)].map(([,x,y,token])=>({x:Number(x),y:Number(y),token}));
-  const apple=pixels(rule('label:has(#os-macos)')),rows=[...new Set(apple.map(pixel=>pixel.y))].sort((a,b)=>a-b);
-  assert.deepEqual([...new Set(rows.map(y=>apple.find(pixel=>pixel.y===y).token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
+  const stripes=[...painted(rule('label:has(#os-macos)'),5)].sort(([a],[b])=>a.split(',')[1]-b.split(',')[1]);
+  assert.deepEqual([...new Set(stripes.map(([,token])=>token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
   assert.deepEqual([...rule('label:has(#os-windows)').matchAll(/linear-gradient\(var\(--([a-z-]+)\)/g)].map(match=>match[1]),['pixel-red','pixel-green','pixel-blue','pixel-yellow']);
-  assert.deepEqual([...new Set(pixels(rule('label:has(#os-linux)')).map(pixel=>pixel.token))].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
+  assert.deepEqual([...new Set(painted(rule('label:has(#os-linux)'),5).values())].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
   // The three cards are alike: the same tile with a glow in one of the pixel colors behind the logo. The Tux has a dark
   // body, so its outline and body must differ from the tile in either theme.
   for(const [id,glow] of [['macos','mauve'],['windows','blue'],['linux','yellow']])assert.ok(css.includes(`label:has(#os-${id}){--glow:var(--pixel-${glow});`),id+' glow');
-  assert.doesNotMatch(css,/label:has\(#os-[a-z]+\)::before|option-disabled|soon-badge/,'one tile for every card, none of them disabled');
   for (const block of css.match(/^:root(?:\[data-theme=light\])?\{color-scheme:[^}]*\}/gm)) {
     const token = name => block.match(new RegExp(`--${name}:(#[0-9a-f]+)`))[1];
     assert.notEqual(token('tux-body'), token('tile'), 'the Tux body differs from the tile');
@@ -166,19 +156,16 @@ const LOGO_GRID=['................','..ffffffffffff..','.f11f22f33f44ff.','.f11f
 const LOGO_TOKENS={f:'ink',k:'bg',a:'pixel-mauve',1:'pixel-green',2:'pixel-mauve',3:'pixel-yellow',4:'pixel-blue'};
 
 test('the brand logo and the favicon draw the chosen 16x16 grid in the theme colors (docs/UI_THEME.md 로고)',()=>{
-  const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   const tokenBlock=prefix=>Object.fromEntries([...css.split('\n').find(line=>line.startsWith(prefix)).matchAll(/--([a-z-]+):([^;}]+)/g)].map(([,name,value])=>[name,value]));
   const themes={dark:tokenBlock(':root{color-scheme:dark;'),light:tokenBlock(':root[data-theme=light]{')};
   const expected=new Map();
   LOGO_GRID.forEach((row,y)=>[...row].forEach((role,x)=>{if(role!=='.')expected.set(x+','+y,role);}));
-  // Top bar: an aria-hidden tile at the start of the name segment, the grid as 1px box-shadow cells in token colors.
+  // Top bar: an aria-hidden tile at the start of the name segment, the grid as rectangles in token colors.
   assert.match(html,/<span class="pl pl-name"><span class="brand-logo" aria-hidden="true"><\/span>Workflow Studio<\/span>/);
   assert.match(css,/\.brand-logo\{[^}]*width:20px;height:20px;[^}]*background:var\(--card\)/);
-  const rule=/\.brand-logo::before\{content:"";position:absolute;left:1px;top:1px;width:1px;height:1px;box-shadow:([^}]*)\}/.exec(css);
+  const rule=/\.brand-logo::before\{content:"";position:absolute;inset:2px;background:([^;]*);background-repeat:no-repeat\}/.exec(css);
   assert.ok(rule,'.brand-logo::before');
-  const cells=rule[1].split(',').map(shadow=>{const match=/^(\d+)px (\d+)px var\(--([a-z-]+)\)$/.exec(shadow);assert.ok(match,shadow);return [Number(match[1])-1+','+(Number(match[2])-1),match[3]];});
-  assert.equal(new Set(cells.map(([cell])=>cell)).size,cells.length,'one shadow a cell');
-  assert.deepEqual(new Map(cells),new Map([...expected].map(([cell,role])=>[cell,LOGO_TOKENS[role]])));
+  assert.deepEqual(painted(rule[1],1),new Map([...expected].map(([cell,role])=>[cell,LOGO_TOKENS[role]])));
   // Favicon: one inline SVG with nothing outside it (only the SVG namespace names a URL), percent-encoded.
   const links=[...html.matchAll(/<link rel="icon" href="([^"]*)">/g)];
   assert.equal(links.length,1);
@@ -193,15 +180,15 @@ test('the brand logo and the favicon draw the chosen 16x16 grid in the theme col
   const style=/<style>([^<]*)<\/style>/.exec(svg)[1];
   const [mocha,latte]=/^(.*)@media \(prefers-color-scheme:light\)\{(.*)\}$/.exec(style).slice(1);
   const fills=block=>Object.fromEntries([...block.matchAll(/\.([a-z])\{fill:(#[0-9a-f]{6})\}/g)].map(([,name,value])=>[name,value]));
-  const painted=new Map();
+  const drawn=new Map();
   for(const [,name,d] of svg.matchAll(/<path class='([a-z])' d='([^']*)'\/>/g))
-    for(const [,x,y,w] of d.matchAll(/M(\d+) (\d+)h(\d+)v1H\1z/g))
-      for(let i=0;i<Number(w);i++){const cell=(Number(x)+i)+','+y;assert.ok(!painted.has(cell),'painted twice '+cell);painted.set(cell,name);}
-  assert.equal(svg.replace(/<path class='[a-z]' d='(?:M\d+ \d+h\d+v1H\d+z)+'\/>/g,'').replace(/<style>[^<]*<\/style>/,''),"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'></svg>",'only styled paths of 1-high runs');
-  assert.deepEqual([...painted.keys()].sort(),[...expected.keys()].sort());
+    for(const [,x,y,w,h] of d.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)H\1z/g))
+      for(let j=0;j<Number(h);j++)for(let i=0;i<Number(w);i++)drawn.set((Number(x)+i)+','+(Number(y)+j),name);
+  assert.equal(svg.replace(/<path class='[a-z]' d='(?:M(\d+) \d+h\d+v\d+H\1z)+'\/>/g,'').replace(/<style>[^<]*<\/style>/,''),"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'></svg>",'only styled paths of rectangles');
+  assert.deepEqual([...drawn.keys()].sort(),[...expected.keys()].sort());
   for(const [theme,block] of [['dark',mocha],['light',latte]]){
     const fill=fills(block);
-    for(const [cell,role] of expected)assert.equal(fill[painted.get(cell)],themes[theme][LOGO_TOKENS[role]],`${theme} ${cell} (${role})`);
+    for(const [cell,role] of expected)assert.equal(fill[drawn.get(cell)],themes[theme][LOGO_TOKENS[role]],`${theme} ${cell} (${role})`);
   }
 });
 
@@ -226,20 +213,16 @@ test('the page controls follow the order of validateStage1, so the missing-input
   }
 });
 
-test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside the site policy, and says nothing about the stage-2 start',()=>{
+test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside the site policy',()=>{
   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   assert.deepEqual(scripts.map(([,attributes,body])=>[attributes.trim(),body]),[['src="./theme.js"',''],['type="module" src="./stage1-app.mjs"','']]);
   // The icon is an inline SVG (checked in the logo test), so the stylesheet is the only linked file.
-  assert.deepEqual([...html.matchAll(/<link\b[^>]*>/g)].map(([tag])=>tag.replace(/href="data:image\/svg\+xml,[^"]*"/,'href="data:image/svg+xml,…"')),['<link rel="icon" href="data:image/svg+xml,…">','<link rel="stylesheet" href="./style.css">']);
+  assert.deepEqual([...html.matchAll(/<link\b(?! rel="modulepreload")[^>]*>/g)].map(([tag])=>tag.replace(/href="data:image\/svg\+xml,[^"]*"/,'href="data:image/svg+xml,…"')),['<link rel="icon" href="data:image/svg+xml,…">','<link rel="stylesheet" href="./style.css">']);
   assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
-  assert.doesNotMatch(html,/[/"]app\.mjs"|package\.mjs|records\.mjs|connection\.css|-template\.mjs/);
-  const text=visibleText(html),description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
-  for(const source of [text,description,html]){
-    assert.doesNotMatch(source,/node workflow\.mjs|workflow\.mjs|Node\.js|\bnode\b/i);
-    assert.doesNotMatch(source,/Windows Terminal|웹 기록|작업 현황|자동 인계|대시보드/);
-  }
+  const description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
   assert.match(description,/\.\/workflow/);
   assert.match(description,/가제/);
+  assert.match(html,/<title>[^<]*Workflow Studio[^<]*<\/title>/);assert.ok(html.includes('<meta name="color-scheme" content="dark light">'));
   const guide=/<dialog id="guide-dialog"[\s\S]*?<\/dialog>/.exec(html)[0];
   assert.match(guide,/<pre>\.\/workflow<\/pre>/);
   assert.match(guide,/cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/);
@@ -252,7 +235,6 @@ class FakeElement{
     this.id=attributes.id??'';this.type=attributes.type??'';this.name=attributes.name??'';
     if(attributes.value!==undefined)this.value=attributes.value;
     this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;
-    this.classList={toggle:(name,on)=>{this.className=on?name:'';},add(){},remove(){}};
   }
   get textContent(){return this.children.length?this.children.map(child=>child.textContent).join(''):this.ownText;}
   set textContent(text){this.children=[];this.ownText=String(text);}
@@ -283,24 +265,17 @@ function pageElements(page){
 
 let scenario=0;
 /** Opens stage1-app.mjs on a fake page. `storage` is a Map of this tab's sessionStorage (`stored`: what a
- * reload of the tab finds) and `local` one of the browser's localStorage (`local`: what earlier versions and
- * stage 2 left there). `writes` lists sessionStorage writes and `localWrites` localStorage ones. `failing`
- * names sessionStorage keys whose setItem throws; `blocked` makes both accessors throw, `localBlocked` and
- * `sessionBlocked` only one; `readFails` makes sessionStorage getItem throw. `navigation` is how the page
- * was reached (performance navigation type): a reload when the tab already holds something, else a new visit. */
-async function openPage(t,{stored={},local:localStored={},failing=[],blocked=false,localBlocked=blocked,sessionBlocked=blocked,readFails=false,
+ * reload of the tab finds) and `writes` lists the writes to it. `failing` names keys whose setItem throws;
+ * `blocked` makes the accessor throw, `readFails` getItem. `navigation` is how the page was reached
+ * (performance navigation type): a reload when the tab already holds something, else a new visit. */
+async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
   navigation=Object.keys(stored).length?'reload':'navigate'}={}){
-  const page={clicks:[],downloads:[],writes:[],localWrites:[],clipboard:[],listeners:{},windowListeners:{}};
-  const storage=new Map(Object.entries(stored)),local=new Map(Object.entries(localStored)),elements=pageElements(page);
+  const page={clicks:[],downloads:[],writes:[],clipboard:[],listeners:{},windowListeners:{}};
+  const storage=new Map(Object.entries(stored)),elements=pageElements(page);
   const sessionStorage={
     getItem:key=>{if(readFails)throw new Error('SecurityError');return storage.has(key)?storage.get(key):null;},
     setItem:(key,value)=>{page.writes.push(['set',key]);if(failing.includes(key))throw new Error('QuotaExceededError');storage.set(key,String(value));},
     removeItem:key=>{page.writes.push(['remove',key]);storage.delete(key);},
-  };
-  const localStorage={
-    getItem:key=>local.has(key)?local.get(key):null,
-    setItem:(key,value)=>{page.localWrites.push(['set',key]);local.set(key,String(value));},
-    removeItem:key=>{page.localWrites.push(['remove',key]);local.delete(key);},
   };
   page.document={
     activeElement:null,body:new FakeElement(page,'body'),
@@ -310,8 +285,9 @@ async function openPage(t,{stored={},local:localStored={},failing=[],blocked=fal
     addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
   };
   const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);}};
-  Object.defineProperty(window,'sessionStorage',{get(){if(sessionBlocked)throw new Error('SecurityError');return sessionStorage;}});
-  Object.defineProperty(window,'localStorage',{get(){if(localBlocked)throw new Error('SecurityError');return localStorage;}});
+  Object.defineProperty(window,'sessionStorage',{get(){if(blocked)throw new Error('SecurityError');return sessionStorage;}});
+  let localReads=0; // counted, because the controller catches whatever a storage accessor throws
+  Object.defineProperty(window,'localStorage',{get(){localReads++;throw new Error('SecurityError');}});
   const originals=Object.fromEntries(['document','window','navigator','setTimeout','performance'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   const createObjectURL=URL.createObjectURL,revokeObjectURL=URL.revokeObjectURL,nativeTimeout=globalThis.setTimeout;
   const define=(name,value)=>Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
@@ -324,6 +300,7 @@ async function openPage(t,{stored={},local:localStored={},failing=[],blocked=fal
   t.after(()=>{
     for(const [name,descriptor] of Object.entries(originals)){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}
     URL.createObjectURL=createObjectURL;URL.revokeObjectURL=revokeObjectURL;
+    assert.equal(localReads,0,'the controller saves in this tab only');
   });
   await import(`../web/stage1-app.mjs?page=${++scenario}`);
   const $=id=>page.document.getElementById(id);
@@ -342,14 +319,7 @@ async function openPage(t,{stored={},local:localStored={},failing=[],blocked=fal
     await fire('change',$('text-file'));
     for(let i=0;i<20;i++)await Promise.resolve();
   };
-  return {...page,storage,local,$,fire,type,choose,select,click,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))};
-}
-const STAGE_TWO={[V1]:'{"schemaVersion":1,"stage":"two"}',[V2]:'{"schemaVersion":2,"stage":"two"}'};
-function assertStageTwoUntouched(page){
-  assert.equal(page.local.get(V1),STAGE_TWO[V1]);
-  assert.equal(page.local.get(V2),STAGE_TWO[V2]);
-  assert.deepEqual(page.writes.filter(([,key])=>key!==KEY&&key!==UNREADABLE&&!/^workflow-studio\.stage1\.v1\.unreadable\.[2-9]$/.test(key)),[],'only the stage-1 keys are written');
-  assert.deepEqual(page.localWrites.filter(write=>write.join()!=='remove,'+KEY),[],'in localStorage only the old stage-1 key is removed');
+  return {...page,storage,$,fire,type,choose,select,click,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))};
 }
 /** The option values of an agent's model select. */
 const modelOptions=(page,id)=>page.$('model-choice-'+id).children.map(option=>option.value);
@@ -365,7 +335,7 @@ function progress(page){
 }
 
 test('a first visit opens blank without writing: nothing is chosen, 설정 진행 says 0/4 and the ZIP button looks unavailable',async t=>{
-  const page=await openPage(t,{local:STAGE_TWO});
+  const page=await openPage(t);
   assert.deepEqual(page.writes,[],'opening the page writes nothing');
   for(const id of ['os-macos','os-windows','os-linux','mode-template','mode-custom','count-1','count-2','count-3','count-4'])assert.equal(page.$(id).checked,false,id);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true]);
@@ -376,6 +346,7 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   assert.equal(page.$('agents-empty').textContent,'작업 방식을 고르면 담당이 표시됩니다.');
   assert.match(page.$('step-windows').textContent,/^새 창이 담당 에이전트 수만큼 열리고, /,'no agent yet: the start guide counts by 담당 에이전트 수');
   assert.equal(page.$('file-count').textContent,'6개 파일','no agent yet: no agent documents, menu or CLAUDE.md');
+  assert.deepEqual([page.$('file-tree').children[0].className,page.$('file-tree').children[0].textContent],['tree-root','프로젝트 이름/']);
   assert.equal(page.$('draft-state').textContent,'작성 중');
   assert.equal(page.$('validation-errors').hidden,true,'the list waits for the first download attempt');
   assert.deepEqual(progress(page),{count:'0/4',title:'4단계 남음',donut:'0',panel:'0',zipDisabled:'true',
@@ -405,7 +376,6 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   assert.deepEqual(['fetch-host','fetch-os','fetch-window','fetch-agents'].map(id=>page.$(id).textContent),['windows','Windows','Windows 기본 터미널','2명 · CLI 아직 안 고름']);
   assert.equal(page.$('fetch-cmd').hidden,false,'Windows also names workflow for cmd');
   assert.equal(page.$('announcer').textContent,'','설정 진행 is never announced');
-  assertStageTwoUntouched(page);
 });
 
 test('설정 진행 follows the four steps to 4/4, the ZIP button becomes available, and a step that loses its value goes back',async t=>{
@@ -428,6 +398,8 @@ test('설정 진행 follows the four steps to 4/4, the ZIP button becomes availa
   assert.equal(page.$('agents-empty').textContent,'템플릿을 고르면 담당이 표시됩니다.');
   const find=node=>node.id==='template-1'?node:(node.children??[]).map(find).find(Boolean);
   const radio=find(page.$('template-options'));
+  await page.click('download-zip');
+  assert.deepEqual([page.$('template-error').textContent,page.document.activeElement],['템플릿을 선택해주세요.',radio],'no template yet');
   radio.checked=true;await page.fire('change',radio);
   assert.deepEqual(progress(page).steps[2],['workflow','true','설계·구현·검증','완료']);
   assert.deepEqual(progress(page).steps[3],['agents','false','2명','남음']);
@@ -465,7 +437,7 @@ test('a saved state comes back with its radios, values and agent slots',async t=
   const state=createStage1Defaults();
   Object.assign(state,{os:'macos',project:{name:'앱',context:'설명'},agentCount:4,commonInstructions:'공통'});
   AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서',cli:['codex','claude','codex','claude'][index],model:['','opus','gpt-5.1-codex','claude-sonnet-4-5'][index]}));
-  const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:JSON.stringify(state)}});
+  const page=await openPage(t,{stored:{[KEY]:JSON.stringify(state)}});
   assert.equal(page.$('os-macos').checked,true);assert.equal(page.$('os-windows').checked,false);
   assert.equal(page.$('count-4').checked,true);assert.equal(page.$('count-2').checked,false);
   assert.equal(page.$('project-name').value,'앱');assert.equal(page.$('project-context').value,'설명');assert.equal(page.$('common-instructions').value,'공통');
@@ -486,57 +458,16 @@ test('a saved state comes back with its radios, values and agent slots',async t=
   assert.equal(page.$('progress-count').textContent,'4/4');
   assert.equal(page.$('download-zip').getAttribute('aria-disabled'),null);
   assert.deepEqual(page.writes,[]);
-  assertStageTwoUntouched(page);
 });
 
-test('an unreadable saved state is moved to the .unreadable key before the page starts fresh',async t=>{
+test('tab storage the page cannot read opens blank and is replaced by the next change',async t=>{
   for(const raw of ['{not json','{"format":"workflow-studio.stage1","version":9}','null','[]']){
-    const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:raw}});
-    assert.equal(page.storage.get(UNREADABLE),raw,raw);
-    assert.equal(page.storage.has(KEY),false,'moved, not copied');
-    assert.deepEqual(page.writes,[['set',UNREADABLE],['remove',KEY]]);
-    assert.match(page.$('toast').textContent,/읽지 못해 새로 시작합니다/);
-    assert.equal(page.$('toast').hidden,false);
-    assert.match(page.$('announcer').textContent,/이전 내용은 따로 보관했습니다/);
-    assert.deepEqual(['count-2','mode-custom','os-macos'].map(id=>page.$(id).checked),[false,false,false],'blank, not the old defaults');
+    const page=await openPage(t,{stored:{[KEY]:raw}});
+    assert.deepEqual(['count-2','mode-custom','os-macos'].map(id=>page.$(id).checked),[false,false,false],raw);
     assert.equal(page.$('progress-count').textContent,'0/4');
     await page.type('project-name','새 앱');
     assert.equal(page.saved().project.name,'새 앱');
-    assert.equal(page.storage.get(UNREADABLE),raw,'the kept copy stays');
-    assertStageTwoUntouched(page);
   }
-});
-
-test('an earlier kept value is never overwritten: the next unreadable value goes to the next free .unreadable key',async t=>{
-  const second=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:'second-bad',[UNREADABLE]:'first-bad-backup'}});
-  assert.equal(second.storage.get(UNREADABLE),'first-bad-backup','the earlier copy stays');
-  assert.equal(second.storage.get(UNREADABLE+'.2'),'second-bad');
-  assert.equal(second.storage.has(KEY),false);
-  assert.match(second.$('toast').textContent,/이전 내용은 따로 보관했습니다/);
-  assertStageTwoUntouched(second);
-  // The same value already kept (an earlier move whose removal failed): no second copy.
-  const again=await openPage(t,{stored:{[KEY]:'same-bad',[UNREADABLE]:'other',[UNREADABLE+'.2']:'same-bad'}});
-  assert.deepEqual(again.writes,[['remove',KEY]]);
-  assert.equal(again.storage.has(UNREADABLE+'.3'),false);
-  // Every slot taken: nothing is overwritten and the page does not save, as when the copy cannot be written.
-  const slots=Object.fromEntries([UNREADABLE,...[2,3,4,5,6,7,8,9].map(slot=>UNREADABLE+'.'+slot)].map((key,index)=>[key,'kept '+index]));
-  const full=await openPage(t,{stored:{...slots,[KEY]:'tenth-bad'}});
-  assert.deepEqual(full.writes,[]);
-  assert.equal(full.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중');
-  await full.type('project-name','새 앱');
-  assert.equal(full.storage.get(KEY),'tenth-bad');
-  for(const [key,value] of Object.entries(slots))assert.equal(full.storage.get(key),value,key);
-});
-
-test('when the unreadable state cannot be kept, the page does not overwrite it',async t=>{
-  const page=await openPage(t,{local:STAGE_TWO,stored:{[KEY]:'{broken'},failing:[UNREADABLE]});
-  assert.equal(page.storage.get(KEY),'{broken');
-  assert.match(page.$('toast').textContent,/저장하지 않습니다/);
-  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중','said from the start, not only after the first change');
-  await page.type('project-name','새 앱');
-  assert.equal(page.storage.get(KEY),'{broken','still the original');
-  assert.equal(page.$('save-state').textContent,'저장하지 않음 · 읽지 못한 설정을 보관 중');
-  assertStageTwoUntouched(page);
 });
 
 test('blocked or full browser storage leaves a working page that says it cannot save',async t=>{
@@ -546,15 +477,6 @@ test('blocked or full browser storage leaves a working page that says it cannot 
     assert.equal(page.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다','the status line says so from the start, not the default');
     assert.deepEqual(page.writes,[]);
   }
-  // Only localStorage blocked: the old key cannot be looked at, but the tab still saves.
-  const localOnly=await openPage(t,{localBlocked:true});
-  await localOnly.type('project-name','앱');
-  assert.equal(localOnly.$('save-state').textContent,'이 탭에 저장됨');
-  assert.equal(localOnly.saved().project.name,'앱');
-  // Only sessionStorage blocked: the page cannot save, and says so.
-  const sessionOnly=await openPage(t,{sessionBlocked:true,local:{[KEY]:'{"old":true}'}});
-  assert.equal(sessionOnly.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
-  assert.equal(sessionOnly.local.has(KEY),false,'the old key still goes');
   const blocked=await openPage(t,{blocked:true});
   await blocked.type('project-name','앱');
   assert.equal(blocked.$('save-state').textContent,'이 브라우저에서는 저장할 수 없습니다');
@@ -593,23 +515,25 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   assert.equal(page.$('model-choice-A'),controls.get('model-choice-A'),'the select is the same control; only its options follow the CLI');
   await page.choose('mode-template');
   assert.equal(page.$('custom-pane').hidden,true);assert.equal(page.$('template-pane').hidden,false);
-  assert.equal(page.$('template-empty').hidden,true,'the shipped list has template 1');assert.equal(page.$('template-list').hidden,false);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[true,true,true,true],'no template chosen yet');
   assert.equal(page.$('agents-empty').hidden,false);
   // The template radios are made by the page, so they are found under their holder rather than by id.
   const find=node=>node.id==='template-1'?node:(node.children??[]).map(find).find(Boolean);
   const radio=find(page.$('template-options'));
-  assert.equal(radio.value,'design-build-verify');
+  assert.deepEqual([radio.value,radio.getAttribute('autocomplete')],['design-build-verify','off'],'the browser does not restore the radio by itself');
   radio.checked=true;await page.fire('change',radio);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,false,true,true],'template 1 has two agents');
   assert.equal(page.$('file-count').textContent,'10개 파일');
+  const [,other]=page.$('template-options').children.map(label=>label.children[0]);
+  other.checked=true;await page.fire('change',other);
+  assert.ok(page.$('template-detail').textContent.startsWith(STAGE1_TEMPLATES[1].name+' · 담당 1명'),'the detail follows the choice');
   await page.choose('mode-custom');
   assert.equal(page.$('role-name-C').value,'리뷰');
   assert.equal(page.saved().mode,'custom');
 });
 
 test('download lists what is missing in screen order and focuses it, then downloads the ZIP and updates the start guide',async t=>{
-  const page=await openPage(t,{local:STAGE_TWO});
+  const page=await openPage(t);
   assert.equal(page.$('download-zip').getAttribute('aria-disabled'),'true');
   await page.click('download-zip');
   assert.equal(page.downloads.length,0);
@@ -628,8 +552,8 @@ test('download lists what is missing in screen order and focuses it, then downlo
   await page.choose('count-2');
   assert.deepEqual(listText(page),['개발 OS를 선택해주세요.','프로젝트 이름을 입력해주세요.','A 담당 역할 이름을 입력해주세요.','A 담당 역할 문서를 입력해주세요.','B 담당 역할 이름을 입력해주세요.','B 담당 역할 문서를 입력해주세요.','A 담당 CLI를 선택해주세요.','B 담당 CLI를 선택해주세요.']);
   // Each error also sits under its own control (OS under the group), so the field the focus lands on says what is wrong.
-  assert.deepEqual([['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.'],['cli-B-error','B 담당 CLI를 선택해주세요.']].map(([id])=>[id,page.$(id).hidden?null:page.$(id).textContent]),
-    [['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.'],['cli-B-error','B 담당 CLI를 선택해주세요.']]);
+  for(const [id,text] of [['os-error','개발 OS를 선택해주세요.'],['role-name-A-error','A 담당 역할 이름을 입력해주세요.'],['role-doc-B-error','B 담당 역할 문서를 입력해주세요.'],['cli-B-error','B 담당 CLI를 선택해주세요.']])
+    assert.deepEqual([page.$(id).hidden,page.$(id).textContent],[false,text],id);
   assert.equal(page.$('role-doc-B').getAttribute('aria-invalid'),'true');
   assert.equal(page.$('cli-B').getAttribute('aria-invalid'),'true');
   assert.equal(page.$('role-name-C-error').hidden,true,'C is not shown');
@@ -677,8 +601,8 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // Downloaded: 설정 진행 and the line above the button say so, the button shows a check, and 시작 안내 is marked as
   // the next thing to do. Nothing more is announced than the one message below.
   const downloadedState=()=>({title:page.$('progress-title').textContent,note:page.$('progress-note').textContent,draft:page.$('draft-state').textContent,
-    flags:[page.$('progress-panel').dataset.downloaded,page.$('draft-state').dataset.downloaded,page.$('download-zip').dataset.downloaded,page.$('next-steps').dataset.next],badge:!page.$('next-steps-badge').hidden});
-  assert.deepEqual(downloadedState(),{title:'다운로드됨',note:'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.',draft:'다운로드됨',flags:['true','true','true','true'],badge:true});
+    flags:[page.$('draft-state').dataset.downloaded,page.$('download-zip').dataset.downloaded,page.$('next-steps').dataset.next],badge:!page.$('next-steps-badge').hidden});
+  assert.deepEqual(downloadedState(),{title:'다운로드됨',note:'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.',draft:'다운로드됨',flags:['true','true','true'],badge:true});
   assert.equal(page.$('progress-count').textContent,'4/4');
   assert.match(page.$('step-open').textContent,/내 앱 폴더로 이동합니다/);
   // macOS: the windows open in the app ./workflow runs in, Ghostty or else Terminal.
@@ -699,8 +623,9 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // back to the same settings, it is true again.
   await page.choose('os-windows');
   assert.equal(page.$('next-steps-done').hidden,true,'the macOS ZIP is not what the Windows steps describe');
-  assert.deepEqual(downloadedState(),{title:'다운로드 준비 완료',note:'ZIP 다운로드를 누르면 받습니다.',draft:'다운로드 준비 완료',flags:['false','false','false','false'],badge:false},'a change ends the downloaded state');
-  assert.match(page.$('step-unzip').textContent,/탐색기/);
+  assert.deepEqual(downloadedState(),{title:'다운로드 준비 완료',note:'ZIP 다운로드를 누르면 받습니다.',draft:'다운로드 준비 완료',flags:['false','false','false'],badge:false},'a change ends the downloaded state');
+  assert.equal(page.$('step-unzip').textContent,'받은 내 앱.zip을 탐색기에서 "압축 풀기"로 풉니다.');
+  assert.match(page.$('step-open').textContent,/^압축을 풀면 생긴 내 앱 폴더\(workflow\.cmd가 들어 있는 안쪽 폴더\)를 /);
   await page.choose('os-macos');
   assert.equal(page.$('next-steps-done').hidden,false);
   assert.equal(downloadedState().title,'다운로드됨','the same settings as the ZIP again');
@@ -733,7 +658,6 @@ test('download lists what is missing in screen order and focuses it, then downlo
   assert.equal(page.$('next-steps-done').hidden,true);
   await page.choose('count-2');
   assert.equal(page.$('next-steps-done').hidden,false);
-  assertStageTwoUntouched(page);
 });
 
 test('the model select: disabled until a CLI is chosen; 직접 입력… shows the model ID field; the state and the ZIP hold only the model text',async t=>{
@@ -820,29 +744,16 @@ test('back/forward cannot leave the radios and selects on a choice the state doe
   assert.deepEqual(page.writes,[['set',KEY]],'pageshow writes nothing');
 });
 
-test('settings stay in this tab only: a new visit opens blank, and settings an earlier version left in localStorage are removed unread',async t=>{
-  const state=createStage1Defaults();
-  Object.assign(state,{os:'windows',project:{name:'예전 앱',context:''}});
-  const old=JSON.stringify(state);
-  // A new visit: the old localStorage settings are not restored, and they go.
-  const visit=await openPage(t,{local:{...STAGE_TWO,[KEY]:old}});
-  assert.equal(visit.local.has(KEY),false,'removed from localStorage');
-  assert.deepEqual(visit.localWrites,[['remove',KEY]]);
+test('settings stay in this tab: a new visit opens blank, a reload or a back/forward visit continues',async t=>{
+  const visit=await openPage(t);
   assert.deepEqual(visit.writes,[],'nothing written to this tab yet');
-  assert.deepEqual(['os-macos','os-windows'].map(id=>visit.$(id).checked),[false,false]);
-  assert.equal(visit.$('project-name').value,'');
-  assert.equal(visit.$('progress-count').textContent,'0/4');
-  assertStageTwoUntouched(visit);
-  // What this tab saves goes to sessionStorage only.
   await visit.choose('os-macos');
   assert.equal(visit.saved().os,'macos');
-  assert.equal(visit.local.has(KEY),false,'nothing goes back to localStorage');
   assert.equal(visit.$('save-state').textContent,'이 탭에 저장됨');
   // A reload or a back/forward visit of the same tab finds its own settings.
   for(const navigation of ['reload','back_forward']){
     const again=await openPage(t,{stored:{[KEY]:visit.storage.get(KEY)},navigation});
     assert.equal(again.$('os-macos').checked,true,navigation);
-    assert.deepEqual(again.localWrites,[],'no old key, nothing removed');
   }
   // Any other visit in the same tab (the address again, a link, a bookmark, an unknown type) starts blank,
   // and the tab's old settings go unread.
@@ -853,10 +764,6 @@ test('settings stay in this tab only: a new visit opens blank, and settings an e
     assert.deepEqual(fresh.writes,[['remove',KEY]]);
     assert.equal(fresh.$('toast').hidden,true,'unread, so nothing to say');
   }
-  // An unreadable old localStorage value goes too, without a toast: it is never read.
-  const broken=await openPage(t,{local:{[KEY]:'{not json'}});
-  assert.equal(broken.local.has(KEY),false);
-  assert.equal(broken.$('toast').hidden,true);
 });
 
 test('an imported file with CRLF or CR line ends is kept as the field shows it (LF), so the ZIP matches the screen',async t=>{

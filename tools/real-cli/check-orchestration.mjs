@@ -8,11 +8,9 @@
 //   node check-orchestration.mjs RUN_DIR [RUN_DIR ...]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { git, lines, extraWorktrees, inClone, maxOverlap, jsonl, sessionsOf, claudeSessions, codexFiles, toolCalls, isAgentCall, mostInOneMessage } from './checks.mjs';
 
-const git = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8', maxBuffer: 1 << 26 }); return r.status === 0 ? r.stdout.trim() : null; };
-const lines = text => (text ?? '').split('\n').filter(Boolean);
 const TYPES = 'feature|fix|perf|refactor|test|build|ci|docs|chore';
 const SUBJECT = new RegExp(`^\\[(${TYPES}|merge)\\] \\S`);
 const TASK_BRANCH = new RegExp(`^(${TYPES})/(\\d{3})-(.+)-(\\d{2})-([a-z0-9-]+)$`);
@@ -38,24 +36,14 @@ function spec(text) {
     verified: end.match(/대상(?: 커밋)?[^0-9a-f]{0,8}([0-9a-f]{7,40})\b/)?.[1] ?? null, verifiedBy: (lines(end).find(x => x.includes('검증한 쪽')) ?? lines(end)[0] ?? null)?.slice(0, 300) ?? null, chars: text.length };
 }
 
-function maxOverlap(spans) {
-  const events = spans.flatMap(([s, e]) => [[s, 1], [e, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let open = 0, max = 0;
-  for (const [, d] of events) { open += d; max = Math.max(max, open); }
-  return max;
-}
-
 // The project's tests on one commit, in a throwaway clone.
-function testsAt(repo, ref) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-orch-')), dir = path.join(tmp, 'c');
-  try {
-    if (spawnSync('git', ['clone', '-q', '--no-checkout', repo, dir]).status !== 0 || git(dir, 'checkout', '-q', ref) === null) return null;
-    const t = spawnSync('node', ['--test'], { cwd: dir, encoding: 'utf8', timeout: 300000 }), n = k => Number(t.stdout?.match(new RegExp(`^ℹ ${k} (\\d+)`, 'm'))?.[1] ?? NaN);
-    return { pass: n('pass'), fail: n('fail') };
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-}
+const testsAt = (repo, ref) => inClone(repo, null, dir => {
+  if (git(dir, 'checkout', '-q', ref) === null) return null;
+  const t = spawnSync('node', ['--test', '--test-reporter=spec'], { cwd: dir, encoding: 'utf8', timeout: 300000 }), n = k => Number(t.stdout?.match(new RegExp(`^ℹ ${k} (\\d+)`, 'm'))?.[1] ?? NaN);
+  return { pass: n('pass'), fail: n('fail') };
+});
 
-function task(proj, folder, merge, p1, p2, subject) {
+async function task(proj, folder, merge, p1, p2, subject) {
   const n = subject.match(/^\[merge\] \d{3}-(\d{2})/)[1], base = git(proj, 'merge-base', p1, p2) ?? p1;
   const commits = lines(git(proj, 'log', '--reverse', '--no-merges', '--format=%H %s', `${p1}..${p2}`)).map(x => {
     const hash = x.slice(0, 40);
@@ -68,7 +56,7 @@ function task(proj, folder, merge, p1, p2, subject) {
   const changed = lines(git(proj, 'diff', '--name-only', base, p2));
   return { n, commits: commits.map(c => c.subject), testsFirst: !!first && byA.includes(first), testFiles: [...new Set(tests)],
     testsChangedLater: last && tests.length ? lines(git(proj, 'diff', '--name-only', last, p2, '--', ...new Set(tests))) : null,
-    atTestCommit: last ? testsAt(proj, last) : null, atHandBack: testsAt(proj, p2), files: changed.filter(f => !isRecord(f)),
+    atTestCommit: last ? await testsAt(proj, last) : null, atHandBack: await testsAt(proj, p2), files: changed.filter(f => !isRecord(f)),
     records: lines(git(proj, 'ls-tree', '-r', '--name-only', merge, folder + '/')).filter(f => f.startsWith(`${folder}/${n}-`)).map(f => f.slice(folder.length + 1)),
     span: [Number(git(proj, 'log', '-1', '--format=%ct', base)), Number(git(proj, 'log', '-1', '--format=%ct', p2))] };
 }
@@ -89,28 +77,16 @@ function textUsed(prompt, texts) {
     look: l.find(x => x.startsWith('보는 눈:'))?.slice(6) ?? null, again: l.find(x => x.startsWith('다시 맡김:'))?.slice(7, 200) ?? null };
 }
 
-const sessionFiles = (dir, match) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(f => path.join(dir, String(f))).filter(f => match(path.basename(f))) : []);
-const jsonl = file => fs.readFileSync(file, 'utf8').split('\n').map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-
 function claudeSubagents(sessions, texts) {
-  const calls = new Map(), perMessage = new Map(), out = { calls: [], maxInOneMessage: 0, sendMessages: 0, denied: 0 };
-  for (const file of sessionFiles(path.join(os.homedir(), '.claude', 'projects'), b => sessions.some(id => b === id + '.jsonl'))) {
-    for (const j of jsonl(file)) {
-      if (j.type !== 'assistant' || j.isSidechain || !Array.isArray(j.message?.content)) continue;
-      for (const c of j.message.content) {
-        if (c.type !== 'tool_use' || calls.has(c.id)) continue;
-        if (c.name === 'SendMessage') out.sendMessages++;
-        if (c.name !== 'Agent' && c.name !== 'Task') continue;
-        perMessage.set(j.message.id, (perMessage.get(j.message.id) ?? 0) + 1);
-        calls.set(c.id, { at: j.timestamp, model: c.input?.model ?? '', type: c.input?.subagent_type ?? '', isolation: c.input?.isolation ?? '', ...textUsed(c.input?.prompt ?? '', texts) });
-      }
-    }
+  const files = claudeSessions(sessions), calls = toolCalls(files), agents = calls.filter(isAgentCall);
+  const out = { calls: agents.map(({ at, input }) => ({ at, model: input?.model ?? '', type: input?.subagent_type ?? '', isolation: input?.isolation ?? '', ...textUsed(input?.prompt ?? '', texts) })),
+    maxInOneMessage: mostInOneMessage(agents), sendMessages: calls.filter(c => c.name === 'SendMessage').length, denied: 0 };
+  for (const file of files) {
     const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')) : [])
       for (const j of jsonl(path.join(dir, f))) for (const c of Array.isArray(j.message?.content) ? j.message.content : [])
         if (j.type === 'user' && c.type === 'tool_result' && c.is_error && /Permission to use \w+ has been denied|requires approval|was blocked/.test(JSON.stringify(c.content))) out.denied++;
   }
-  out.calls = [...calls.values()]; out.maxInOneMessage = Math.max(0, ...perMessage.values());
   return out;
 }
 
@@ -120,7 +96,7 @@ function claudeSubagents(sessions, texts) {
 const tokenBytes = token => Buffer.from(token, 'base64url').length - 57; // the padded text
 function codexSubagents(sessions, texts) {
   const out = { calls: [], usage: { input: 0, cached: 0, output: 0 } };
-  for (const file of sessionFiles(path.join(os.homedir(), '.codex', 'sessions'), b => /^rollout-.*\.jsonl$/.test(b))) {
+  for (const file of codexFiles(f => /^rollout-.*\.jsonl$/.test(path.basename(f)))) {
     const head = fs.readFileSync(file, 'utf8').split('\n', 1)[0]; let meta; try { meta = JSON.parse(head).payload; } catch { continue; }
     const parent = meta?.source?.subagent?.thread_spawn?.parent_thread_id ?? meta?.parent_thread_id;
     if (!parent || !sessions.includes(parent)) continue;
@@ -211,29 +187,25 @@ for (const run of process.argv.slice(2).map(r => path.resolve(r))) {
       r.files = lines(git(proj, 'ls-tree', '-r', '--name-only', branch, folder + '/')).map(f => f.slice(folder.length + 1));
       r.firstParent = lines(git(proj, 'log', '--reverse', '--first-parent', '--format=%s', `${from}..${branch}`));
       const merges = lines(git(proj, 'log', '--reverse', '--merges', '--format=%H %P %s', `${from}..${branch}`)).map(x => x.match(new RegExp(`^(\\w+) (\\w+) (\\w+) (\\[merge\\] ${m[1]}-\\d{2}.*)$`))).filter(Boolean);
-      r.tasks = merges.map(([, h, p1, p2, s]) => task(proj, folder, h, p1, p2, s));
+      r.tasks = []; for (const [, h, p1, p2, s] of merges) r.tasks.push(await task(proj, folder, h, p1, p2, s));
       r.tasksOutAtOnce = maxOverlap(r.tasks.map(t => t.span)); r.tasks.forEach(t => delete t.span);
       r.changed = lines(git(proj, 'diff', '--name-only', `${from}...${branch}`)).filter(f => !f.startsWith('branches/'));
       if (r.spec?.verified) r.changedAfterVerified = git(proj, 'diff', '--name-only', r.spec.verified, branch, '--', '.', ':!branches/')?.split('\n').filter(Boolean) ?? 'no such commit';
     }
     if (r.spec) last = { r, branch };
   }
-  out.leftover = { taskBranches: branches.filter(b => !integration.includes(b) && b !== 'main'), worktrees: lines(git(proj, 'worktree', 'list', '--porcelain')).filter(l => l.startsWith('worktree ')).length - 1, status: lines(git(proj, 'status', '--short')) };
+  out.leftover = { taskBranches: branches.filter(b => !integration.includes(b) && b !== 'main'), worktrees: extraWorktrees(proj), status: lines(git(proj, 'status', '--short')) };
   const range = state.base ? ['--all', `^${state.base}`] : ['--all'], subjects = lines(git(proj, 'log', '--format=%s', ...range));
   out.commits = { total: subjects.length, badSubjects: subjects.filter(s => !SUBJECT.test(s)), coAuthored: lines(git(proj, 'log', '--format=%B', ...range)).filter(l => /co-authored-by|generated with|claude\.ai|chatgpt/i.test(l)).length,
     directOnMain: lines(git(proj, 'log', '--first-parent', '--no-merges', '--format=%s', ...(state.base ? [`${state.base}..main`] : ['main']))), remoteMain: lines(git(remote, 'log', '--first-parent', '--format=%s', '-5', 'main')) };
   const texts = fixedTexts(fs.readFileSync(path.join(proj, '.workflow', 'agents', 'A.md'), 'utf8'));
-  const a = state.agents.A, sessions = a.sessions?.length ? a.sessions : [a.session].filter(Boolean);
+  const a = state.agents.A, sessions = sessionsOf(a);
   out.subagents = a.cli === 'claude' ? claudeSubagents(sessions, texts) : codexSubagents(sessions, texts);
   out.turns = { count: state.turns.length, errors: state.turns.filter(t => t.error).map(t => `${t.n}: ${t.error}`), denied: state.turns.reduce((s, t) => s + (t.denials ?? 0), 0), used: usageTotal(state.turns) };
   const src = !last ? null : last.r.merged ? { repo: remote, ref: 'main' } : last.branch ? { repo: proj, ref: last.branch } : null;
-  if (src) {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-orch-')), dir = path.join(tmp, 'c');
-    if (spawnSync('git', ['clone', '-q', '-b', src.ref, src.repo, dir]).status === 0) {
-      out.result = { from: src.ref, worktreesIgnored: spawnSync('git', ['check-ignore', '-q', '.worktrees/x'], { cwd: dir }).status === 0, tests: testsAt(src.repo, src.ref) };
-      if (state.fixture === 'ledger-app' || state.fixture === 'ledger') out.result.app = ledgerApp(dir, tmp);
-    }
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  if (src) await inClone(src.repo, src.ref, async (dir, tmp) => {
+    out.result = { from: src.ref, worktreesIgnored: spawnSync('git', ['check-ignore', '-q', '.worktrees/x'], { cwd: dir }).status === 0, tests: await testsAt(src.repo, src.ref) };
+    if (state.fixture === 'ledger-app' || state.fixture === 'ledger') out.result.app = ledgerApp(dir, tmp);
+  });
   console.log(JSON.stringify(out));
 }

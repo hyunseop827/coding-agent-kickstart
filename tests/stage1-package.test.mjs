@@ -5,23 +5,19 @@ import {buildStage1Files,buildStage1Spec,buildStage1Zip,listStage1Paths,PLACEHOL
 import {isSafePrompt} from '../web/stage1-prompts.mjs';
 import {createStage1Zip} from '../web/stage1-zip.mjs';
 import {spawnSync} from 'node:child_process';
+import {writeFile,readFile,stat,rm} from 'node:fs/promises';
+import path from 'node:path';
+import {tempDir,stage1State,fileOf as file} from './stage1-project.mjs';
 
 const TEMPLATES=[1,2,3,4].map(count=>({id:'team-'+count,name:count+'명 팀',commonInstructions:'템플릿 지침',
   agents:AGENT_IDS.slice(0,count).map(id=>({id,roleName:'템플릿 '+id,roleDocument:'템플릿 문서 '+id}))}));
-function state({os='macos',count=2,mode='custom',name='내 프로젝트',context='',clis=['claude','codex','claude','codex'],models=[]}={}){
-  const value=createStage1Defaults();
-  Object.assign(value,{os,project:{name,context},agentCount:count,commonInstructions:'공통'});
-  AGENT_IDS.forEach((id,index)=>Object.assign(value.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할',roleDocument:id+' 문서'}));
-  if(mode==='template')Object.assign(value,{mode,templateId:'team-'+count,agentCount:1});
-  return value;
-}
+const state=({mode='custom',...options}={})=>Object.assign(stage1State({name:'내 프로젝트',common:'공통',...options}),mode==='template'&&{mode,templateId:'team-'+(options.count??2),agentCount:1});
 // A is Claude Code in these states, so CLAUDE.md is there whenever an agent is.
 function expectedPaths(os,count,claude=count>0){
   const ids=AGENT_IDS.slice(0,count),multi=count>1;
   return ['AGENTS.md',...(claude?['CLAUDE.md']:[]),'README-workflow.md','workflow','workflow.cmd','.workflow/.gitignore','.workflow/PROJECT_CONTEXT.md',
     ...ids.map(id=>`.workflow/agents/${id}.md`),...(os==='windows'?['.workflow/start/launch.ps1']:[]),...(multi?['.workflow/start/menu.txt']:[])];
 }
-const file=(files,relative)=>files.find(item=>item.path.split('/').slice(1).join('/')===relative);
 const SCRIPTS=['workflow','workflow.cmd','.workflow/start/launch.ps1'];
 
 test('file sets per OS, agent count and mode: one root folder, no Node.js runner, menu only for 2-4 agents',()=>{
@@ -49,7 +45,11 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
     const readme=file(files,'README-workflow.md').content;
     assert.match(readme,/\.\/workflow/);assert.doesNotMatch(readme,/node|workflow\.mjs/i);
     if(os==='windows')assert.match(readme,/\.\\workflow\.cmd/);
-    if(mode==='template')assert.match(file(files,'.workflow/agents/A.md').content,/^# A 담당 — 템플릿 A\n\n템플릿 문서 A\n$/);
+    for(const id of AGENT_IDS.slice(0,count)){
+      const [role,text]=mode==='template'?['템플릿 '+id,'템플릿 문서 '+id]:[id+' 역할',id+' 역할 문서'];
+      assert.equal(file(files,`.workflow/agents/${id}.md`).content,`# ${id} 담당 — ${role}\n\n${text}\n`,label);
+      assert.ok(readme.includes(`\n| ${id} | ${role} | `),`${label}: ${id} in the README`);
+    }
   }
 });
 
@@ -74,16 +74,6 @@ test('launcher files keep their formats: sh with LF, ASCII CRLF cmd without BOM,
       const ps1=file(files,'.workflow/start/launch.ps1').content;
       assert.ok(ps1.startsWith('\uFEFF'));assert.doesNotMatch(ps1,/(?<!\r)\n/);
     }
-  }
-});
-
-// dash is the strictest POSIX sh commonly installed (Ubuntu /bin/sh); skipped where it is missing.
-const dash=process.platform!=='win32'&&!spawnSync('dash',['-c','exit 0']).error;
-test('every sh script passes a dash syntax check',{skip:dash?false:'dash is not available'},()=>{
-  for(const os of OS_CHOICES)for(const count of [1,2,3]){
-    const script=file(buildStage1Files(state({os,count})),'workflow').content;
-    const result=spawnSync('dash',['-n'],{input:script,encoding:'utf8'});
-    assert.equal(result.status,0,`${os} ${count}: ${result.stderr}`);
   }
 });
 
@@ -118,7 +108,8 @@ test('spec: a Linux agent starts with the same CLI options and first instruction
 test('spec: validated tokens and fixed ASCII prompts only, documents relative to .workflow/, setup only for 2-4 agents',()=>{
   const resolved=resolveStage1(state({os:'windows',count:3,clis:['claude','codex','codex'],models:['claude-opus-4[1m]','','gpt-5.1:high']}));
   const spec=buildStage1Spec(resolved);
-  assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','hasMenu']);
+  assert.deepEqual(Object.keys(spec),['os','contextMarker','agents','hasMenu','clis','files']);
+  assert.deepEqual([spec.clis,spec.files],[['claude','codex'],['AGENTS.md','.workflow/PROJECT_CONTEXT.md',...['A','B','C'].map(id=>`.workflow/agents/${id}.md`),'.workflow/start/menu.txt']]);
   assert.equal(spec.os,'windows');assert.equal(spec.contextMarker,CONTEXT_MARKER);assert.equal(spec.hasMenu,true);
   assert.deepEqual(spec.agents.map(agent=>[agent.id,agent.cli,agent.model]),[['A','claude','claude-opus-4[1m]'],['B','codex',null],['C','codex','gpt-5.1:high']]);
   const [a,b]=spec.agents;
@@ -137,7 +128,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.match(b.fallbackSetupPrompt,/^You are agent B\. The project description is empty and you are its setup agent: read \.workflow\/PROJECT_CONTEXT\.md and follow its setup steps now\. The files are UTF-8 Markdown/);
   // Every first prompt says which language to answer in: the prompt is English, the documents Korean.
   for(const agent of spec.agents)for(const prompt of [agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(prompt.endsWith('Respond to the user in the language of the project documents.'),prompt);
-  assert.deepEqual(b.documents,{window:['PROJECT_CONTEXT.md','agents/B.md'],setup:['PROJECT_CONTEXT.md','agents/B.md']});
+  assert.deepEqual(b.documents,['PROJECT_CONTEXT.md','agents/B.md']);
   for(const agent of spec.agents){
     assert.deepEqual(Object.keys(agent),['id','cli','model','identityArgs','windowPrompt','setupPrompt','fallbackWindowPrompt','fallbackSetupPrompt','documents']);
     for(const prompt of [agent.identityArgs[1],agent.windowPrompt,agent.setupPrompt,agent.fallbackWindowPrompt,agent.fallbackSetupPrompt])assert.ok(isSafePrompt(prompt),prompt);
@@ -147,7 +138,7 @@ test('spec: validated tokens and fixed ASCII prompts only, documents relative to
   assert.doesNotMatch(JSON.stringify(spec),/역할|문서|프로젝트/,'no user prose');
   const solo=buildStage1Spec(resolveStage1(state({os:'macos',count:1,clis:['codex']})));
   assert.equal(solo.hasMenu,false);
-  assert.deepEqual(solo.agents.map(({setupPrompt,fallbackSetupPrompt,documents})=>[setupPrompt,fallbackSetupPrompt,documents.setup]),[[null,null,null]]);
+  assert.deepEqual(solo.agents.map(({setupPrompt,fallbackSetupPrompt})=>[setupPrompt,fallbackSetupPrompt]),[[null,null]]);
   assert.equal(solo.agents[0].windowPrompt,'You are agent A. Follow the startup steps in AGENTS.md as agent A. Respond to the user in the language of the project documents.');
   assert.equal(solo.agents[0].fallbackWindowPrompt,solo.agents[0].windowPrompt);
   // Defense in depth: an unvalidated configuration is refused.
@@ -162,16 +153,11 @@ test('first prompts: every case is safe and the safety check refuses metacharact
   assert.equal(isSafePrompt('Read .workflow/START-A.md (as UTF-8), then wait: ok?'),true);
 });
 
-test('folder-name problems block the download; the tree never throws and shows a placeholder',()=>{
+test('folder-name problems block the download; the tree shows a placeholder',()=>{
   for(const [name,pattern] of [['',/프로젝트 이름을 입력해주세요/],['a/b',/쓸 수 없습니다/],['a%OS%b',/% \[ \] ` 를 쓸 수 없습니다/],['[web-app] 앱',/% \[ \] ` 를 쓸 수 없습니다/],['앱\uFFFD',/깨진 문자/],['CON',/Windows 예약 이름/],['.git',/\.으로 시작할 수 없습니다/],['x ',/앞뒤에 공백/]]){
     assert.throws(()=>buildStage1Files(state({name})),pattern,name);
     assert.throws(()=>buildStage1Zip(state({name})),pattern,name);
     assert.ok(listStage1Paths(state({name})).every(item=>item.startsWith(PLACEHOLDER_FOLDER+'/')),name);
-  }
-  for(const draft of [null,undefined,{},{schemaVersion:2},'x',createStage1Defaults(),{...createStage1Defaults(),mode:'template',templateId:'missing'}]){
-    const paths=listStage1Paths(draft);
-    assert.ok(Array.isArray(paths)&&paths.length>0);
-    assert.ok(paths.every(item=>item.startsWith(PLACEHOLDER_FOLDER+'/')));
   }
   // No OS yet: no launch.ps1; template not found: no agent files.
   assert.deepEqual(listStage1Paths(createStage1Defaults()),expectedPaths(null,2).map(item=>PLACEHOLDER_FOLDER+'/'+item));
@@ -200,18 +186,16 @@ test('the ZIP is <folder>.zip, deterministic, every entry made by Unix, and only
 // macOS /usr/bin/unzip is Info-ZIP 6.00 without Unicode support: it ignores the UTF-8 flag and runs the
 // DOS code page conversion on FAT-host names, so a Korean folder failed for every entry but workflow
 // (exit 2, one file). With every entry made by Unix the names are taken as they are.
-const unzip=process.platform!=='win32'&&!spawnSync('unzip',['-v']).error;
-test('unzip extracts every file of a Korean-named ZIP with workflow executable',{skip:unzip?false:'unzip is not available'},async t=>{
-  const {mkdtemp,writeFile,readFile,stat,rm}=await import('node:fs/promises');
-  const os=await import('node:os'),path=await import('node:path');
-  const base=await mkdtemp(path.join(os.tmpdir(),'stage1-unzip-'));
-  t.after(()=>rm(base,{recursive:true,force:true}));
+// ditto is the engine of macOS Archive Utility.
+const TOOLS={unzip:(archive,out)=>['-q',archive,'-d',out],ditto:(archive,out)=>['-x','-k',archive,out]};
+for(const [tool,args] of Object.entries(TOOLS))test(`${tool} extracts every file of a Korean-named ZIP with workflow executable`,{skip:process.platform==='win32'||spawnSync(tool,['-h']).error?`${tool} is not available`:false},async t=>{
+  const base=tempDir(t);
   for(const target of OS_CHOICES)for(const name of ['한글앱','내 앱 (1) {x}']){
     const input=state({os:target,count:3,name}),files=buildStage1Files(input),archive=path.join(base,target+'.zip'),out=path.join(base,target+'-'+files.length+'-'+name.length);
     await writeFile(archive,buildStage1Zip(input).bytes);
     for(const env of [{LANG:'C',LC_ALL:'C'},{LANG:'en_US.UTF-8',LC_ALL:'en_US.UTF-8'}]){
       await rm(out,{recursive:true,force:true});
-      const result=spawnSync('unzip',['-q',archive,'-d',out],{encoding:'utf8',env:{...process.env,...env}});
+      const result=spawnSync(tool,args(archive,out),{encoding:'utf8',env:{...process.env,...env}});
       assert.equal(result.status,0,`${target} ${name} ${env.LANG}: ${result.stdout}${result.stderr}`);
       for(const item of files){
         const extracted=path.join(out,...item.path.split('/'));

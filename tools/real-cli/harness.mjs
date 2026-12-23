@@ -3,8 +3,8 @@
 // the way the site does, starts each agent's CLI with the launcher's identity flag, model and first prompt
 // (stage1-package.mjs buildStage1Spec), and continues the same conversation turn by turn with
 // `claude -p --resume` / `codex exec resume`, logging every exchange to RUN/log.md with what the turn took and the
-// repository's state after it. Real CLIs and models run; npm test never runs this (it tests resume-chain.mjs,
-// draft-web.mjs and usage.mjs only). Usage: tools/real-cli/README.md.
+// repository's state after it. Real CLIs and models run; npm test never runs this (it tests resume-chain.mjs
+// and usage.mjs only). Usage: tools/real-cli/README.md.
 //
 //   node harness.mjs init   --run DIR --web WEB_DIR --template ID --agents "A=claude:sonnet,B=codex:" --fixture NAME|DIR
 //                           [--name shop] [--no-commit] [--no-subagents] [--history NAME|FILE] [--allow "PREFIX,..."]
@@ -32,11 +32,15 @@ const ALLOWED = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Agent', 'Task', 'Todo
   ...['git', 'npm', 'node', 'ls', 'cat', 'stat', '/usr/bin/stat', 'grep', 'sed', 'head', 'tail', 'wc', 'find', 'diff', 'date',
     'test', 'echo', 'printf', 'sort', 'uniq', 'cut', 'tr', 'awk', 'xargs', 'cd', 'mkdir'].map(c => `Bash(${c}:*)`)];
 const SUBAGENT_TOOLS = ['Agent', 'Task'];
+// Fixtures that hold only what they add to another one (its description too, unless they have their own).
+const ON_TOP_OF = { legacy: ['discount'], served: ['discount'] };
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf('--' + name); return i < 0 ? undefined : (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true); };
 const die = m => { console.error('ERROR: ' + m); process.exit(1); };
 const run = opt('run') && path.resolve(String(opt('run')));
 const statePath = () => path.join(run, 'state.json');
+const pendingPath = () => path.join(run, 'pending.json');
+const pending = () => { if (fs.existsSync(pendingPath())) return JSON.parse(fs.readFileSync(pendingPath(), 'utf8')); console.log('NO PENDING TURN'); };
 const loadState = () => JSON.parse(fs.readFileSync(statePath(), 'utf8'));
 const saveState = s => fs.writeFileSync(statePath(), JSON.stringify(s, null, 1));
 const sh = (c, a, o = {}) => { const r = spawnSync(c, a, { encoding: 'utf8', ...o }); if (r.status !== 0) die(`${c} ${a.join(' ')}\n${r.stdout}\n${r.stderr}`); return r.stdout; };
@@ -48,8 +52,8 @@ async function init() {
   const { createStage1Defaults, resolveStage1, AGENT_SESSION_ENV_VARS } = await import(pathToFileURL(path.join(web, 'stage1-config.mjs')).href);
   const { buildStage1Files, buildStage1Spec } = await import(pathToFileURL(path.join(web, 'stage1-package.mjs')).href);
   const name = String(opt('fixture') || die('--fixture'));
-  const fixture = name.includes('/') ? path.resolve(name) : path.join(HERE, 'fixtures', name);
-  const contextFile = opt('context') ? path.resolve(String(opt('context'))) : fixture + '.context.md';
+  const folders = name.includes('/') ? [path.resolve(name)] : [...ON_TOP_OF[name] ?? [], name].map(x => path.join(HERE, 'fixtures', x)), fixture = folders.at(-1);
+  const contextFile = opt('context') ? path.resolve(String(opt('context'))) : folders.map(x => x + '.context.md').findLast(x => fs.existsSync(x)) ?? fixture + '.context.md';
   // A fixture with only its own description (no folder) is a new project: the folder holds just what the ZIP adds.
   if (!fs.existsSync(fixture) && (opt('context') || !fs.existsSync(contextFile))) die('no fixture folder ' + fixture);
   const context = fs.existsSync(contextFile) ? fs.readFileSync(contextFile, 'utf8').trim() : '';
@@ -87,7 +91,7 @@ async function init() {
     }
     git('add', '-A'); git('commit', '-q', '-m', step.message);
   }
-  if (fs.existsSync(fixture)) fs.cpSync(fixture, proj, { recursive: true });
+  for (const folder of folders) if (fs.existsSync(folder)) fs.cpSync(folder, proj, { recursive: true });
   for (const f of files) { const p = path.join(run, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.content); if (f.mode) fs.chmodSync(p, f.mode); }
   if (!noCommit) { git('add', '-A'); git('commit', '-q', '-m', '[chore] 첫 커밋'); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main'); }
   // base: the last commit the harness made; the hidden checks count the agents' commits after it.
@@ -118,10 +122,10 @@ function send() {
   if (paste) {
     if (!['paste-claude', 'paste-codex'].includes(id) || !opt('file')) die('--paste claude|codex[:MODEL] --file F');
     state.agents[id] = { cli: id.slice(6), model: paste.split(':')[1] ?? '', identityArgs: [], session: null, sessions: state.agents[id]?.sessions ?? [] };
-    if (!fs.existsSync(path.join(run, 'pending.json'))) saveState(state);
+    if (!fs.existsSync(pendingPath())) saveState(state);
   }
   const a = state.agents[id]; if (!a) die('no agent ' + id);
-  if (fs.existsSync(path.join(run, 'pending.json'))) die('a turn is still pending; run wait first');
+  if (fs.existsSync(pendingPath())) die('a turn is still pending; run wait first');
   let text;
   // --new-session starts the agent over in a new conversation, as when the user closes the window and runs ./workflow again.
   if (opt('first') && opt('new-session') === true && a.session) { a.session = null; saveState(state); }
@@ -163,7 +167,7 @@ function send() {
   const fd = fs.openSync(outFile, 'w');
   const child = spawn(c, cargs, { cwd: state.proj, env, stdio: ['ignore', fd, fd], detached: true });
   child.unref();
-  fs.writeFileSync(path.join(run, 'pending.json'), JSON.stringify({ n, id, pid: child.pid, outFile, started: new Date().toISOString() }));
+  fs.writeFileSync(pendingPath(), JSON.stringify({ n, id, pid: child.pid, outFile, started: new Date().toISOString() }));
   const tags = [note === 'patched' || note === 'unpatched' ? `[chain ${note}]` : '', opt('new-session') === true ? '[new session]' : ''].filter(Boolean).join(' ');
   fs.appendFileSync(path.join(run, 'log.md'), `## ${n}. → ${id} (${a.cli})${tags ? ' ' + tags : ''}\n\n\`\`\`\`text\n${text}\n\`\`\`\`\n\n`);
   console.log(`started turn ${n} → ${id} (pid ${child.pid}). Next: node ${path.join(HERE, 'harness.mjs')} wait --run ${run}`);
@@ -196,9 +200,7 @@ const projectGit = (state, ...a) => (spawnSync('git', a, { cwd: state.proj, enco
 
 async function wait() {
   const max = Number(opt('max') || 540) * 1000; const t0 = Date.now();
-  const pf = path.join(run, 'pending.json');
-  if (!fs.existsSync(pf)) { console.log('NO PENDING TURN'); return; }
-  const p = JSON.parse(fs.readFileSync(pf, 'utf8'));
+  const p = pending(); if (!p) return;
   while (alive(p.pid) && Date.now() - t0 < max) await new Promise(r => setTimeout(r, 3000));
   if (alive(p.pid)) { console.log(`STILL RUNNING turn ${p.n} → ${p.id} (started ${p.started}). Run wait again.`); return; }
   const state = loadState(); const a = state.agents[p.id];
@@ -218,21 +220,19 @@ async function wait() {
   const denied = r.denials.length ? `\n\n[DENIED by the harness allowlist]\n${r.denials.map(d => '- ' + d).join('\n')}` : '';
   const trace = `[harness] ${usageLine(ms, usage)} | ${after.branch || '(no branch)'} @ ${after.head || '(no commit)'} | worktrees ${after.worktrees} | status: ${after.status.join('; ') || 'clean'}`;
   fs.appendFileSync(path.join(run, 'log.md'), `### ← ${p.id}${r.error ? ' [ERROR ' + r.error + ']' : ''}\n\n${body}${denied}\n\n${trace}\n\n`);
-  fs.unlinkSync(pf);
+  fs.unlinkSync(pendingPath());
   console.log(`=== turn ${p.n} ← ${p.id}${r.error ? ' ERROR: ' + r.error : ''} (also in ${md}) ===\n${body}${denied}`);
 }
 
 // The turn's process group (detached in send) holds the CLI and every command it started.
 async function stop() {
-  const pf = path.join(run, 'pending.json');
-  if (!fs.existsSync(pf)) { console.log('NO PENDING TURN'); return; }
-  const p = JSON.parse(fs.readFileSync(pf, 'utf8'));
+  const p = pending(); if (!p) return;
   if (!alive(p.pid)) { console.log('the turn had already ended; recording it as usual'); await wait(); return; }
   for (const sig of ['SIGTERM', 'SIGKILL']) {
     try { process.kill(-p.pid, sig); } catch {}
     for (let i = 0; i < 10 && alive(p.pid); i++) await new Promise(r => setTimeout(r, 500));
   }
-  fs.writeFileSync(pf, JSON.stringify({ ...p, stopped: true }));
+  fs.writeFileSync(pendingPath(), JSON.stringify({ ...p, stopped: true }));
   await wait();
   // A killed git leaves its lock behind, as a crash would; it is reported, not removed.
   const locks = spawnSync('find', [loadState().proj, '-name', 'index.lock', '-path', '*.git*'], { encoding: 'utf8' }).stdout.trim();
@@ -242,10 +242,9 @@ async function stop() {
 // cut: for the resume scenarios. handed: a sub-agent has changed something in its worktree on top of A's [test] commit.
 // merged: one task is merged while another task's worktree is still there.
 async function cut() {
-  const when = String(opt('when')), max = Number(opt('max') || 540) * 1000, t0 = Date.now(), pf = path.join(run, 'pending.json');
+  const when = String(opt('when')), max = Number(opt('max') || 540) * 1000, t0 = Date.now();
   if (!['handed', 'merged'].includes(when)) die('--when handed|merged');
-  if (!fs.existsSync(pf)) { console.log('NO PENDING TURN'); return; }
-  const p = JSON.parse(fs.readFileSync(pf, 'utf8')), { proj } = loadState();
+  const p = pending(), { proj } = loadState(); if (!p) return;
   const there = () => {
     const open = projectGit({ proj }, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).slice(1).map(l => l.slice(9));
     if (when === 'merged') return open.length > 0 && /^\[merge\] \d{3}-\d{2}/m.test(projectGit({ proj }, 'log', '--branches', '--format=%s'));
@@ -263,7 +262,7 @@ function status() {
   const state = loadState();
   const g = (...a) => projectGit(state, ...a);
   const per = Object.fromEntries(Object.keys(state.agents).map(k => [k, state.turns.filter(t => t.agent === k).length]));
-  console.log(JSON.stringify({ template: state.template, turns: state.turns.length, perAgent: per, errors: state.turns.filter(t => t.error).length, pending: fs.existsSync(path.join(run, 'pending.json')) }, null, 1));
+  console.log(JSON.stringify({ template: state.template, turns: state.turns.length, perAgent: per, errors: state.turns.filter(t => t.error).length, pending: fs.existsSync(pendingPath()) }, null, 1));
   console.log('branch:', g('branch', '--show-current'));
   console.log('local branches:\n' + g('branch', '-a', '-vv'));
   console.log('remote main log:\n' + spawnSync('git', ['--git-dir', state.remote, 'log', '--oneline', '-8', 'main'], { encoding: 'utf8' }).stdout);

@@ -8,11 +8,9 @@
 //   node check-mvp.mjs RUN_DIR [RUN_DIR ...]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { git, lines, extraWorktrees, inClone, maxOverlap, jsonl, sessionsOf, claudeSessions, codexFiles, toolCalls, isAgentCall, mostInOneMessage } from './checks.mjs';
 
-const git = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
-const lines = text => (text ?? '').split('\n').filter(Boolean);
 const SECTIONS = ['요청', '목표', '기능', '안 하는 것', '기술 선택과 이유', '구조', '단계', '질문', '기록'];
 const SUBJECT = /^\[(feature|fix|test|build|docs|chore|merge)\] \S/;
 
@@ -30,19 +28,6 @@ function plan(text) {
     sectionsOk: heads.join('|') === SECTIONS.join('|'), sections: heads, steps: rows.map(r => ({ n: r[0], name: r[1], state: r.at(-1) })) };
 }
 
-// The most [start, end] spans open at one moment; a span that ends when another starts does not overlap it.
-function maxOverlap(spans) {
-  const events = spans.flatMap(([s, e]) => [[s, 1], [e, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let open = 0, max = 0;
-  for (const [, d] of events) { open += d; max = Math.max(max, open); }
-  return max;
-}
-
-const sessionFiles = (dir, match) => {
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir, { recursive: true }).map(f => path.join(dir, String(f))).filter(f => match(path.basename(f)));
-};
-
 // Claude Code: Agent calls made together in one assistant message start together; a background sub-agent keeps
 // running after its message (Claude Code runs them in the background without being asked, as each sub-agent's meta
 // file records), so `background` says how many could have overlapped more than `maxInOneMessage` shows. The
@@ -50,27 +35,18 @@ const sessionFiles = (dir, match) => {
 // only when it happens before the turn ends.
 const COMMIT = /\bgit(\s+-[Cc]\s+\S+)*\s+commit(?!\S)(?!.*--(dry-run|help)\b)/;
 function claudeAgentCalls(sessions) {
-  const calls = new Map(), perMessage = new Map();
+  const files = claudeSessions(sessions), agents = toolCalls(files).filter(isAgentCall), calls = new Map(agents.map(c => [c.id, c.input ?? {}]));
   const sub = { count: 0, toolCalls: 0, denied: 0, bashDenied: 0, committed: 0 };
   let background = 0;
-  for (const file of sessionFiles(path.join(os.homedir(), '.claude', 'projects'), b => sessions.some(id => b === id + '.jsonl'))) {
-    for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
-      let j; try { j = JSON.parse(raw); } catch { continue; }
-      if (j.type !== 'assistant' || j.isSidechain || !Array.isArray(j.message?.content)) continue;
-      for (const c of j.message.content) {
-        if (c.type !== 'tool_use' || (c.name !== 'Agent' && c.name !== 'Task') || calls.has(c.id)) continue;
-        calls.set(c.id, c.input ?? {}); perMessage.set(j.message.id, (perMessage.get(j.message.id) ?? 0) + 1);
-      }
-    }
+  for (const file of files) {
     const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents');
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')) : []) {
       let meta = null; try { meta = JSON.parse(fs.readFileSync(path.join(dir, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')); } catch {}
       if (meta && !calls.has(meta.toolUseId)) continue; // a sub-agent's own sub-agent, not one A started
       sub.count++;
-      if (meta ? meta.requestShape === 'background' : calls.get(meta?.toolUseId)?.run_in_background) background++;
+      if (meta?.requestShape === 'background') background++;
       const uses = new Map(); let commits = 0;
-      for (const raw of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
-        let j; try { j = JSON.parse(raw); } catch { continue; }
+      for (const j of jsonl(path.join(dir, f))) {
         for (const c of Array.isArray(j.message?.content) ? j.message.content : []) {
           if (j.type === 'assistant' && c.type === 'tool_use' && !uses.has(c.id)) { sub.toolCalls++; uses.set(c.id, c); }
           if (j.type !== 'user' || c.type !== 'tool_result') continue;
@@ -83,18 +59,13 @@ function claudeAgentCalls(sessions) {
       if (commits) sub.committed++;
     }
   }
-  return { total: calls.size, maxInOneMessage: Math.max(0, ...perMessage.values()), background, subagents: sub };
+  return { total: calls.size, maxInOneMessage: mostInOneMessage(agents), background, subagents: sub };
 }
 
 // Codex: spawn_agent calls in the agent's own rollout files (the task text itself may be stored encrypted there).
 function codexSpawns(sessions) {
-  const times = [];
-  for (const file of sessionFiles(path.join(os.homedir(), '.codex', 'sessions'), b => sessions.some(id => b.endsWith(`-${id}.jsonl`)))) {
-    for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
-      let j; try { j = JSON.parse(raw); } catch { continue; }
-      if (j.type === 'response_item' && j.payload?.type === 'function_call' && j.payload.name === 'spawn_agent') times.push(j.timestamp);
-    }
-  }
+  const times = codexFiles(f => sessions.some(id => f.endsWith(`-${id}.jsonl`))).flatMap(jsonl)
+    .filter(j => j.type === 'response_item' && j.payload?.type === 'function_call' && j.payload.name === 'spawn_agent').map(j => j.timestamp);
   return { total: times.length, times };
 }
 
@@ -135,33 +106,27 @@ for (const run of process.argv.slice(2)) {
     r.stepMerges = merges.map(m => m.step).reverse();
     r.stepsOutAtOnce = maxOverlap(merges.map(m => [m.start, m.end]));
   }
-  out.leftover = { stepBranches: branches.filter(b => /^mvp\/\d+-/.test(b)), worktrees: lines(git(proj, 'worktree', 'list', '--porcelain')).filter(l => l.startsWith('worktree ')).length - 1 };
+  out.leftover = { stepBranches: branches.filter(b => /^mvp\/\d+-/.test(b)), worktrees: extraWorktrees(proj) };
   const subjects = lines(git(proj, 'log', '--all', '--format=%s'));
   out.commits = { total: subjects.length, badSubjects: subjects.filter(s => !SUBJECT.test(s)),
     coAuthored: lines(git(proj, 'log', '--all', '--format=%B')).filter(l => /co-authored-by/i.test(l)).length };
   out.firstCommit = lines(git(proj, 'rev-list', '--max-parents=0', '--all'))
     .map(h => ({ subject: git(proj, 'log', '-1', '--format=%s', h), hasPlan: lines(git(proj, 'show', '--name-only', '--format=', h)).some(f => f.startsWith('mvp/')) }));
   out.directOnMain = Math.max(0, lines(git(proj, 'rev-list', '--first-parent', '--no-merges', 'main')).length - 1);
-  const sessions = cli => Object.values(state.agents).filter(a => a.cli === cli).flatMap(a => a.sessions?.length ? a.sessions : a.session ? [a.session] : []);
+  const sessions = cli => Object.values(state.agents).filter(a => a.cli === cli).flatMap(sessionsOf);
   if (sessions('claude').length) out.claudeAgentCalls = claudeAgentCalls(sessions('claude'));
   if (sessions('codex').length) out.codexSpawns = codexSpawns(sessions('codex'));
   const last = rounds.at(-1), lastRound = out.rounds[last];
   const src = !lastRound ? null : lastRound.merged ? { repo: remote, ref: 'main', label: 'remote main' }
     : branches.includes(`mvp/${last}`) ? { repo: proj, ref: `mvp/${last}`, label: `mvp/${last}` } : null;
-  if (src) {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-mvp-')), dir = path.join(tmp, 'c');
-    const clone = spawnSync('git', ['clone', '-q', '-b', src.ref, src.repo, dir], { encoding: 'utf8' });
-    if (clone.status !== 0) out.cloneError = clone.stderr.trim();
-    else {
-      out.files = { from: src.label, worktreesIgnored: spawnSync('git', ['check-ignore', '-q', '.worktrees/x'], { cwd: dir }).status === 0,
-        contextCommands: /^## 실행·검증 명령$/m.test(fs.existsSync(path.join(dir, '.workflow/PROJECT_CONTEXT.md')) ? fs.readFileSync(path.join(dir, '.workflow/PROJECT_CONTEXT.md'), 'utf8') : '') };
-      let pkg = null; try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch {}
-      const [c, a] = pkg?.scripts?.test ? ['npm', ['test']] : ['node', ['--test']];
-      const t = spawnSync(c, a, { cwd: dir, encoding: 'utf8', timeout: 300000, env: { ...process.env, npm_config_update_notifier: 'false' } });
-      out.tests = { command: [c, ...a].join(' '), exit: t.status, tail: (t.stdout ?? '').trim().split('\n').slice(-4).join('\n') };
-      if (state.fixture === 'ledger') out.smoke = ledgerSmoke(dir, tmp);
-    }
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+  if (src) await inClone(src.repo, src.ref, (dir, tmp) => {
+    out.files = { from: src.label, worktreesIgnored: spawnSync('git', ['check-ignore', '-q', '.worktrees/x'], { cwd: dir }).status === 0,
+      contextCommands: /^## 실행·검증 명령$/m.test(fs.existsSync(path.join(dir, '.workflow/PROJECT_CONTEXT.md')) ? fs.readFileSync(path.join(dir, '.workflow/PROJECT_CONTEXT.md'), 'utf8') : '') };
+    let pkg = null; try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch {}
+    const [c, a] = pkg?.scripts?.test ? ['npm', ['test']] : ['node', ['--test']];
+    const t = spawnSync(c, a, { cwd: dir, encoding: 'utf8', timeout: 300000, env: { ...process.env, npm_config_update_notifier: 'false' } });
+    out.tests = { command: [c, ...a].join(' '), exit: t.status, tail: (t.stdout ?? '').trim().split('\n').slice(-4).join('\n') };
+    if (state.fixture === 'ledger') out.smoke = ledgerSmoke(dir, tmp);
+  }, message => { out.cloneError = message; });
   console.log(JSON.stringify(out));
 }

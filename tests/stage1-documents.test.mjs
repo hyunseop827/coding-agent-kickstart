@@ -1,16 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStage1Defaults,resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
-import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,windowDocuments,setupDocuments} from '../web/stage1-documents.mjs';
+import {resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
+import {stage1State} from './stage1-project.mjs';
+import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
 
-function resolved({os='macos',count=2,clis=['claude','codex','claude','codex'],context='',common='',models=[],name='내 프로젝트',templates,templateId}={}){
-  const state=createStage1Defaults();
-  Object.assign(state,{os,project:{name,context},agentCount:count,commonInstructions:common});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:clis[index],model:models[index]??'',roleName:id+' 역할 '+'|'.repeat(index),roleDocument:`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`}));
-  if(templateId)Object.assign(state,{mode:'template',templateId});
-  return resolveStage1(state,{templates});
-}
-const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(config,agent))];
+const resolved=({templates,templateId,...options}={})=>resolveStage1({...stage1State({name:'내 프로젝트',roles:AGENT_IDS.map((id,index)=>id+' 역할 '+'|'.repeat(index)),documents:AGENT_IDS.map(id=>`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`),...options}),...(templateId&&{mode:'template',templateId})},{templates});
+const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(agent))];
 // Stage-1 documents describe no Node.js runner, stage-2 command or feature.
 const FORBIDDEN=[/node/i,/workflow\.mjs/,/\bnpm\b/,/\brun\b/,/resume/i,/--detach/,/native/i,/자동 인계/,/웹 기록/,/작업 현황/,/대시보드/,/\bdoctor\b/,/--model-a/];
 
@@ -132,7 +127,7 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
   assert.match(text,/담당 3명\(A·B·C\)이 각자 다른 창에서 일합니다/);
   assert.match(text,/- 창을 열 때 받은 첫 지시와 시스템 지침에 담당 ID가 있습니다\. 그 ID로 일하세요\.\n- ID를 모르면\(이 폴더에서 CLI를 직접 켰을 때 등\) 사용자에게 어느 담당인지 묻고, 답을 받기 전에는 다른 일을 하지 마세요\./);
   assert.match(text,/내 역할은 `\.workflow\/agents\/<내 ID>\.md`에 있습니다\. 다른 담당의 역할 문서는 따르지 마세요/);
-  for(const file of windowDocuments('<내 ID>'))assert.ok(text.includes('| `.workflow/'+file+'` |'),file);
+  for(const file of agentDocuments('<내 ID>'))assert.ok(text.includes('| `.workflow/'+file+'` |'),file);
   assert.match(text,/이 대화에서 두 문서를 아직 읽지 않았으면, 다른 일을 하기 전에 먼저 읽으세요\. Claude Code는 셸 명령이 아니라 Read 도구로 읽습니다\./);
   assert.ok(text.includes("  stat -f '%m %N' .workflow/PROJECT_CONTEXT.md .workflow/agents/<내 ID>.md\n"),'macOS modification-time check');
   assert.ok(text.includes('이 명령이 실패하면(다른 `stat`이 먼저 잡힌 경우) `/usr/bin/stat`으로 다시 실행하세요.'),'a GNU stat first on PATH has a way out');
@@ -184,10 +179,7 @@ test('AGENTS.md: the shared table, who the agent is, what to read and when to re
 
 test('AGENTS.md stays far below the 32 KiB Codex reads, even at every length limit',()=>{
   const big='가'.repeat(5000),name='나'.repeat(64),role='다'.repeat(40);
-  const state=createStage1Defaults();
-  Object.assign(state,{os:'windows',project:{name,context:''},agentCount:4,commonInstructions:big});
-  AGENT_IDS.forEach((id,index)=>Object.assign(state.agents[id],{cli:['claude','codex','claude','codex'][index],roleName:role,roleDocument:'x'}));
-  const bytes=new TextEncoder().encode(agentsDocument(resolveStage1(state))).length;
+  const bytes=new TextEncoder().encode(agentsDocument(resolved({os:'windows',count:4,name,common:big,roles:Array(4).fill(role)}))).length;
   assert.ok(bytes<=24*1024,`${bytes} bytes`);
 });
 
@@ -197,8 +189,8 @@ test('CLAUDE.md is the one import line Claude Code follows to AGENTS.md',()=>{
 
 test('agents/X.md holds the role name and the role document verbatim',()=>{
   const config=resolved();
-  assert.equal(agentDocument(config,config.agents[0]),'# A 담당 — A 역할\n\n## A 지침\n\n원문 그대로 *유지* `code`\n');
-  assert.equal(agentDocument(config,{...config.agents[0],roleDocument:'끝 줄바꿈 없음'}),'# A 담당 — A 역할\n\n끝 줄바꿈 없음\n');
+  assert.equal(agentDocument(config.agents[0]),'# A 담당 — A 역할\n\n## A 지침\n\n원문 그대로 *유지* `code`\n');
+  assert.equal(agentDocument({...config.agents[0],roleDocument:'끝 줄바꿈 없음'}),'# A 담당 — A 역할\n\n끝 줄바꿈 없음\n');
 });
 
 test('PROJECT_CONTEXT.md: an empty one holds the marker once and the setup steps; a filled one holds the description only',()=>{
@@ -238,6 +230,5 @@ test('every generated document avoids Node.js, stage-2 commands and stage-2 feat
 });
 
 test('document lists match what AGENTS.md and the setup steps tell the agent to read',()=>{
-  assert.deepEqual(windowDocuments('B'),['PROJECT_CONTEXT.md','agents/B.md']);
-  assert.deepEqual(setupDocuments('B'),windowDocuments('B'),'the setup agent reads both documents too');
+  assert.deepEqual(agentDocuments('B'),['PROJECT_CONTEXT.md','agents/B.md']);
 });

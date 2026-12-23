@@ -1,15 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STAGE1_FORMAT,AGENT_IDS,OS_CHOICES,CLI_CHOICES,MODEL_PATTERN,CONTEXT_MARKER,createStage1Defaults,createStage1Blank,normalizeStage1State,folderNameError,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,STAGE1_FORMAT,AGENT_IDS,OS_CHOICES,CLI_CHOICES,MODEL_PATTERN,CONTEXT_MARKER,createStage1Defaults,createStage1Blank,normalizeStage1State,folderNameError,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
+import {stage1State} from './stage1-project.mjs';
 
 const fields=errors=>errors.map(error=>error.field);
 const LS=String.fromCharCode(0x2028),RLO=String.fromCharCode(0x202e),LONE=String.fromCharCode(0xd800),LOW=String.fromCharCode(0xdc00),FFFD='\uFFFD';
-function complete(count=2){
-  const state=createStage1Defaults();
-  Object.assign(state,{os:'macos',project:{name:'내 프로젝트',context:''},agentCount:count});
-  for(const id of AGENT_IDS)Object.assign(state.agents[id],{roleName:id+' 역할',roleDocument:id+' 문서'});
-  return state;
-}
+const complete=count=>stage1State({count,name:'내 프로젝트'});
 const TEMPLATES=[
   {id:'review-flow',name:'설계·구현·리뷰',description:'세 담당',commonInstructions:'템플릿 공통 지침',agents:[{id:'A',roleName:'설계',roleDocument:'설계 문서'},{id:'B',roleName:'구현',roleDocument:'구현 문서'},{id:'C',roleName:'리뷰',roleDocument:'리뷰 문서'}]},
   {id:'solo',name:'혼자',agents:[{id:'A',roleName:'전부',roleDocument:'혼자 합니다'}]},
@@ -79,7 +75,6 @@ test('other formats and versions are rejected with a Korean message',()=>{
   for(const raw of [null,undefined,'text',[],{},{schemaVersion:2,workflows:[]},{format:'workflow-studio.stage2',version:1}])
     assert.throws(()=>normalizeStage1State(raw),/^Error: 1단계 구성 형식이 아닙니다\.$/);
   for(const version of [undefined,0,2,'1'])assert.throws(()=>normalizeStage1State({format:STAGE1_FORMAT,version}),/지원하지 않는 1단계 구성 버전입니다/);
-  assert.deepEqual(validateStage1({schemaVersion:2}),[{field:'format',message:'1단계 구성 형식이 아닙니다.'}]);
   assert.throws(()=>resolveStage1({schemaVersion:2}),/1단계 구성 형식이 아닙니다/);
 });
 
@@ -175,13 +170,10 @@ test('U+FFFD and lone surrogates are refused in every text the user writes',()=>
 test('template mode: the template must exist; roles, count and common instructions come only from it',()=>{
   const state={...complete(1),mode:'template',templateId:null,commonInstructions:'페이지 공통 지침'};
   state.agents.B.model='gpt-x';state.agents.C.cli='codex';
-  assert.deepEqual(validateStage1(state,{templates:[]}),[{field:'templateId',message:'등록된 템플릿이 아직 없습니다. 직접 작성을 선택해주세요.'}],'an empty list');
   assert.deepEqual(validateStage1(state),[{field:'templateId',message:'템플릿을 선택해주세요.'}],'the shipped list');
   assert.deepEqual(validateStage1({...state,templateId:'design-build-verify'}),[],'the shipped template 1');
   assert.deepEqual(validateStage1(state,{templates:TEMPLATES}),[{field:'templateId',message:'템플릿을 선택해주세요.'}]);
   assert.deepEqual(validateStage1({...state,templateId:'gone'},{templates:TEMPLATES}),[{field:'templateId',message:'선택한 템플릿을 찾을 수 없습니다. 다시 선택해주세요.'}]);
-  const broken=[{...TEMPLATES[1],agents:[{id:'B',roleName:'x',roleDocument:'y'}]}];
-  assert.deepEqual(validateStage1({...state,templateId:'solo'},{templates:broken}),[{field:'templateId',message:'선택한 템플릿의 형식이 올바르지 않습니다.'}]);
   // Page roles are ignored, even when invalid; CLI and model of the template's agents are checked.
   const chosen={...state,templateId:'review-flow',agents:{...state.agents,A:{...state.agents.A,roleName:'',roleDocument:''}}};
   assert.deepEqual(validateStage1(chosen,{templates:TEMPLATES}),[]);
@@ -201,15 +193,15 @@ test('resolve gives the download form and throws every message when invalid',()=
   state.agents.C.roleName='숨김';
   assert.deepEqual(resolveStage1(state),{format:STAGE1_FORMAT,version:1,os:'windows',project:{name:'앱',context:''},folderName:'앱',
     workflow:{mode:'custom',templateId:null,templateName:null,commonInstructions:'공통\n'},
-    agents:[{id:'A',cli:'claude',model:'opus',roleName:'설계',roleDocument:'  들여쓴 문서\n'},{id:'B',cli:'codex',model:null,roleName:'B 역할',roleDocument:'B 문서'}]});
+    agents:[{id:'A',cli:'claude',model:'opus',roleName:'설계',roleDocument:'  들여쓴 문서\n'},{id:'B',cli:'codex',model:null,roleName:'B 역할',roleDocument:'B 역할 문서'}]});
   assert.equal(resolveStage1({...state,commonInstructions:' \n '}).workflow.commonInstructions,'');
   assert.equal(resolveStage1({...state,project:{name:'앱',context:'설명'}}).project.context,'설명');
   assert.throws(()=>resolveStage1(createStage1Defaults()),error=>error.message==='개발 OS를 선택해주세요.\n프로젝트 이름을 입력해주세요.\nA 담당 역할 이름을 입력해주세요.\nA 담당 역할 문서를 입력해주세요.\nB 담당 역할 이름을 입력해주세요.\nB 담당 역할 문서를 입력해주세요.');
   const input=structuredClone(state);resolveStage1(input);assert.deepEqual(input,state,'the input is not modified');
 });
 
-test('the agent-session markers the launchers clear are host markers, never user settings or credentials',async()=>{
-  const {AGENT_SESSION_ENV_VARS:list}=await import('../web/stage1-config.mjs');
+test('the agent-session markers the launchers clear are host markers, never user settings or credentials',()=>{
+  const list=AGENT_SESSION_ENV_VARS;
   assert.ok(Object.isFrozen(list));
   assert.deepEqual([...new Set(list)],list,'unique');
   assert.ok(list.every(name=>/^(AI_AGENT|CLAUDECODE|CLAUDE_[A-Z0-9_]+|CODEX_[A-Z0-9_]+)$/.test(name)),'only agent-session names');
@@ -222,8 +214,8 @@ test('the agent-session markers the launchers clear are host markers, never user
   for(const name of ['CLAUDE_CODE_OAUTH_TOKEN','ANTHROPIC_API_KEY','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_MAX_OUTPUT_TOKENS','CLAUDE_CONFIG_DIR','CODEX_HOME','OPENAI_API_KEY','CLAUDE_CODE_DISABLE_TERMINAL_TITLE','CLAUDE_CODE_DISABLE_CRON','GIT_EDITOR'])assert.ok(!list.includes(name),name);
 });
 
-test('the Claude Code trust hint is one plain line both launchers can print as it is',async()=>{
-  const {CLAUDE_TRUST_HINT:hint}=await import('../web/stage1-config.mjs');
+test('the Claude Code trust hint is one plain line both launchers can print as it is',()=>{
+  const hint=CLAUDE_TRUST_HINT;
   assert.match(hint,/'No, exit'/);assert.match(hint,/'Yes, I trust this folder'/);
   assert.doesNotMatch(hint,/["$`\\\n\r]/,'no sh double-quote specials, no line break');
 });

@@ -1,5 +1,3 @@
-import {OS_CHOICES} from './stage1-config.mjs';
-
 /** Fixed ASCII text a launcher passes to a CLI (docs/STAGE1_DESIGN.md 5): the first prompt and the
  * agent's identity. Besides validated tokens they are the only text in a launcher, so each one must
  * pass isSafePrompt. */
@@ -10,11 +8,7 @@ export function isSafePrompt(text){
   return typeof text==='string'&&text.length>0&&text.length<=600&&/^[\x20-\x7e]+$/.test(text)&&!FORBIDDEN.test(text)&&!text.startsWith('-')&&text.trim()===text;
 }
 
-const ID=/^[ABCD]$/;
-function checked({os,cli,id}){
-  if(!OS_CHOICES.includes(os)||!['claude','codex'].includes(cli)||!ID.test(id))throw new Error('Invalid first prompt target.');
-  return {snapshot:os==='windows'&&cli==='codex',claude:cli==='claude'};
-}
+const kind=({os,cli})=>({snapshot:os==='windows'&&cli==='codex',claude:cli==='claude'});
 const safe=text=>{if(!isSafePrompt(text))throw new Error('Unsafe first prompt.');return text;};
 // The first user message is English while the documents are Korean; without this an agent may answer
 // in English (seen with the stage-2 start, which added the same sentence).
@@ -34,27 +28,25 @@ const UTF8_HINT='The files are UTF-8 Markdown, so read them as UTF-8 text (in Po
  * Codex developer_instructions), so a new conversation in the window (/clear, /new) and a compacted
  * one still know the agent ID. Codex reads a -c value as TOML first; this text is not valid TOML, so
  * it is taken as the string itself (no quotes, which Windows PowerShell 5.1 would not pass on). */
-export function identityText({id}){
-  if(!ID.test(id))throw new Error('Invalid first prompt target.');
+function identityText({id}){
   return safe(`You are workflow agent ${id} in this project folder. Follow AGENTS.md as agent ${id}. Your role document is .workflow/agents/${id}.md.`);
 }
-export const IDENTITY_FLAGS=Object.freeze({claude:'--append-system-prompt',codex:'-c'});
-export const CODEX_IDENTITY_KEY='developer_instructions=';
+const IDENTITY_FLAGS=Object.freeze({claude:'--append-system-prompt',codex:'-c'});
+const CODEX_IDENTITY_KEY='developer_instructions=';
 /** The two CLI arguments that carry identityText. */
 export function identityArgs(target){
-  checked(target);
   const text=identityText(target);
   return [IDENTITY_FLAGS[target.cli],target.cli==='codex'?CODEX_IDENTITY_KEY+text:text];
 }
 
 export function windowPrompt(target){
-  const {snapshot,claude}=checked(target),{id}=target;
+  const {snapshot,claude}=kind(target),{id}=target;
   if(claude)return safe(`${start(id)} Read the documents ${READ_TOOL}. ${LANGUAGE}`);
   if(snapshot)return safe(`${start(id)} Read your documents from .workflow/runtime/context/${id}.json first, with read-only commands. ${SNAPSHOT_GUARDS} ${LANGUAGE}`);
   return safe(`${start(id)} ${LANGUAGE}`);
 }
 export function setupPrompt(target){
-  const {snapshot,claude}=checked(target),{id}=target;
+  const {snapshot,claude}=kind(target),{id}=target;
   if(claude)return safe(`${setup(id)} read .workflow/PROJECT_CONTEXT.md ${READ_TOOL}, and follow its setup steps now. ${LANGUAGE}`);
   if(snapshot)return safe(`${setup(id)} read .workflow/runtime/context/setup-${id}.json with read-only commands and follow the setup steps in it now. ${SNAPSHOT_GUARDS} ${LANGUAGE}`);
   return safe(`${setup(id)} read .workflow/PROJECT_CONTEXT.md and follow its setup steps now. ${LANGUAGE}`);
@@ -62,10 +54,10 @@ export function setupPrompt(target){
 /** Windows Codex reads the .md files directly when its ASCII snapshot cannot be written; every
  * other case is the normal prompt. */
 export function fallbackWindowPrompt(target){
-  const {snapshot}=checked(target);
+  const {snapshot}=kind(target);
   return snapshot?safe(`${start(target.id)} ${UTF8_HINT} ${LANGUAGE}`):windowPrompt(target);
 }
 export function fallbackSetupPrompt(target){
-  const {snapshot}=checked(target);
+  const {snapshot}=kind(target);
   return snapshot?safe(`${setup(target.id)} read .workflow/PROJECT_CONTEXT.md and follow its setup steps now. ${UTF8_HINT} ${LANGUAGE}`):setupPrompt(target);
 }

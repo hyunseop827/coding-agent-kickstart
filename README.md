@@ -43,6 +43,6 @@ npx --prefix e2e playwright install --only-shell chromium
 | [AGENTS.md](AGENTS.md) | 제품·단계·원칙·작업 규칙(에이전트가 먼저 읽음) |
 | [docs/STAGE1_DESIGN.md](docs/STAGE1_DESIGN.md) | 1단계 요구사항과 구현 규칙 |
 | [docs/SCENARIOS.md](docs/SCENARIOS.md) | 1단계 사용 시나리오와 확인 기준 |
-| [docs/MVP_STATUS.md](docs/MVP_STATUS.md) | 현재 상태, 남은 일, 보류한 것, 사용자가 할 확인 |
+| [docs/MVP_STATUS.md](docs/MVP_STATUS.md) | 현재 상태, 공개 전에 할 일, 결정 대기, 보류한 것, 사용자가 할 확인 |
 | [docs/UI_THEME.md](docs/UI_THEME.md) | 화면 색 토큰·장식·테마 전환·글꼴 규칙 |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 배포 방법과 보안 헤더 |
