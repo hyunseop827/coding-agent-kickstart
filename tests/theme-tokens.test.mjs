@@ -20,22 +20,21 @@ const contrast=(a,b)=>{const [high,low]=[luminance(a),luminance(b)].sort((x,y)=>
 // The ANSI colors and lavender and teal are text (icons, step numbers, labels) on every page
 // background, cards included. --seg-ink is the letter on a colored segment: the powerline brand (magenta, blue),
 // the step chips (magenta, blue, orange, green), the agent badges (green, magenta, yellow, blue) and a done
-// workspace (green), the template document badge (teal). The toast's icon is cyan on --toast-bg. Colored icons never
+// workspace (green), the template document badge (teal). The toast's icon is cyan on --card. Colored icons never
 // sit on --select-bg: the copy button and the hovered top-bar buttons are on --input.
 const ANSI=['green','yellow','blue','magenta','cyan','orange','lavender','teal'];
 const TEXT_PAIRS=[
-  ['ink','bg'],['ink','surface'],['ink','input'],['ink','toast-bg'],['ink','select-bg'],
+  ['ink','bg'],['ink','surface'],['ink','input'],['ink','select-bg'],
   ['muted','bg'],['muted','surface'],['muted','select-bg'],['subtle','bg'],['subtle','surface'],['subtle','input'],
   ['accent','bg'],['accent','surface'],['accent','input'],['accent','select-bg'],['on-accent','accent'],['on-accent','accent-dark'],
-  ['danger','bg'],['danger','surface'],['danger','danger-bg'],['file','surface'],
-  ['bg','accent'],['bg','ink'],
-  ['muted','input'],['accent','toast-bg'],['cyan','toast-bg'],
+  ['danger','bg'],['danger','surface'],['danger','danger-bg'],
+  ['muted','input'],
   ...ANSI.flatMap(color=>[[color,'bg'],[color,'surface'],[color,'input'],[color,'card']]),
   ['ink','card'],['muted','card'],['subtle','card'],['danger','card'],['accent','card'],
   ['seg-ink','blue'],['seg-ink','magenta'],['seg-ink','green'],['seg-ink','yellow'],['seg-ink','orange'],['seg-ink','teal'],
 ];
 // The 설정 진행 donut fills --green over --track, so the done part reads against what is left.
-const CONTROL_PAIRS=[['field-line','input'],['field-line','bg'],['field-line','surface'],['field-line','card'],['scroll','bg'],['scroll','surface'],['scroll','input'],['green','track']];
+const CONTROL_PAIRS=[['field-line','input'],['field-line','bg'],['field-line','surface'],['field-line','card'],['green','track']];
 
 test('both themes define the same color tokens, as plain colors',()=>{
   assert.deepEqual(Object.keys(themes.light).sort(),Object.keys(themes.dark).sort());

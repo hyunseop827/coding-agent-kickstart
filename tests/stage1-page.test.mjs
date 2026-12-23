@@ -103,6 +103,14 @@ test('the page, the top bar and the theme menu (where it cannot hang on its butt
   for(const rule of [/^main\{max-width:calc\(var\(--page\) \+ 32px\);/m,/^\.topbar\{[^}]*padding:14px max\(16px,calc\(\(100% - var\(--page\)\) \/ 2\)\) 12px\}/m,/^\.theme-menu\{[^}]*right:max\(16px,calc\(\(100vw - var\(--page\)\) \/ 2\)\);/m])assert.match(css,rule);
 });
 
+// A drawing is a list of rectangles on a grid, the first on top: linear-gradient(var(--token) 0 0) x y/w h. Returns cell -> token.
+const painted=(body,cell)=>{
+  const grid=new Map(),layers=[...body.matchAll(/linear-gradient\(var\(--([a-z-]+)\) 0 0\) (\d+)(?:px)? (\d+)(?:px)?\/(\d+)px (\d+)px/g)];
+  assert.equal(body.split('linear-gradient').length-1,layers.length,'every layer is a one-colour rectangle');
+  for(const [,token,...box] of layers.reverse()){const [x,y,w,h]=box.map(value=>value/cell);for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)grid.set(i+','+j,token);}
+  return grid;
+};
+
 test('the decorations are hidden from screen readers, every drawn mark has empty alternative text, and nothing moves (docs/UI_THEME.md)',()=>{
   const css=readFileSync(new URL('../web/style.css',import.meta.url),'utf8');
   for(const tag of ['<ol class="workspaces" aria-hidden="true">','<p class="prompt-line" aria-hidden="true">','<div class="fetch" aria-hidden="true">','<div class="donut" id="progress-donut" aria-hidden="true">'])assert.ok(html.includes(tag),tag);
@@ -136,11 +144,10 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   // The OS logos are CSS pixels on the labels, in token colors: the apple's stripes run green, yellow, orange,
   // red, mauve, blue from the top; Windows has four squares; Tux has a dark body, a light belly, a yellow beak and feet.
   const rule=selector=>{const found=new RegExp(selector.replace(/[()#]/g,'\\$&')+'::after\\{([^}]*)\\}').exec(css);assert.ok(found,selector);return found[1];};
-  const pixels=body=>[...body.matchAll(/(\d+)px (\d+)px var\(--([a-z-]+)\)/g)].map(([,x,y,token])=>({x:Number(x),y:Number(y),token}));
-  const apple=pixels(rule('label:has(#os-macos)')),rows=[...new Set(apple.map(pixel=>pixel.y))].sort((a,b)=>a-b);
-  assert.deepEqual([...new Set(rows.map(y=>apple.find(pixel=>pixel.y===y).token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
+  const stripes=[...painted(rule('label:has(#os-macos)'),5)].sort(([a],[b])=>a.split(',')[1]-b.split(',')[1]);
+  assert.deepEqual([...new Set(stripes.map(([,token])=>token))],['pixel-green','pixel-yellow','pixel-orange','pixel-red','pixel-mauve','pixel-blue']);
   assert.deepEqual([...rule('label:has(#os-windows)').matchAll(/linear-gradient\(var\(--([a-z-]+)\)/g)].map(match=>match[1]),['pixel-red','pixel-green','pixel-blue','pixel-yellow']);
-  assert.deepEqual([...new Set(pixels(rule('label:has(#os-linux)')).map(pixel=>pixel.token))].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
+  assert.deepEqual([...new Set(painted(rule('label:has(#os-linux)'),5).values())].sort(),['tux-beak','tux-belly','tux-body','tux-feet','tux-line']);
   // The three cards are alike: the same tile with a glow in one of the pixel colors behind the logo. The Tux has a dark
   // body, so its outline and body must differ from the tile in either theme.
   for(const [id,glow] of [['macos','mauve'],['windows','blue'],['linux','yellow']])assert.ok(css.includes(`label:has(#os-${id}){--glow:var(--pixel-${glow});`),id+' glow');
@@ -163,14 +170,12 @@ test('the brand logo and the favicon draw the chosen 16x16 grid in the theme col
   const themes={dark:tokenBlock(':root{color-scheme:dark;'),light:tokenBlock(':root[data-theme=light]{')};
   const expected=new Map();
   LOGO_GRID.forEach((row,y)=>[...row].forEach((role,x)=>{if(role!=='.')expected.set(x+','+y,role);}));
-  // Top bar: an aria-hidden tile at the start of the name segment, the grid as 1px box-shadow cells in token colors.
+  // Top bar: an aria-hidden tile at the start of the name segment, the grid as rectangles in token colors.
   assert.match(html,/<span class="pl pl-name"><span class="brand-logo" aria-hidden="true"><\/span>Workflow Studio<\/span>/);
   assert.match(css,/\.brand-logo\{[^}]*width:20px;height:20px;[^}]*background:var\(--card\)/);
-  const rule=/\.brand-logo::before\{content:"";position:absolute;left:1px;top:1px;width:1px;height:1px;box-shadow:([^}]*)\}/.exec(css);
+  const rule=/\.brand-logo::before\{content:"";position:absolute;inset:2px;background:([^;]*);background-repeat:no-repeat\}/.exec(css);
   assert.ok(rule,'.brand-logo::before');
-  const cells=rule[1].split(',').map(shadow=>{const match=/^(\d+)px (\d+)px var\(--([a-z-]+)\)$/.exec(shadow);assert.ok(match,shadow);return [Number(match[1])-1+','+(Number(match[2])-1),match[3]];});
-  assert.equal(new Set(cells.map(([cell])=>cell)).size,cells.length,'one shadow a cell');
-  assert.deepEqual(new Map(cells),new Map([...expected].map(([cell,role])=>[cell,LOGO_TOKENS[role]])));
+  assert.deepEqual(painted(rule[1],1),new Map([...expected].map(([cell,role])=>[cell,LOGO_TOKENS[role]])));
   // Favicon: one inline SVG with nothing outside it (only the SVG namespace names a URL), percent-encoded.
   const links=[...html.matchAll(/<link rel="icon" href="([^"]*)">/g)];
   assert.equal(links.length,1);
@@ -185,15 +190,15 @@ test('the brand logo and the favicon draw the chosen 16x16 grid in the theme col
   const style=/<style>([^<]*)<\/style>/.exec(svg)[1];
   const [mocha,latte]=/^(.*)@media \(prefers-color-scheme:light\)\{(.*)\}$/.exec(style).slice(1);
   const fills=block=>Object.fromEntries([...block.matchAll(/\.([a-z])\{fill:(#[0-9a-f]{6})\}/g)].map(([,name,value])=>[name,value]));
-  const painted=new Map();
+  const drawn=new Map();
   for(const [,name,d] of svg.matchAll(/<path class='([a-z])' d='([^']*)'\/>/g))
-    for(const [,x,y,w] of d.matchAll(/M(\d+) (\d+)h(\d+)v1H\1z/g))
-      for(let i=0;i<Number(w);i++){const cell=(Number(x)+i)+','+y;assert.ok(!painted.has(cell),'painted twice '+cell);painted.set(cell,name);}
-  assert.equal(svg.replace(/<path class='[a-z]' d='(?:M\d+ \d+h\d+v1H\d+z)+'\/>/g,'').replace(/<style>[^<]*<\/style>/,''),"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'></svg>",'only styled paths of 1-high runs');
-  assert.deepEqual([...painted.keys()].sort(),[...expected.keys()].sort());
+    for(const [,x,y,w,h] of d.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)H\1z/g))
+      for(let j=0;j<Number(h);j++)for(let i=0;i<Number(w);i++)drawn.set((Number(x)+i)+','+(Number(y)+j),name);
+  assert.equal(svg.replace(/<path class='[a-z]' d='(?:M(\d+) \d+h\d+v\d+H\1z)+'\/>/g,'').replace(/<style>[^<]*<\/style>/,''),"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'></svg>",'only styled paths of rectangles');
+  assert.deepEqual([...drawn.keys()].sort(),[...expected.keys()].sort());
   for(const [theme,block] of [['dark',mocha],['light',latte]]){
     const fill=fills(block);
-    for(const [cell,role] of expected)assert.equal(fill[painted.get(cell)],themes[theme][LOGO_TOKENS[role]],`${theme} ${cell} (${role})`);
+    for(const [cell,role] of expected)assert.equal(fill[drawn.get(cell)],themes[theme][LOGO_TOKENS[role]],`${theme} ${cell} (${role})`);
   }
 });
 
@@ -245,7 +250,6 @@ class FakeElement{
     this.id=attributes.id??'';this.type=attributes.type??'';this.name=attributes.name??'';
     if(attributes.value!==undefined)this.value=attributes.value;
     this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;
-    this.classList={toggle:(name,on)=>{this.className=on?name:'';},add(){},remove(){}};
   }
   get textContent(){return this.children.length?this.children.map(child=>child.textContent).join(''):this.ownText;}
   set textContent(text){this.children=[];this.ownText=String(text);}
@@ -605,8 +609,8 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // Downloaded: 설정 진행 and the line above the button say so, the button shows a check, and 시작 안내 is marked as
   // the next thing to do. Nothing more is announced than the one message below.
   const downloadedState=()=>({title:page.$('progress-title').textContent,note:page.$('progress-note').textContent,draft:page.$('draft-state').textContent,
-    flags:[page.$('progress-panel').dataset.downloaded,page.$('draft-state').dataset.downloaded,page.$('download-zip').dataset.downloaded,page.$('next-steps').dataset.next],badge:!page.$('next-steps-badge').hidden});
-  assert.deepEqual(downloadedState(),{title:'다운로드됨',note:'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.',draft:'다운로드됨',flags:['true','true','true','true'],badge:true});
+    flags:[page.$('draft-state').dataset.downloaded,page.$('download-zip').dataset.downloaded,page.$('next-steps').dataset.next],badge:!page.$('next-steps-badge').hidden});
+  assert.deepEqual(downloadedState(),{title:'다운로드됨',note:'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.',draft:'다운로드됨',flags:['true','true','true'],badge:true});
   assert.equal(page.$('progress-count').textContent,'4/4');
   assert.match(page.$('step-open').textContent,/내 앱 폴더로 이동합니다/);
   // macOS: the windows open in the app ./workflow runs in, Ghostty or else Terminal.
@@ -627,7 +631,7 @@ test('download lists what is missing in screen order and focuses it, then downlo
   // back to the same settings, it is true again.
   await page.choose('os-windows');
   assert.equal(page.$('next-steps-done').hidden,true,'the macOS ZIP is not what the Windows steps describe');
-  assert.deepEqual(downloadedState(),{title:'다운로드 준비 완료',note:'ZIP 다운로드를 누르면 받습니다.',draft:'다운로드 준비 완료',flags:['false','false','false','false'],badge:false},'a change ends the downloaded state');
+  assert.deepEqual(downloadedState(),{title:'다운로드 준비 완료',note:'ZIP 다운로드를 누르면 받습니다.',draft:'다운로드 준비 완료',flags:['false','false','false'],badge:false},'a change ends the downloaded state');
   assert.match(page.$('step-unzip').textContent,/탐색기/);
   await page.choose('os-macos');
   assert.equal(page.$('next-steps-done').hidden,false);

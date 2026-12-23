@@ -9,7 +9,7 @@
   <title>Workflow Studio (가제) — 프로젝트 시작 설정</title>
   <!-- The logo (docs/UI_THEME.md 로고) as an inline SVG: no request, and no /favicon.ico request either. It follows the
        browser's light or dark scheme (Latte or Mocha), not the page's theme menu. -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cstyle%3E.f{fill:%23cdd6f4}.k{fill:%2311111b}.a{fill:%23cba6f7}.g{fill:%23a6e3a1}.y{fill:%23f9e2af}.b{fill:%2389b4fa}@media (prefers-color-scheme:light){.f{fill:%234c4f69}.k{fill:%23dce0e8}.a{fill:%238839ef}.g{fill:%2340a02b}.y{fill:%23df8e1d}.b{fill:%231e66f5}}%3C/style%3E%3Cpath class='f' d='M2 1h12v1H2zM1 2h1v1H1zM4 2h1v1H4zM7 2h1v1H7zM10 2h1v1H10zM13 2h2v1H13zM1 3h1v1H1zM4 3h1v1H4zM7 3h1v1H7zM10 3h1v1H10zM13 3h2v1H13zM1 4h14v1H1zM1 5h1v1H1zM14 5h1v1H14zM1 6h1v1H1zM14 6h1v1H14zM1 7h1v1H1zM14 7h1v1H14zM1 8h1v1H1zM14 8h1v1H14zM1 9h1v1H1zM14 9h1v1H14zM1 10h1v1H1zM14 10h1v1H14zM1 11h1v1H1zM14 11h1v1H14zM1 12h1v1H1zM14 12h1v1H14zM1 13h1v1H1zM14 13h1v1H14zM2 14h12v1H2z'/%3E%3Cpath class='g' d='M2 2h2v1H2zM2 3h2v1H2z'/%3E%3Cpath class='a' d='M5 2h2v1H5zM5 3h2v1H5zM3 7h2v1H3zM4 8h2v1H4zM5 9h2v1H5zM4 10h2v1H4zM3 11h2v1H3zM8 11h4v1H8zM8 12h4v1H8z'/%3E%3Cpath class='y' d='M8 2h2v1H8zM8 3h2v1H8z'/%3E%3Cpath class='b' d='M11 2h2v1H11zM11 3h2v1H11z'/%3E%3Cpath class='k' d='M2 5h12v1H2zM2 6h12v1H2zM2 7h1v1H2zM5 7h9v1H5zM2 8h2v1H2zM6 8h8v1H6zM2 9h3v1H2zM7 9h7v1H7zM2 10h2v1H2zM6 10h8v1H6zM2 11h1v1H2zM5 11h3v1H5zM12 11h2v1H12zM2 12h6v1H2zM12 12h2v1H12zM2 13h12v1H2z'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cstyle%3E.f{fill:%23cdd6f4}.k{fill:%2311111b}.a{fill:%23cba6f7}.g{fill:%23a6e3a1}.y{fill:%23f9e2af}.b{fill:%2389b4fa}@media (prefers-color-scheme:light){.f{fill:%234c4f69}.k{fill:%23dce0e8}.a{fill:%238839ef}.g{fill:%2340a02b}.y{fill:%23df8e1d}.b{fill:%231e66f5}}%3C/style%3E%3Cpath class='f' d='M2 1h12v14H2zM1 2h14v12H1z'/%3E%3Cpath class='k' d='M2 5h12v9H2z'/%3E%3Cpath class='g' d='M2 2h2v2H2z'/%3E%3Cpath class='a' d='M5 2h2v2H5zM3 7h2v1H3zM4 8h2v1H4zM5 9h2v1H5zM4 10h2v1H4zM3 11h2v1H3zM8 11h4v2H8z'/%3E%3Cpath class='y' d='M8 2h2v2H8z'/%3E%3Cpath class='b' d='M11 2h2v2H11z'/%3E%3C/svg%3E">
   <script src="./theme.js"></script>
   <link rel="stylesheet" href="./style.css">
   <link rel="modulepreload" href="./stage1-config.mjs">
@@ -31,9 +31,9 @@
     <div class="bar-island top-actions">
       <button type="button" class="text-button" id="theme-button" popovertarget="theme-menu" aria-controls="theme-menu" aria-expanded="false">테마: 시스템</button>
       <div id="theme-menu" class="theme-menu" popover><fieldset class="theme-options"><legend class="theme-legend">테마</legend>
-        <label class="theme-option" id="theme-option-system"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="system"><span class="theme-name">시스템</span><span class="theme-hint">OS 설정</span></label>
-        <label class="theme-option" id="theme-option-light"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="light"><span class="theme-name">라이트</span><span class="theme-hint">Latte</span></label>
-        <label class="theme-option" id="theme-option-dark"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="dark"><span class="theme-name">다크</span><span class="theme-hint">Mocha</span></label>
+        <label class="theme-option" id="theme-option-system"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="system"><span>시스템</span><span class="theme-hint">OS 설정</span></label>
+        <label class="theme-option" id="theme-option-light"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="light"><span>라이트</span><span class="theme-hint">Latte</span></label>
+        <label class="theme-option" id="theme-option-dark"><input type="radio" class="theme-radio" autocomplete="off" name="theme-mode" value="dark"><span>다크</span><span class="theme-hint">Mocha</span></label>
       </fieldset></div>
       <button type="button" class="text-button" id="guide-button">사용법</button>
     </div>
@@ -57,7 +57,7 @@
           </fieldset>
           <div class="fetch" aria-hidden="true">
             <p class="fetch-empty" id="fetch-empty">OS를 고르면 여기에 요약이 나옵니다.</p>
-            <div class="fetch-body" id="fetch-body" hidden>
+            <div id="fetch-body" hidden>
               <p class="fetch-head"><span class="c-magenta">workflow</span><span class="c-dim">@</span><span class="c-blue" id="fetch-host"></span></p>
               <dl class="fetch-list">
                 <dt class="c-magenta">OS</dt><dd id="fetch-os"></dd>
@@ -91,20 +91,20 @@
         <section class="form-section panel" id="workflow-section" aria-labelledby="workflow-heading">
           <h2 class="panel-title" id="workflow-heading"><span class="step-number">03</span>작업 방식</h2>
           <fieldset class="choice-group" aria-describedby="mode-error"><legend class="sr-only">작업 방식을 정하는 방법</legend>
-            <div class="option-row segmented">
+            <div class="segmented">
               <label><input type="radio" autocomplete="off" name="workflow-mode" id="mode-template" value="template">템플릿</label>
               <label><input type="radio" autocomplete="off" name="workflow-mode" id="mode-custom" value="custom">직접 작성</label>
             </div>
           </fieldset>
           <p class="inline-error" id="mode-error" hidden></p>
           <div id="template-pane" hidden>
-            <fieldset id="template-list" class="choice-group template-list" aria-describedby="template-error"><legend>템플릿</legend><div id="template-options" class="template-options"></div></fieldset>
+            <fieldset id="template-list" class="choice-group" aria-describedby="template-error"><legend>템플릿</legend><div id="template-options" class="template-options"></div></fieldset>
             <p class="inline-error" id="template-error" hidden></p>
             <div id="template-detail" class="template-detail" hidden></div>
           </div>
           <div id="custom-pane" hidden>
             <fieldset class="choice-group" aria-describedby="count-error"><legend>담당 에이전트 수</legend>
-              <div class="option-row segmented">
+              <div class="segmented">
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-1" value="1">1명</label>
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-2" value="2">2명</label>
                 <label><input type="radio" autocomplete="off" name="agent-count" id="count-3" value="3">3명</label>
@@ -150,7 +150,7 @@
               <h3 id="agent-title-A">A · <span id="agent-role-A">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-A"><span class="sr-only">A 담당 </span>CLI</label><select id="cli-A" autocomplete="off" aria-describedby="cli-A-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-A-error" hidden></span></div>
-                <div class="field model-field"><span class="field-title"><label for="model-choice-A"><span class="sr-only">A 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-A" autocomplete="off" aria-describedby="model-help-A" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-A" hidden><label class="sr-only" for="model-A">A 담당 모델 ID</label><input id="model-A" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-A model-A-error"></span><span class="inline-error" id="model-A-error" hidden></span></div>
+                <div class="field"><span class="field-title"><label for="model-choice-A"><span class="sr-only">A 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-A" autocomplete="off" aria-describedby="model-help-A" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-A" hidden><label class="sr-only" for="model-A">A 담당 모델 ID</label><input id="model-A" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-A model-A-error"></span><span class="inline-error" id="model-A-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-A"></span>
             </section>
@@ -158,7 +158,7 @@
               <h3 id="agent-title-B">B · <span id="agent-role-B">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-B"><span class="sr-only">B 담당 </span>CLI</label><select id="cli-B" autocomplete="off" aria-describedby="cli-B-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-B-error" hidden></span></div>
-                <div class="field model-field"><span class="field-title"><label for="model-choice-B"><span class="sr-only">B 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-B" autocomplete="off" aria-describedby="model-help-B" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-B" hidden><label class="sr-only" for="model-B">B 담당 모델 ID</label><input id="model-B" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-B model-B-error"></span><span class="inline-error" id="model-B-error" hidden></span></div>
+                <div class="field"><span class="field-title"><label for="model-choice-B"><span class="sr-only">B 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-B" autocomplete="off" aria-describedby="model-help-B" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-B" hidden><label class="sr-only" for="model-B">B 담당 모델 ID</label><input id="model-B" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-B model-B-error"></span><span class="inline-error" id="model-B-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-B"></span>
             </section>
@@ -166,7 +166,7 @@
               <h3 id="agent-title-C">C · <span id="agent-role-C">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-C"><span class="sr-only">C 담당 </span>CLI</label><select id="cli-C" autocomplete="off" aria-describedby="cli-C-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-C-error" hidden></span></div>
-                <div class="field model-field"><span class="field-title"><label for="model-choice-C"><span class="sr-only">C 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-C" autocomplete="off" aria-describedby="model-help-C" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-C" hidden><label class="sr-only" for="model-C">C 담당 모델 ID</label><input id="model-C" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-C model-C-error"></span><span class="inline-error" id="model-C-error" hidden></span></div>
+                <div class="field"><span class="field-title"><label for="model-choice-C"><span class="sr-only">C 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-C" autocomplete="off" aria-describedby="model-help-C" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-C" hidden><label class="sr-only" for="model-C">C 담당 모델 ID</label><input id="model-C" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-C model-C-error"></span><span class="inline-error" id="model-C-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-C"></span>
             </section>
@@ -174,7 +174,7 @@
               <h3 id="agent-title-D">D · <span id="agent-role-D">역할 미작성</span></h3>
               <div class="agent-form-row">
                 <div class="field"><label for="cli-D"><span class="sr-only">D 담당 </span>CLI</label><select id="cli-D" autocomplete="off" aria-describedby="cli-D-error"><option value="">CLI 고르기</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><span class="inline-error" id="cli-D-error" hidden></span></div>
-                <div class="field model-field"><span class="field-title"><label for="model-choice-D"><span class="sr-only">D 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-D" autocomplete="off" aria-describedby="model-help-D" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-D" hidden><label class="sr-only" for="model-D">D 담당 모델 ID</label><input id="model-D" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-D model-D-error"></span><span class="inline-error" id="model-D-error" hidden></span></div>
+                <div class="field"><span class="field-title"><label for="model-choice-D"><span class="sr-only">D 담당 </span>모델</label><span class="optional">선택</span></span><select id="model-choice-D" autocomplete="off" aria-describedby="model-help-D" disabled><option value="">CLI 기본값</option><option value="_custom">직접 입력…</option></select><span class="model-custom" id="model-custom-D" hidden><label class="sr-only" for="model-D">D 담당 모델 ID</label><input id="model-D" maxlength="160" autocomplete="off" spellcheck="false" placeholder="모델 ID" aria-describedby="model-help-D model-D-error"></span><span class="inline-error" id="model-D-error" hidden></span></div>
               </div>
               <span class="field-help" id="model-help-D"></span>
             </section>

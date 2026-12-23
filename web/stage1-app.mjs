@@ -1,6 +1,6 @@
-import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_CHOICES,CLI_LABELS,OS_LABELS,CLAUDE_MODEL_ALIASES,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError,shownAgents} from './stage1-config.mjs';
+import {STAGE1_STORAGE_KEY,AGENT_IDS,OS_CHOICES,CLI_LABELS,OS_LABELS,CLAUDE_MODEL_ALIASES,createStage1Blank,normalizeStage1State,validateStage1,resolveStage1,folderNameError,shownAgents} from './stage1-config.mjs';
 import {STAGE1_TEMPLATES,documentSummary} from './stage1-templates.mjs';
-import {buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
+import {PLACEHOLDER_FOLDER,buildStage1Files,buildStage1Zip,listStage1Paths} from './stage1-package.mjs';
 
 /** Stage-1 page controller (docs/STAGE1_DESIGN.md 8). Controls are found by id and events are
  * delegated to the document, so a render never replaces a form control: agent slots, panes and
@@ -65,15 +65,12 @@ function setParts(target,parts){
   if(target.textContent===text)return;
   target.replaceChildren(...parts.map(part=>typeof part==='string'?document.createTextNode(part):element('code','',part.code)));
 }
-function toast(text){
-  const box=$('toast');
-  box.textContent=text;box.hidden=false;
-  clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>{box.hidden=true;},4000);
-}
 /** The toast is visual only; #announcer says the message once (a new node each time). */
 function notify(visual,spoken=visual){
-  toast(visual);
+  const box=$('toast');
+  box.textContent=visual;box.hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{box.hidden=true;},4000);
   $('announcer').replaceChildren(element('span','',spoken));
 }
 
@@ -83,15 +80,14 @@ const folderName=()=>folderNameError(state.project.name)?null:state.project.name
 
 /** The control to move to for a validateStage1 field. */
 function controlFor(field){
-  if(field==='os')return $('os-'+(state.os??'macos'));
+  if(field==='os')return $('os-macos');
   if(field==='mode')return $('mode-template');
   if(field==='agentCount')return $('count-1');
-  if(field==='templateId')return templateRadios.find(radio=>radio.checked)??templateRadios[0];
+  if(field==='templateId')return templateRadios[0];
   return $(CONTROL_OF[field]);
 }
 /** The text the user typed for a field ('' when nothing): an error on typed text shows before the first press. */
 const typedValue=field=>{const path=TEXTS[CONTROL_OF[field]];return path?read(path):'';};
-const errorsNow=()=>validateStage1(state);
 
 /** Writes every text from the state (on start and on pageshow); render sets the radios and selects. */
 function applyValues(){
@@ -112,16 +108,10 @@ function renderTemplateOptions(){
 }
 // A template's documents are long (thousands of characters each), so the detail shows one line per
 // document (documentSummary) and keeps the full text folded.
-function readonlyText(title,text){
-  const box=element('details','readonly-doc');
-  box.append(element('summary','',title),element('pre','readonly-block',text));
-  return box;
-}
 function readonlyCard(tag,heading,summary,fullTitle,text){
-  const card=element(tag,'readonly-role');
-  card.append(element('h3','',heading));
-  if(summary)card.append(element('p','readonly-summary',summary));
-  card.append(readonlyText(fullTitle,text));
+  const card=element(tag,'readonly-role'),full=element('details','readonly-doc');
+  full.append(element('summary','',fullTitle),element('pre','readonly-block',text));
+  card.append(element('h3','',heading),element('p','readonly-summary',summary),full);
   return card;
 }
 function renderTemplateDetail(){
@@ -147,8 +137,7 @@ function renderForm(){
   for(const radio of templateRadios)radio.checked=state.mode==='template'&&radio.value===state.templateId;
   for(const id of AGENT_IDS){const cli=$('cli-'+id),value=state.agents[id].cli??'';if(cli.value!==value)cli.value=value;}
 
-  const name=state.project.name;
-  setText($('folder-preview-name'),(folderNameError(name)?'프로젝트 이름':name)+'/');
+  setText($('folder-preview-name'),(folderName()??PLACEHOLDER_FOLDER)+'/');
 
   const template=state.mode==='template',custom=state.mode==='custom';
   $('template-pane').hidden=!template;$('custom-pane').hidden=!custom;
@@ -199,26 +188,26 @@ function renderTree(){
   setText($('file-count'),paths.length+'개 파일');
   if(key===renderedTree)return;
   renderedTree=key;
-  const tree=$('file-tree'),folder=paths[0].split('/')[0],root={children:new Map()};
+  const tree=$('file-tree'),folder=paths[0].split('/')[0],root=new Map();
   // Folders keep the open state the user gave them across renders.
   const expanded=new Map([...treeFolders].map(([path,item])=>[path,item.open]));
   treeFolders.clear();
   for(const path of paths){
     let cursor=root;
     for(const part of path.split('/').slice(1)){
-      if(!cursor.children.has(part))cursor.children.set(part,{name:part,children:new Map()});
-      cursor=cursor.children.get(part);
+      if(!cursor.has(part))cursor.set(part,new Map());
+      cursor=cursor.get(part);
     }
   }
   const branch=(parent,prefix)=>{
     const list=element('ul','tree-list');
-    for(const child of parent.children.values()){
+    for(const [name,children] of parent){
       const item=element('li');
-      if(child.children.size){
-        const path=prefix+child.name+'/',folderItem=element('details','tree-folder');
+      if(children.size){
+        const path=prefix+name+'/',folderItem=element('details','tree-folder');
         folderItem.open=expanded.get(path)??true;treeFolders.set(path,folderItem);
-        folderItem.append(element('summary','',child.name+'/'),branch(child,path));item.append(folderItem);
-      }else item.append(element('span','tree-file',child.name));
+        folderItem.append(element('summary','',name+'/'),branch(children,path));item.append(folderItem);
+      }else item.append(element('span','tree-file',name));
       list.append(item);
     }
     return list;
@@ -280,7 +269,6 @@ function renderProgress(errors,downloaded){
   // Downloaded is 4/4 by definition (the settings are those of a ZIP that was made).
   setText($('progress-title'),downloaded?'다운로드됨':count===4?'다운로드 준비 완료':`${4-count}단계 남음`);
   setText($('progress-note'),downloaded?'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.':count===4?'ZIP 다운로드를 누르면 받습니다.':'01~04를 모두 고르면 ZIP을 받을 수 있습니다.');
-  $('progress-panel').dataset.downloaded=String(downloaded);
   // Still pressable while incomplete: a press lists what is missing and moves to it.
   const button=$('download-zip');
   if(count===4)button.removeAttribute('aria-disabled');else button.setAttribute('aria-disabled','true');
@@ -306,10 +294,8 @@ function renderFetch(){
 function downloadKey(){
   try{return JSON.stringify(resolveStage1(state));}catch{return null;}
 }
-/** True while the settings are still those of the ZIP last downloaded: a change that alters the ZIP ends it. */
-function downloadedNow(){return Boolean(lastDownload)&&downloadKey()===lastDownload.key;}
 function renderNextSteps(downloaded){
-  const os=state.os,folder=folderName()??'프로젝트 이름',ids=agentIds(),windows=os==='windows',mac=os==='macos',linux=os==='linux';
+  const os=state.os,folder=folderName()??PLACEHOLDER_FOLDER,ids=agentIds(),windows=os==='windows',mac=os==='macos',linux=os==='linux';
   // "<file> 을 내려받았습니다" only while the settings are still those of that ZIP; the steps below always
   // follow the current settings, so after a change they would describe a different ZIP.
   const done=$('next-steps-done');
@@ -344,7 +330,8 @@ function renderNextSteps(downloaded){
 function render(){
   renderForm();
   renderTree();
-  const errors=errorsNow(),downloaded=downloadedNow();
+  // Downloaded: the settings are still those of the ZIP last downloaded; a change that alters the ZIP ends it.
+  const errors=validateStage1(state),downloaded=Boolean(lastDownload)&&downloadKey()===lastDownload.key;
   renderValidation(errors,downloaded);
   renderProgress(errors,downloaded);
   renderFetch();
@@ -352,22 +339,17 @@ function render(){
 }
 function changed(){save();render();}
 
-function focusControl(control){
-  if(!control)return;
-  for(let parent=control.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS'&&!parent.open)parent.open=true;
-  control.focus();
-  control.scrollIntoView?.({block:'center'});
-}
 /** Shows the list of what is missing, announces its size once and moves to the first control.
  * Returns true when something is missing. */
 function showMissing(){
-  const errors=errorsNow();
+  const errors=validateStage1(state);
   if(!errors.length)return false;
   showValidation=true;render();
   // Some are wrong values rather than missing ones, so the count is of items to check.
   $('validation-alert').replaceChildren(element('span','',`확인이 필요한 항목이 ${errors.length}개 있습니다.`));
   alertCount=errors.length;
-  focusControl(controlFor(errors[0].field));
+  const control=controlFor(errors[0].field);
+  control.focus();control.scrollIntoView?.({block:'center'});
   return true;
 }
 
@@ -393,7 +375,6 @@ function showPreviewFile(index){
   setText($('preview-filename'),file.path);
   $('preview-text').textContent=file.content;
   for(const [position,button] of [...$('preview-files').children].entries()){
-    button.classList.toggle('active',position===index);
     if(position===index)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
   }
 }
@@ -439,23 +420,21 @@ function onInput(event){
   if(path.at(-1)==='model'){customModel[path[1]]=true;customText[path[1]]=target.value;}
   write(path,target.value);changed();
 }
-function onChange(event){
-  const target=event.target;
-  if(target?.id==='text-file'){importFile(target);return;}
-  if(target?.type==='radio'&&!target.checked)return;
-  if(target?.name==='target-os'&&OS_CHOICES.includes(target.value))state.os=target.value;
-  else if(target?.name==='workflow-mode'&&['template','custom'].includes(target.value))state.mode=target.value;
-  else if(target?.name==='agent-count'&&['1','2','3','4'].includes(target.value))state.agentCount=Number(target.value);
-  else if(target?.name==='template-id'){state.mode='template';state.templateId=target.value;}
+function onChange({target}){
+  const {id,name,value}=target,agent=state.agents[id.at(-1)];
+  if(id==='text-file'){importFile(target);return;}
+  if(name==='target-os')state.os=value;
+  else if(name==='workflow-mode')state.mode=value;
+  else if(name==='agent-count')state.agentCount=Number(value);
+  else if(name==='template-id')state.templateId=value;
   // The empty first option (CLI 고르기) takes the choice back.
-  else if(/^cli-[ABCD]$/.test(target?.id??'')&&(CLI_CHOICES.includes(target.value)||target.value===''))state.agents[target.id.at(-1)].cli=target.value||null;
+  else if(id.startsWith('cli-'))agent.cli=value||null;
   // 직접 입력… makes the field's own text (customText) the model and shows the field; CLI 기본값 or an alias is the model
   // text itself and leaves the hidden field as it is.
-  else if(/^model-choice-[ABCD]$/.test(target?.id??'')){
-    const id=target.id.at(-1),aliases=MODEL_ALIASES[state.agents[id].cli]??[];
-    if(target.value===CUSTOM_MODEL){customModel[id]=true;state.agents[id].model=customText[id];}
-    else if(target.value===''||aliases.includes(target.value)){customModel[id]=false;state.agents[id].model=target.value;}
-    else return;
+  else if(id.startsWith('model-choice-')){
+    const custom=value===CUSTOM_MODEL,letter=id.at(-1);
+    if(!custom&&value!==''&&!MODEL_ALIASES[agent.cli]?.includes(value))return;
+    customModel[letter]=custom;agent.model=custom?customText[letter]:value;
   }
   else return;
   changed();
