@@ -62,7 +62,6 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .pl-sep-dir{color:var(--blue);background:var(--select-bg)}
 .pl-git{background:var(--select-bg);color:var(--ink)}
 .pl-sep-git{color:var(--select-bg);margin-right:8px}
-.draft-label{font-size:11px;font-weight:400;color:var(--yellow);border:1px dashed var(--yellow);border-radius:999px;padding:0 8px;line-height:20px}
 .workspaces{display:flex;align-items:center;gap:4px;list-style:none;margin:0 0 0 4px;padding:0 0 0 10px;border-left:1px solid var(--line)}
 .ws{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:34px;height:26px;padding:0 9px;border-radius:999px;border:1px dashed var(--line);color:var(--muted);font-size:12px;font-weight:600;line-height:1}
 .ws[data-done=true]{background:var(--green);border:1px solid var(--green);color:var(--seg-ink)}
@@ -387,12 +386,7 @@ dialog::backdrop{background:var(--overlay)}
 /* Low screens (phones in landscape, desktop zoom): nothing sticks, like the narrow layout, because the top bar would
    cover much of the screen and 설정 진행 (about 370px high) might not fit under it. */
 @media(min-width:761px) and (max-height:600px){:root{--bar-space:16px}.topbar{position:static}.topbar::before{display:none}.progress-panel{position:relative;top:auto}}
-/* Phone: the OS cards stack, the logo tile on the left of each. */
-@media(max-width:560px){.draft-label{display:none}.os-cards{grid-template-columns:minmax(0,1fr)}.os-card{grid-template-columns:112px auto minmax(0,1fr) auto;grid-template-rows:112px;padding:8px 14px 8px 8px}.os-card::before{grid-column:1;margin:0}.os-card::after{left:calc(64px - var(--art-w) / 2);top:calc(50% - var(--art-h) / 2)}.fetch{grid-template-columns:minmax(0,1fr)}.swatches{grid-template-columns:repeat(8,minmax(0,1fr))}}
-/* Below 440px the workspaces with their check glyphs no longer fit the left island: they drop the glyph. */
-@media(max-width:440px){.ws{min-width:0;padding:0 7px}.ws[data-done=true]::after{display:none}.workspaces{gap:3px;margin-left:0;padding-left:8px}}
+/* Phone: the OS cards stack, the logo tile on the left of each. The workspaces are left out (설정 진행 says the same), so
+   that the brand keeps its whole name. */
+@media(max-width:560px){.workspaces{display:none}.os-cards{grid-template-columns:minmax(0,1fr)}.os-card{grid-template-columns:112px auto minmax(0,1fr) auto;grid-template-rows:112px;padding:8px 14px 8px 8px}.os-card::before{grid-column:1;margin:0}.os-card::after{left:calc(64px - var(--art-w) / 2);top:calc(50% - var(--art-h) / 2)}.fetch{grid-template-columns:minmax(0,1fr)}.swatches{grid-template-columns:repeat(8,minmax(0,1fr))}}
 @media(max-width:420px){.intro h1{font-size:19px}.agent-form-row{grid-template-columns:minmax(0,1fr);gap:18px}.role-card,.agent-card,.readonly-role{padding:14px}.template-option{padding:12px}.panel:not(.intro){padding:30px 14px 18px}.intro{padding:20px 14px}.panel-title{left:12px;max-width:calc(100% - 24px)}.package-heading{left:12px;right:10px}.segmented label{padding:0 11px}}
-/* Below 380px the brand with its logo tile leaves too little room: the workspaces get narrower (04 left the island at 360~364px). */
-@media(max-width:380px){.ws{padding:0 5px}}
-/* Smallest phones (320px): the workspaces are left out (설정 진행 says the same). */
-@media(max-width:359px){.workspaces{display:none}}

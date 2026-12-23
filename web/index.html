@@ -5,8 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#11111b">
-  <meta name="description" content="AI 코딩 에이전트(Claude Code·Codex)의 역할과 작업 방식을 정해 프로젝트 폴더를 ZIP으로 내려받습니다. 압축을 풀고 ./workflow 하나를 실행하면 담당마다 창이 열립니다. 로그인·서버 없이 브라우저에서 만듭니다. Workflow Studio는 가제입니다.">
-  <title>Workflow Studio (가제) — 프로젝트 시작 설정</title>
+  <meta name="description" content="AI 코딩 에이전트(Claude Code·Codex)의 역할과 작업 방식을 정해 프로젝트 폴더를 ZIP으로 내려받습니다. 압축을 풀고 ./workflow 하나를 실행하면 담당마다 창이 열립니다. 로그인·서버 없이 브라우저에서 만듭니다.">
+  <title>Coding Agent Kickstart — 프로젝트 시작 설정</title>
+  <!-- What a messenger shows for a shared link (no picture). -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="Coding Agent Kickstart — 프로젝트 시작 설정">
+  <meta property="og:description" content="AI 코딩 에이전트(Claude Code·Codex)의 역할과 작업 방식을 정해 프로젝트 폴더를 ZIP으로 내려받습니다. 압축을 풀고 ./workflow 하나를 실행하면 담당마다 창이 열립니다. 로그인·서버 없이 브라우저에서 만듭니다.">
+  <meta property="og:url" content="https://coding-agent-kickstart.hs827.workers.dev/">
   <!-- The logo (docs/UI_THEME.md 로고) as an inline SVG: no request, and no /favicon.ico request either. It follows the
        browser's light or dark scheme (Latte or Mocha), not the page's theme menu. -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cstyle%3E.f{fill:%23cdd6f4}.k{fill:%2311111b}.a{fill:%23cba6f7}.g{fill:%23a6e3a1}.y{fill:%23f9e2af}.b{fill:%2389b4fa}@media (prefers-color-scheme:light){.f{fill:%234c4f69}.k{fill:%23dce0e8}.a{fill:%238839ef}.g{fill:%2340a02b}.y{fill:%23df8e1d}.b{fill:%231e66f5}}%3C/style%3E%3Cpath class='f' d='M2 1h12v14H2zM1 2h14v12H1z'/%3E%3Cpath class='k' d='M2 5h12v9H2z'/%3E%3Cpath class='g' d='M2 2h2v2H2z'/%3E%3Cpath class='a' d='M5 2h2v2H5zM3 7h2v1H3zM4 8h2v1H4zM5 9h2v1H5zM4 10h2v1H4zM3 11h2v1H3zM8 11h4v2H8z'/%3E%3Cpath class='y' d='M8 2h2v2H8z'/%3E%3Cpath class='b' d='M11 2h2v2H11z'/%3E%3C/svg%3E">
@@ -25,7 +31,7 @@
   <a class="skip-link" href="#builder-workspace">설정으로 건너뛰기</a>
   <header class="topbar">
     <div class="bar-island bar-left">
-      <a class="brand" id="brand" href="#top" aria-label="Workflow Studio (가제), 맨 위로"><span class="pl-cap" aria-hidden="true">&#xE0B6;</span><span class="pl pl-name"><span class="brand-logo" aria-hidden="true"></span>Workflow Studio</span><span class="pl-sep pl-sep-name" aria-hidden="true">&#xE0B4;</span><span class="pl pl-dir" aria-hidden="true">~/workflow-studio</span><span class="pl-sep pl-sep-dir" aria-hidden="true">&#xE0B4;</span><span class="pl pl-git" aria-hidden="true">&#xE0A0; main</span><span class="pl-sep pl-sep-git" aria-hidden="true">&#xE0B4;</span><span class="draft-label">가제</span></a>
+      <a class="brand" id="brand" href="#top" aria-label="Coding Agent Kickstart, 맨 위로"><span class="pl-cap" aria-hidden="true">&#xE0B6;</span><span class="pl pl-name"><span class="brand-logo" aria-hidden="true"></span>Coding Agent Kickstart</span><span class="pl-sep pl-sep-name" aria-hidden="true">&#xE0B4;</span><span class="pl pl-dir" aria-hidden="true">~/kickstart</span><span class="pl-sep pl-sep-dir" aria-hidden="true">&#xE0B4;</span><span class="pl pl-git" aria-hidden="true">&#xE0A0; main</span><span class="pl-sep pl-sep-git" aria-hidden="true">&#xE0B4;</span></a>
       <ol class="workspaces" aria-hidden="true"><li class="ws" id="ws-os">01</li><li class="ws" id="ws-project">02</li><li class="ws" id="ws-workflow">03</li><li class="ws" id="ws-agents">04</li></ol>
     </div>
     <div class="bar-island top-actions">

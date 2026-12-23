@@ -4,9 +4,9 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 주소 | <https://ai-workflow-studio.hs827.workers.dev/> |
+| 주소 | <https://coding-agent-kickstart.hs827.workers.dev/> |
 | 방식 | Cloudflare Workers Builds(GitHub 연동). main에 push하면 자동 빌드·배포 |
-| Worker | `ai-workflow-studio`. 정적 자산(`dist/`)만 배포. 서버 코드·DB·비밀값 없음 |
+| Worker | `coding-agent-kickstart`. 정적 자산(`dist/`)만 배포. 서버 코드·DB·비밀값 없음 |
 | 설정 파일 | 최상위 `wrangler.jsonc`(`assets.directory: ./dist`) |
 
 배포 흐름:
@@ -14,7 +14,7 @@
 2. 빌드가 성공하면 Deploy command `npx wrangler@4 deploy`가 `dist/`를 올린다. 반영까지 보통 2~7분.
 3. main 밖 브랜치 빌드는 쓰지 않는다(원격에는 main만 둠). 대시보드의 Non-production 명령은 설정으로만 남아 있다.
 
-Cloudflare 대시보드 설정(Worker `ai-workflow-studio` → Settings → Builds):
+Cloudflare 대시보드 설정(Worker `coding-agent-kickstart` → Settings → Builds):
 
 | 항목 | 값 |
 | --- | --- |
@@ -45,17 +45,19 @@ E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`�
 
 ## 이름 바꾸기(Worker와 주소)
 
-주소 앞부분은 Worker 이름이다. 대시보드의 이름이 기준이고, push나 `wrangler deploy`로는 바꿀 수 없다. 문서와 다른 프로젝트의 사례로 확인한 방법이고 이 계정에서는 아직 해 보지 않았다(2026-12-23).
+주소 앞부분은 Worker 이름이다. Cloudflare에 있는 이름이 기준이고 push로는 바꿀 수 없다. 문서와 다른 프로젝트의 사례로 확인한 방법이고 이 계정에서는 아직 해 보지 않았다(2026-12-24).
 
-1. 새 이름으로 고친 커밋을 준비하고 push하지 않는다: `wrangler.jsonc`의 `name`, `web/stage1-documents.mjs`의 `SITE_URL`(ZIP README에 들어가므로 빠뜨리면 받은 ZIP이 죽은 주소를 가리킨다), [AGENTS.md](../AGENTS.md) 1절, [README](../README.md), 이 문서.
-2. 도는 빌드가 없을 때 대시보드에서 바꾼다: Workers & Pages → Worker → Settings → General → Name. Workers & Pages 화면의 "Your subdomain" 옆 Change는 누르지 않는다(주소 가운데의 `hs827`이 바뀐다).
+1. 새 이름으로 고친 커밋을 준비하고 push하지 않는다: `wrangler.jsonc`의 `name`, `web/stage1-documents.mjs`의 `SITE_URL`(ZIP README에 들어가므로 빠뜨리면 받은 ZIP이 죽은 주소를 가리킨다), `web/index.html`의 `og:url`, [AGENTS.md](../AGENTS.md) 1절, [README](../README.md), 이 문서. `tests/stage1-page.test.mjs`가 서로 같은지 본다.
+2. 도는 빌드가 없을 때 Cloudflare의 이름을 바꾼다. 둘 중 하나로 한다.
+   - **대시보드:** Workers & Pages → Worker → Settings → General → Name. Workers & Pages 화면의 "Your subdomain" 옆 Change는 누르지 않는다(주소 가운데의 `hs827`이 바뀐다).
+   - **터미널:** `wrangler`(4.177.0)와 `cf`(1.3.0)에는 이름 바꾸기 명령이 없어 API를 부른다. `npx wrangler@4 login`(계정 주인이 브라우저에서 허용)을 한 뒤 `PATCH https://api.cloudflare.com/client/v4/accounts/<계정 ID>/workers/workers/<지금 이름>`에 `{"name":"<새 이름>"}`을 보내고, 끝나면 `npx wrangler@4 logout`을 한다. 토큰은 `npx wrangler@4 auth token`의 출력을 변수로만 넘기고 화면이나 파일에 남기지 않는다.
 3. 새 주소에 지금 사이트가 보이는지(길면 2분), Settings → Builds에 GitHub 연결이 남아 있는지 본다.
 4. 준비한 커밋을 push하고 아래 "배포 뒤 확인"을 새 주소로 한다.
 
 - 옛 주소는 바로 404(`error code: 1042`)가 되고 새 주소로 넘어가지 않는다. 그래서 주소를 알리기 전에 한 번만 바꾼다.
 - push를 먼저 하면 빌드가 멈추거나 경고와 함께 옛 이름으로 배포된다. 그때도 2번을 하고 빌드를 다시 돌리면 된다. Cloudflare가 옛 이름으로 되돌리는 PR을 열면 병합하지 않는다.
-- 바꾸기 전에 로컬에서 새 이름으로 `wrangler deploy`를 돌리지 않는다. 이유: 그 이름의 Worker가 따로 생겨 이름을 바꿀 수 없게 된다.
-- 근거: [주소](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), [이름이 다를 때](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/).
+- 새 이름으로 `wrangler deploy`를 하면 이름이 바뀌는 것이 아니라 Worker가 하나 더 생긴다(GitHub 연결과 배포 기록은 옛 Worker에 남음). 그러면 그 이름이 이미 있어 이름을 바꿀 수도 없으므로, 바꾸기 전에 로컬에서 하지 않는다.
+- 근거: [주소](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), [이름이 다를 때](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/), [API](https://developers.cloudflare.com/api/workers/methods/edit/).
 
 ## 되돌리기
 
@@ -89,13 +91,13 @@ E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`�
 ## 배포 뒤 확인
 
 ```sh
-curl -sI https://ai-workflow-studio.hs827.workers.dev/
-curl -s -o /dev/null -w '%{http_code}\n' https://ai-workflow-studio.hs827.workers.dev/_headers
+curl -sI https://coding-agent-kickstart.hs827.workers.dev/
+curl -s -o /dev/null -w '%{http_code}\n' https://coding-agent-kickstart.hs827.workers.dev/_headers
 ```
 
 - 첫 응답에 위 7개 헤더가 값까지 그대로 있고 `strict-transport-security`는 없다.
 - 둘째 명령은 `404`다(`_headers`는 파일로 제공되지 않음).
 - 공개 파일이 로컬 `npm run build` 결과(`dist/`, `_headers` 제외)와 바이트 단위로 같다.
-- Cloudflare 빌드가 통과했는지는 그 커밋의 검사 목록에서 본다: `gh api "repos/{owner}/{repo}/commits/<커밋>/check-runs" --jq '.check_runs[]|[.name,.conclusion]|@tsv'`. `Workers Builds: ai-workflow-studio`가 `success`면 통과, 값이 비어 있으면 아직 도는 중이다. 공개 파일이 바뀌지 않은 push는 이 목록이나 Cloudflare 대시보드로만 배포됐는지 안다.
+- Cloudflare 빌드가 통과했는지는 그 커밋의 검사 목록에서 본다: `gh api "repos/{owner}/{repo}/commits/<커밋>/check-runs" --jq '.check_runs[]|[.name,.conclusion]|@tsv'`. `Workers Builds: coding-agent-kickstart`가 `success`면 통과, 값이 비어 있으면 아직 도는 중이다. 공개 파일이 바뀌지 않은 push는 이 목록이나 Cloudflare 대시보드로만 배포됐는지 안다.
 - Windows PowerShell에서는 `curl` 대신 `curl.exe`, `/dev/null` 대신 `NUL`을 쓴다.
 - 이 확인을 언제 하는지는 [AGENTS.md](../AGENTS.md) 4절에 있다.

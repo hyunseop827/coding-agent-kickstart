@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,CLAUDE_MODEL_ALIASES,createStage1Defaults,createStage1Blank,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
-import {CLI_SETUP,REPOSITORY_URL,USE_TERMS} from '../web/stage1-documents.mjs';
+import {CLI_SETUP,REPOSITORY_URL,SITE_URL,USE_TERMS} from '../web/stage1-documents.mjs';
 import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 
 // The stage-1 page (web/index.html + web/stage1-app.mjs, docs/STAGE1_DESIGN.md 8): static checks on the
@@ -161,7 +161,7 @@ test('the brand logo and the favicon draw the chosen 16x16 grid in the theme col
   const expected=new Map();
   LOGO_GRID.forEach((row,y)=>[...row].forEach((role,x)=>{if(role!=='.')expected.set(x+','+y,role);}));
   // Top bar: an aria-hidden tile at the start of the name segment, the grid as rectangles in token colors.
-  assert.match(html,/<span class="pl pl-name"><span class="brand-logo" aria-hidden="true"><\/span>Workflow Studio<\/span>/);
+  assert.match(html,/<span class="pl pl-name"><span class="brand-logo" aria-hidden="true"><\/span>Coding Agent Kickstart<\/span>/);
   assert.match(css,/\.brand-logo\{[^}]*width:20px;height:20px;[^}]*background:var\(--card\)/);
   const rule=/\.brand-logo::before\{content:"";position:absolute;inset:2px;background:([^;]*);background-repeat:no-repeat\}/.exec(css);
   assert.ok(rule,'.brand-logo::before');
@@ -221,12 +221,21 @@ test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside th
   assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|javascript:/i);
   const description=/<meta name="description" content="([^"]+)">/.exec(html)[1];
   assert.match(description,/\.\/workflow/);
-  assert.match(description,/가제/);
-  assert.match(html,/<title>[^<]*Workflow Studio[^<]*<\/title>/);assert.ok(html.includes('<meta name="color-scheme" content="dark light">'));
+  assert.ok(html.includes('<meta name="color-scheme" content="dark light">'));
   const guide=/<dialog id="guide-dialog"[\s\S]*?<\/dialog>/.exec(html)[0];
   assert.match(guide,/<pre>\.\/workflow<\/pre>/);
   assert.match(guide,/cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/);
   assert.match(guide,/Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요\./);
+});
+
+test('the name and the address are the same in the page, its shared link, the ZIP README, the documents and the Worker',()=>{
+  const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8'),meta=name=>new RegExp(`<meta (?:name|property)="${name}" content="([^"]+)">`).exec(html)[1];
+  const title=/<title>([^<]+)<\/title>/.exec(html)[1];
+  assert.match(title,/^Coding Agent Kickstart — /);
+  assert.deepEqual([meta('og:title'),meta('og:description'),meta('og:url')],[title,meta('description'),SITE_URL]);
+  // The Worker's name is the first part of the address. A README with another address would send people to a dead page.
+  assert.equal(SITE_URL,`https://${/^  "name": "([^"]+)",$/m.exec(read('wrangler.jsonc'))[1]}.hs827.workers.dev/`);
+  for(const file of ['AGENTS.md','README.md','docs/DEPLOYMENT.md'])assert.deepEqual(new Set(read(file).match(/https:\/\/[a-z0-9-]+\.hs827\.workers\.dev\//g)),new Set([SITE_URL]),file);
 });
 
 test('what is needed first, where the text goes, who made this, the terms and where to ask: the same facts as the ZIP README',()=>{
@@ -868,7 +877,7 @@ test('an imported file replaces the text as an edit that Undo takes back, or onl
 
 test('the brand goes to the top and the line under 04 to ZIP 다운로드, both without leaving the page or a #name in the address',async t=>{
   const page=await openPage(t);
-  assert.match(html,/<a class="brand" id="brand" href="#top" aria-label="Workflow Studio \(가제\), 맨 위로">/);
+  assert.match(html,/<a class="brand" id="brand" href="#top" aria-label="Coding Agent Kickstart, 맨 위로">/);
   assert.equal(await page.follow('brand'),true);assert.deepEqual(page.scrolls,[[0,0]]);
   assert.equal(await page.follow('brand',{metaKey:true}),false,'with a modifier key it opens as a link does');
   await page.choose('os-macos');await page.type('project-name','my-app');await page.choose('mode-custom');await page.choose('count-1');await page.type('role-name-A','A');await page.type('role-doc-A','문서');

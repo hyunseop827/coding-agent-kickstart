@@ -7,7 +7,7 @@ import {CONTEXT_MARKER,CLI_LABELS,OS_LABELS} from './stage1-config.mjs';
 
 // Where the page is, where people ask, the terms of use and each CLI's own install guide with the account it needs
 // (checked 2026-12-23). index.html repeats all but SITE_URL as text; tests/stage1-page.test.mjs compares them.
-export const SITE_URL='https://ai-workflow-studio.hs827.workers.dev/';
+export const SITE_URL='https://coding-agent-kickstart.hs827.workers.dev/';
 export const REPOSITORY_URL='https://github.com/hyunseop827/ai-workflow';
 export const USE_TERMS='회사 일을 포함해 어떤 프로젝트에든 쓰고 고쳐도 됩니다. 이 사이트나 템플릿 자체를 팔거나 유료 서비스로 내놓는 것은 안 됩니다. 보증은 없습니다.';
 export const CLI_SETUP=Object.freeze({
@@ -277,7 +277,7 @@ ${files.join('\n')}
 
 ## 만든 곳과 사용 조건
 
-- **만든 곳:** <${SITE_URL}> (개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다)
+- **만든 곳:** Coding Agent Kickstart <${SITE_URL}> (개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다)
 - **문의:** <${REPOSITORY_URL}>
 - **사용 조건:** ${USE_TERMS}
 - **확인한 환경:** ${CHECKED[config.os]}

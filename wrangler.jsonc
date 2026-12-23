@@ -1,7 +1,7 @@
 // Cloudflare Workers: static assets only (no Worker script, no bindings).
 // `npm run build` writes the web generator to ./dist; `npx wrangler@4 deploy` uploads it.
 {
-  "name": "ai-workflow-studio",
+  "name": "coding-agent-kickstart",
   "compatibility_date": "2026-05-22",
   "assets": {
     "directory": "./dist"

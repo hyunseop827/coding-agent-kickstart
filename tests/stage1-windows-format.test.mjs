@@ -582,7 +582,7 @@ describe('pwsh',{concurrency:true},()=>{
     }
     // Without start values it says so instead of running anything.
     const result=await run(PWSH,['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',WINDOW_CHILD_COMMAND],{cwd:base,env:{PATH:bin,HOME:PWSH_HOME}});
-    assert.match(result.stdout,/Workflow Studio: the start values are missing/);
+    assert.match(result.stdout,/Coding Agent Kickstart: the start values are missing/);
     assert.equal(readdirSync(base).filter(name=>name.startsWith('call-')).length,0);
   });
 });

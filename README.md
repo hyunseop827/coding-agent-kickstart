@@ -1,8 +1,8 @@
-# Workflow Studio (가제)
+# Coding Agent Kickstart
 
 AI 코딩 에이전트(Claude Code·Codex)와 시작할 프로젝트 폴더를 만들어 주는 사이트입니다. 웹에서 개발 OS·프로젝트·작업 방식과 담당마다 역할과 모델을 정하면, 프로젝트 폴더를 ZIP으로 만들어 줍니다. 압축을 푼 폴더에서 `./workflow` 하나로 담당마다 창이 열리고, 각 담당이 자기 문서를 읽고 일을 기다립니다.
 
-**사이트:** <https://ai-workflow-studio.hs827.workers.dev/>
+**사이트:** <https://coding-agent-kickstart.hs827.workers.dev/>
 
 **상태:** 위 기능은 모두 만들어 배포했습니다. 실제 PC에서는 Windows는 일부만 확인했고 Linux는 아직 확인하지 않았습니다([MVP_STATUS](docs/MVP_STATUS.md)). 담당 사이에 넘길 말은 사용자가 옮기며, 담당끼리 스스로 이어서 일하는 단계는 보류입니다([AGENTS.md](AGENTS.md) 2절).
 

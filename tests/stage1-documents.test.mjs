@@ -140,7 +140,7 @@ test('README for people new to it: what to prepare, how to merge a new ZIP witho
     else assert.ok(merge.includes(`\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   ${os==='macos'?'ditto':'cp -rT'} <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n`));
     assert.equal(/`대치`를 누르지 마세요\. 이 폴더가 코드까지 통째로 지워집니다\./.test(merge),os==='macos','Finder replaces a folder; the other file managers merge');
     const about=section(own,'만든 곳과 사용 조건');
-    for(const text of [SITE_URL,REPOSITORY_URL,USE_TERMS,'개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다'])assert.ok(about.includes(text),text);
+    for(const text of ['Coding Agent Kickstart <'+SITE_URL+'>',REPOSITORY_URL,USE_TERMS,'개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다'])assert.ok(about.includes(text),text);
     assert.match(about,/\n- \*\*확인한 환경:\*\* .*\(20\d\d-\d\d-\d\d\)/);
     assert.match(own,/CLI가 승인을 여러 번 물을 수 있으니/);
   }

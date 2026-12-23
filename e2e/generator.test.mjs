@@ -742,12 +742,13 @@ for (const [label, options] of Object.entries(viewports)) {
       await page.locator('#go-download').click();
       await page.mouse.move(0, 0); // off the button, whose colour is compared below
       assert.deepEqual(await page.evaluate(() => { const box = document.querySelector('#download-zip').getBoundingClientRect(); return [document.activeElement.id, box.top >= 0 && box.bottom <= innerHeight, location.hash]; }), ['download-zip', true, '']);
-      // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
-      // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
-      if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
-        const island = document.querySelector('.bar-left').getBoundingClientRect();
-        return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
-      }), true, `the workspaces fit their island at ${width}px`));
+      // With every step done the workspaces carry a check glyph. At the narrowest widths that show them (one island a row,
+      // then both in one) and on small phones, which leave them out, nothing sticks out of the brand's island.
+      if (label === 'mobile') for (const [width, workspaces] of [[320, 0], [561, 4], [761, 4]]) await atWidth(page, width, async () => assert.deepEqual(await page.evaluate(() => {
+        const box = item => item.getBoundingClientRect(), island = box(document.querySelector('.bar-left')), actions = box(document.querySelector('.top-actions'));
+        const shown = [...document.querySelectorAll('.pl-name, .ws')].filter(item => item.getClientRects().length);
+        return [shown.length - 1, shown.every(item => box(item).left >= island.left && box(item).right <= island.right), island.right <= actions.left || island.bottom <= actions.top];
+      }), [workspaces, true, true], `the top bar at ${width}px`));
       // Desktop: 설정 진행 is pinned in its own column, so while the last field has focus it (4/4) is in view and is
       // what a pointer there would hit.
       if (label === 'desktop') {
