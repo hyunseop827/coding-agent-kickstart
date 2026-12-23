@@ -66,9 +66,18 @@ E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`�
 | 방법 | 언제 | 하는 법 |
 | --- | --- | --- |
 | Cloudflare에서 되돌리기 | 지금 바로 멈춰야 할 때 | 대시보드의 Worker → Deployments → 잘 되던 버전의 점 세 개 메뉴 → Rollback(최근 100개 버전까지). 코드는 그대로라 다음 push가 새로 배포한다. 그 전에 원인을 고치거나 아래 방법을 쓴다 |
-| Git으로 되돌리기 | 기본 | `git revert <커밋>`(병합이면 `git revert -m 1 <병합 커밋>`) 뒤 push. 시험을 거치고 2~7분 걸린다. 이름을 바꾼 병합을 되돌리면 `wrangler.jsonc`의 `name`과 문서의 주소도 옛 이름이 되고 시험은 이것을 잡지 못하므로, push 전에 지금 이름으로 고친다. 다시 내보낼 때는 그 되돌리기 커밋부터 `git revert`한다(같은 브랜치를 다시 병합해도 되돌린 변경은 돌아오지 않는다) |
+| Git으로 되돌리기 | 기본 | 아래 명령 뒤 push. 시험을 거치고 2~7분 걸린다 |
 
-근거: [Cloudflare 문서](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/). 실제로 해 보지는 않았다.
+```sh
+git revert --no-commit -m 1 <병합 커밋>
+git checkout HEAD -- docs AGENTS.md README.md LICENSE wrangler.jsonc
+git commit
+```
+
+- 병합이 아닌 커밋이면 `-m 1`을 뺀다.
+- 둘째 줄은 문서와 Worker 이름을 지금 것으로 둔다. 이유: 이름을 바꾼 병합을 통째로 되돌리면 이름과 주소도 옛것이 되고, 시험은 이것을 잡지 못한다.
+- 다시 내보낼 때는 고치기 전에 그 되돌리기 커밋부터 `git revert`한다. 이유: 같은 브랜치를 다시 병합해도 되돌린 변경은 돌아오지 않는다.
+- 위 명령은 저장소 사본에서 해 봤다(2026-12-24). Cloudflare에서 되돌리기는 해 보지 않았다. 근거: [Cloudflare 문서](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
 
 ## 보안 헤더
 

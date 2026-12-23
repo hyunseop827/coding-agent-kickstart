@@ -104,12 +104,12 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(solo,/설정한 CLI\(Claude Code\)/);
   assert.doesNotMatch(solo,/menu\.txt|어느 담당인지 먼저 묻습니다/);assert.match(solo,/이 폴더에서 CLI를 직접 켜도 담당은 A로 일합니다\./);
   // CLAUDE.md is listed only when a Claude Code agent exists.
-  assert.doesNotMatch(readmeDocument(resolved({clis:['codex','codex']})),/`CLAUDE\.md`/);
+  assert.doesNotMatch(readmeDocument(resolved({clis:['codex','codex']})),/^- `CLAUDE\.md` — /m);assert.match(solo,/^- `CLAUDE\.md` — /m);
   // The CLI's own trust, login and approval questions come before it reads anything.
   const asks=(where,rest)=>' 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창'+where+'에서 답하면 담당이 문서를 읽기 시작합니다.'+rest+'\n';
   const trust=' Claude Code의 폴더 신뢰 화면은 기본 선택이 `No, exit`이라 Enter만 누르면 종료됩니다. 화살표로 `Yes, I trust this folder`를 고른 뒤 Enter를 누르세요.';
   // Codex on Windows also asks about its sandbox, in English and with an administrator prompt behind the first choice.
-  const sandbox=' Codex는 처음 한 번 샌드박스(명령이 닿는 범위를 막는 장치)를 어떻게 둘지도 물을 수 있습니다. 첫 번째를 고르면 Windows가 관리자 권한을 묻고, `Use non-admin sandbox`는 관리자 권한 없이 됩니다.';
+  const sandbox=' Codex는 처음 한 번 샌드박스(명령이 닿는 범위를 막는 장치)를 어떻게 둘지도 물을 수 있습니다. 첫 번째를 고르면 Windows가 관리자 권한을 묻고, `Use non-admin sandbox`는 관리자 권한 없이 되지만 보호가 더 약합니다.';
   for(const os of OS_CHOICES)for(const clis of [['claude'],['codex'],['claude','codex'],['codex','codex']]){
     const text=asks(clis.length>1?'(정리 단계에서는 지금 터미널)':'',(clis.includes('claude')?trust:'')+(os==='windows'&&clis.includes('codex')?sandbox:''));
     assert.ok(readmeDocument(resolved({os,count:clis.length,clis})).includes(text),`${os} ${clis}`);
@@ -147,11 +147,13 @@ test('README for people new to it: what to prepare, how to merge a new ZIP witho
     // A new ZIP brings an empty PROJECT_CONTEXT.md, none of the project's code, and replaces the documents people edit: said
     // before they are gone. Windows: the copy comes before unpacking, and the folder to move from is the inner one.
     const merge=section(own,'설정 바꾸기');
-    const steps=os==='windows'?'\n1. 열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(정리하거나 더한 것이 아직 없으면 건너뜁니다). `AGENTS.md`·`CLAUDE.md`와 역할 문서도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.\n'
-      :'\n1. 열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. `AGENTS.md`·`CLAUDE.md`와 역할 문서는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. `PROJECT_CONTEXT.md`에 정리하거나 더한 것이 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(os==='macos'?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```\n';
+    const steps=os==='windows'?'\n1. 열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 건너뜁니다). `AGENTS.md`·`CLAUDE.md`와 역할 문서도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.\n'
+      :'\n1. 열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. `AGENTS.md`·`CLAUDE.md`와 역할 문서는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. `PROJECT_CONTEXT.md`에 웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(os==='macos'?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```\n';
     assert.ok(merge.includes(steps),os);
     assert.ok(merge.endsWith('\n3. 복사해 둔 문서가 있으면 직접 고쳤던 내용을 새 문서에 옮겨 적고, `./workflow`를 다시 실행합니다.\n'));
-    assert.doesNotMatch(readmeDocument(resolved({os,count:1,clis:['codex']})),/CLAUDE\.md/,'a ZIP without Claude Code has no CLAUDE.md');
+    // A ZIP without Claude Code has no CLAUDE.md, but the next one can bring it over one the user wrote.
+    const codex=readmeDocument(resolved({os,count:1,clis:['codex']})),brings='`AGENTS.md`와 역할 문서(새 ZIP에 Claude Code 담당이 있으면 `CLAUDE.md`도)'+(os==='windows'?'도':'는')+' 새 ZIP의 것으로 바뀌니,';
+    assert.ok(section(codex,'설정 바꾸기').includes(brings),os);assert.doesNotMatch(codex.replace(brings,''),/CLAUDE\.md/);
     assert.equal(/`대치`를 누르지 마세요\. 이 폴더가 코드까지 통째로 지워집니다\./.test(merge),os==='macos','Finder replaces a folder; the other file managers merge');
     const about=section(own,'만든 곳과 사용 조건');
     for(const text of ['Coding Agent Kickstart <'+SITE_URL+'>',REPOSITORY_URL,USE_TERMS,'개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다'])assert.ok(about.includes(text),text);

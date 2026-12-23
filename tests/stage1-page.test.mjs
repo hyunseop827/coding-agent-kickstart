@@ -273,7 +273,7 @@ test('every brace of style.css is closed: one missing would drop the rules after
 
 class FakeElement{
   constructor(page,tag,attributes={}){
-    Object.assign(this,{page,tagName:tag.toUpperCase(),children:[],parentElement:null,dataset:{},attributes:{},ownText:'',value:'',checked:false,open:false,className:''});
+    Object.assign(this,{page,tagName:tag.toUpperCase(),children:[],parentElement:null,dataset:{},attributes:{},ownText:'',value:'',selection:[0,0],checked:false,open:false,className:''});
     this.id=attributes.id??'';this.type=attributes.type??'';this.name=attributes.name??'';
     if(attributes.value!==undefined)this.value=attributes.value;
     this.hidden='hidden' in attributes;this.disabled='disabled' in attributes;

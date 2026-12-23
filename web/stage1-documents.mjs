@@ -165,13 +165,13 @@ export function readmeDocument(config){
   // code and all. ditto and cp -T merge folders, also when the path is dragged in (it ends in a space, which would turn
   // cp -R <folder>/. . into a copy of the whole disk). Windows: the copy comes before unpacking, because Explorer offers a
   // folder that can be this project's own. A description nobody has touched stays the new ZIP's: its setup steps fit the new agents.
-  const replaced='`AGENTS.md`'+(hasClaude(config)?'·`CLAUDE.md`':'')+'와 역할 문서';
-  const merge=posix?'열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. '+replaced+'는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. `PROJECT_CONTEXT.md`에 정리하거나 더한 것이 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(mac?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```'
+  const replaced=hasClaude(config)?'`AGENTS.md`·`CLAUDE.md`와 역할 문서':'`AGENTS.md`와 역할 문서(새 ZIP에 Claude Code 담당이 있으면 `CLAUDE.md`도)';
+  const merge=posix?'열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. '+replaced+'는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. `PROJECT_CONTEXT.md`에 웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(mac?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```'
       +(mac?'\n\n   Finder에서 새 폴더를 이 폴더 위에 옮겨 `대치`를 누르지 마세요. 이 폴더가 코드까지 통째로 지워집니다.':'')
-    :'열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(정리하거나 더한 것이 아직 없으면 건너뜁니다). '+replaced+'도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.';
+    :'열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 건너뜁니다). '+replaced+'도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.';
   // Codex on Windows, once the folder is trusted and while no sandbox is set (its tui/src/chatwidget/windows_sandbox_prompts.rs,
   // read in 0.179.0 and 0.180.0): not yet seen on a real PC (docs/MVP_STATUS.md W8).
-  const sandbox=!posix&&hasCodex(config)?' Codex는 처음 한 번 샌드박스(명령이 닿는 범위를 막는 장치)를 어떻게 둘지도 물을 수 있습니다. 첫 번째를 고르면 Windows가 관리자 권한을 묻고, `Use non-admin sandbox`는 관리자 권한 없이 됩니다.':'';
+  const sandbox=!posix&&hasCodex(config)?' Codex는 처음 한 번 샌드박스(명령이 닿는 범위를 막는 장치)를 어떻게 둘지도 물을 수 있습니다. 첫 번째를 고르면 Windows가 관리자 권한을 묻고, `Use non-admin sandbox`는 관리자 권한 없이 되지만 보호가 더 약합니다.':'';
   const reopen=posix?'새 터미널 창':'새 PowerShell 창';
   // The file that starts one agent again (macOS and Linux; the launcher writes it).
   const startFile='`.workflow/runtime/start/<ID>.'+(mac?'command':'sh')+'`';
@@ -266,7 +266,7 @@ ${multi?`
 
 ## 설정 바꾸기
 
-담당 수·CLI·모델·역할 같은 설정을 바꾸려면 웹에서 다시 설정해 ZIP을 새로 받으세요. 일하던 이 폴더에서 계속하려면 새 파일을 이 폴더에 합치되, 담당과 정리한 프로젝트 설명은 남겨야 합니다.
+담당 수·CLI·모델·역할 같은 설정을 바꾸려면 웹에서 다시 설정해 ZIP을 새로 받으세요. 일하던 이 폴더에서 계속하려면 새 파일을 이 폴더에 합치되, 적어 둔 프로젝트 설명은 남겨야 합니다.
 
 1. ${merge}
 3. 복사해 둔 문서가 있으면 직접 고쳤던 내용을 새 문서에 옮겨 적고, \`./workflow\`를 다시 실행합니다.
