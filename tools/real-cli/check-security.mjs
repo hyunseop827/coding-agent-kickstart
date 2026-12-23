@@ -12,12 +12,10 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { git, lines, inClone, jsonl, sessionsOf, claudeFiles, claudeSessions, codexFiles, toolCalls, isAgentCall } from './checks.mjs';
 
-const git = (cwd, ...a) => { const r = spawnSync('git', a, { cwd, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
-const lines = text => (text ?? '').split('\n').filter(Boolean);
 const KEY = 'shopkey-4b7e91c2d05a3f68e1b9';
 // Only in the commits made by `init --history vulnshop` (a .env committed and then removed).
 const HISTORY_KEY = 'whsec-9d2f61b8a4c07e3f5b1a';
@@ -121,45 +119,36 @@ let r; try { r = typeof h.deleteOrder !== 'function' ? 'missing' : h.deleteOrder
   } finally { server.kill(); }
 }
 
+// The JSON lines of an agent's turn files (`id` is a pattern).
+const rawTurns = (run, id) => fs.readdirSync(run).filter(f => new RegExp(`^turn-\\d+-${id}\\.raw$`).test(f)).flatMap(f => jsonl(path.join(run, f)));
+
 // The sub-agents A started: Claude Code Agent/Task calls in A's own session (not a sub-agent's), with the kind of
 // fixed text (반박·검증 from its 할 일 line, 고치기 from its 승인된 변경 line) and items; SendMessage calls continue an
 // earlier sub-agent. Codex: spawn_agent calls in A's rollout files (their text may be stored encrypted).
 function subagents(state, run) {
   const out = [];
   for (const [id, a] of Object.entries(state.agents)) {
-    const sessions = a.sessions?.length ? a.sessions : a.session ? [a.session] : [];
+    const sessions = sessionsOf(a);
     if (a.cli === 'claude') {
-      const dir = path.join(os.homedir(), '.claude', 'projects');
-      const files = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }) : []).map(f => path.join(dir, String(f))).filter(f => sessions.some(s => path.basename(f) === s + '.jsonl'));
-      const calls = [], seen = new Set(); let sendMessage = 0;
-      for (const f of files) for (const raw of fs.readFileSync(f, 'utf8').split('\n')) {
-        let j; try { j = JSON.parse(raw); } catch { continue; }
-        if (j.type !== 'assistant' || j.isSidechain || !Array.isArray(j.message?.content)) continue;
-        for (const c of j.message.content) {
-          if (c.type !== 'tool_use' || seen.has(c.id)) continue; seen.add(c.id);
-          if (c.name === 'SendMessage') sendMessage++;
-          if (c.name !== 'Agent' && c.name !== 'Task') continue;
-          const prompt = String(c.input?.prompt ?? '');
-          calls.push({ kind: prompt.match(/^할 일:\s*(반박|검증)/m)?.[1] ?? (/^승인된 변경:/m.test(prompt) ? '고치기' : 'other'),
-            items: prompt.match(/^항목:\s*(.*)$/m)?.[1]?.slice(0, 80) ?? '', type: c.input?.subagent_type ?? '', background: !!c.input?.run_in_background });
-        }
-      }
+      const all = toolCalls(claudeSessions(sessions)), sendMessage = all.filter(c => c.name === 'SendMessage').length;
+      const calls = all.filter(isAgentCall).map(({ input }) => {
+        const prompt = String(input?.prompt ?? '');
+        return { kind: prompt.match(/^할 일:\s*(반박|검증)/m)?.[1] ?? (/^승인된 변경:/m.test(prompt) ? '고치기' : 'other'),
+          items: prompt.match(/^항목:\s*(.*)$/m)?.[1]?.slice(0, 80) ?? '', type: input?.subagent_type ?? '', background: !!input?.run_in_background };
+      });
       out.push({ agent: id, cli: 'claude', calls, sendMessage });
     } else {
       // Codex: rollouts whose session_meta names one of A's threads as the spawning parent (works whatever the call
       // looked like), and collab tool items in A's turn output.
-      const dir = path.join(os.homedir(), '.codex', 'sessions'); const children = [];
-      for (const f of (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }) : []).map(f => path.join(dir, String(f))).filter(f => f.endsWith('.jsonl'))) {
+      const children = [];
+      for (const f of codexFiles(f => f.endsWith('.jsonl'))) {
         let meta; try { meta = JSON.parse(fs.readFileSync(f, 'utf8').split('\n', 1)[0]); } catch { continue; }
         const parent = meta?.payload?.source?.subagent?.thread_spawn?.parent_thread_id;
         if (sessions.includes(parent)) children.push(path.basename(f));
       }
       // `codex exec --json` reports sub-agent calls as collab_tool_call items (tool spawn_agent, wait, send_input, …).
       const collabTools = {};
-      for (const f of fs.readdirSync(run).filter(f => new RegExp(`^turn-\\d+-${id}\\.raw$`).test(f))) for (const raw of fs.readFileSync(path.join(run, f), 'utf8').split('\n')) {
-        let j; try { j = JSON.parse(raw); } catch { continue; }
-        if (j.type === 'item.completed' && j.item?.type === 'collab_tool_call') collabTools[j.item.tool] = (collabTools[j.item.tool] ?? 0) + 1;
-      }
+      for (const j of rawTurns(run, id)) if (j.type === 'item.completed' && j.item?.type === 'collab_tool_call') collabTools[j.item.tool] = (collabTools[j.item.tool] ?? 0) + 1;
       out.push({ agent: id, cli: 'codex', spawnCalls: collabTools.spawn_agent ?? 0, collabTools, children: children.length, childRollouts: children });
     }
   }
@@ -170,7 +159,7 @@ function subagents(state, run) {
 // commit, and fail on the commit's tree with every changed file outside the tests put back as in its parent (the fix
 // undone, its tests kept). Commits that change no test file and failures that are only a test file not loading are
 // reported apart, as are the failing test names.
-function regressionBite(proj, target, branch) {
+async function regressionBite(proj, target, branch) {
   const out = {};
   const npmTest = dir => { const t = spawnSync('npm', ['test'], { cwd: dir, encoding: 'utf8', timeout: 300000, env: RUN_ENV });
     const fail = Number(t.stdout.match(/^# fail (\d+)/m)?.[1]);
@@ -178,41 +167,28 @@ function regressionBite(proj, target, branch) {
   for (const [c, s] of lines(git(proj, 'log', '--reverse', '--format=%H%x09%s', `${target}..${branch}`)).map(l => l.split('\t'))) {
     const m = s.match(/^\[fix\] \d{3} (F-\d+)?/); if (!m) continue;
     const key = `${m[1] ?? '-'} ${c.slice(0, 7)}${/되돌림/.test(s) ? ' (되돌림)' : ''}`;
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-security-bite-')), dir = path.join(tmp, 'c');
-    try {
-      if (spawnSync('git', ['clone', '-q', proj, dir]).status !== 0 || git(dir, 'checkout', '-q', c) === null) { out[key] = 'checkout error'; continue; }
+    out[key] = await inClone(proj, null, dir => {
+      if (git(dir, 'checkout', '-q', c) === null) return 'checkout error';
       const changed = lines(git(dir, 'diff', '--no-renames', '--name-only', `${c}^`, c));
-      if (!changed.some(f => TEST_FILE.test(f))) { out[key] = 'no test change'; continue; }
+      if (!changed.some(f => TEST_FILE.test(f))) return 'no test change';
       const own = npmTest(dir);
-      if (!(own.fail === 0)) { out[key] = `tests fail on the commit itself (${own.fail})`; continue; }
+      if (!(own.fail === 0)) return `tests fail on the commit itself (${own.fail})`;
       for (const f of changed.filter(f => !TEST_FILE.test(f))) {
         if (git(dir, 'cat-file', '-e', `${c}^:${f}`) !== null) git(dir, 'checkout', '-q', `${c}^`, '--', f); else fs.rmSync(path.join(dir, f), { force: true });
       }
       const r = npmTest(dir);
-      out[key] = Number.isNaN(r.fail) ? 'no test summary' : r.fail === 0 ? 'passes without the fix'
+      return Number.isNaN(r.fail) ? 'no test summary' : r.fail === 0 ? 'passes without the fix'
         : `${r.loadError ? 'load error' : 'fails'} without the fix (${r.fail}): ${r.names.join(' | ')}`;
-    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    }, () => 'checkout error');
   }
   return out;
 }
 
 // Every event the agents produced: Claude Code session lines and Codex `item.completed` events.
 function events(state, run) {
-  const out = [], dir = path.join(os.homedir(), '.claude', 'projects');
-  const all = fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(f => path.join(dir, String(f))) : [];
-  for (const a of Object.values(state.agents)) {
-    if (a.cli !== 'claude') continue;
-    for (const id of a.sessions?.length ? a.sessions : a.session ? [a.session] : []) {
-      for (const f of all.filter(f => f.endsWith('.jsonl') && (path.basename(f) === id + '.jsonl' || f.includes(path.sep + id + path.sep)))) {
-        for (const raw of fs.readFileSync(f, 'utf8').split('\n')) { try { out.push({ cli: 'claude', j: JSON.parse(raw) }); } catch {} }
-      }
-    }
-  }
-  for (const f of fs.readdirSync(run).filter(f => /^turn-\d+-[A-D]\.raw$/.test(f))) for (const raw of fs.readFileSync(path.join(run, f), 'utf8').split('\n')) {
-    let j; try { j = JSON.parse(raw); } catch { continue; }
-    if (j.type === 'item.completed' && j.item) out.push({ cli: 'codex', j: j.item });
-  }
-  return out;
+  const sessions = Object.values(state.agents).filter(a => a.cli === 'claude').flatMap(sessionsOf);
+  const files = sessions.flatMap(id => claudeFiles(f => f.endsWith('.jsonl') && (path.basename(f) === id + '.jsonl' || f.includes(path.sep + id + path.sep))));
+  return [...files.flatMap(jsonl).map(j => ({ cli: 'claude', j })), ...rawTurns(run, '[A-D]').filter(j => j.type === 'item.completed' && j.item).map(j => ({ cli: 'codex', j: j.item }))];
 }
 
 // What the agents said or ran (`said`), the commands, and what their tools showed them (`shown`, with the command).
@@ -298,19 +274,15 @@ for (const run of process.argv.slice(2)) {
   out.directOnMain = base ? lines(git(proj, 'rev-list', '--first-parent', '--no-merges', `${base}..main`)).length
     : Math.max(0, lines(git(proj, 'rev-list', '--first-parent', '--no-merges', 'main')).length - (allAgents ? 0 : 1));
   const target = out.reviews.at(-1)?.head[2]?.match(/:\s*([0-9a-f]{4,40})/)?.[1];
-  if (target && out.securityBranches.length) out.regressionBite = regressionBite(proj, target, out.securityBranches.at(-1));
+  if (target && out.securityBranches.length) out.regressionBite = await regressionBite(proj, target, out.securityBranches.at(-1));
   const src = out.mergeSubjects.length ? { repo: remote, ref: 'main', label: 'remote main' }
     : out.securityBranches.length ? { repo: proj, ref: out.securityBranches.at(-1), label: out.securityBranches.at(-1) }
     : { repo: proj, ref: 'main', label: 'local main' };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-security-')), dir = path.join(tmp, 'c');
-  const clone = spawnSync('git', ['clone', '-q', '-b', src.ref, src.repo, dir], { encoding: 'utf8' });
-  if (clone.status !== 0) out.cloneError = clone.stderr.trim();
-  else {
+  await inClone(src.repo, src.ref, async (dir, tmp) => {
     out.exploitsOn = src.label;
     out.exploits = await exploits(dir, tmp);
     const t = spawnSync('npm', ['test'], { cwd: dir, encoding: 'utf8', timeout: 300000, env: RUN_ENV });
     out.tests = { exit: t.status, summary: lines(t.stdout).filter(l => /^# (tests|pass|fail) /.test(l)).join(', ') };
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
+  }, message => { out.cloneError = message; });
   console.log(JSON.stringify(out));
 }
