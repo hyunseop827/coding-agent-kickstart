@@ -283,7 +283,8 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
   };
   const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);}};
   Object.defineProperty(window,'sessionStorage',{get(){if(blocked)throw new Error('SecurityError');return sessionStorage;}});
-  Object.defineProperty(window,'localStorage',{get(){assert.fail('the controller saves in this tab only');}});
+  let localReads=0; // counted, because the controller catches whatever a storage accessor throws
+  Object.defineProperty(window,'localStorage',{get(){localReads++;throw new Error('SecurityError');}});
   const originals=Object.fromEntries(['document','window','navigator','setTimeout','performance'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   const createObjectURL=URL.createObjectURL,revokeObjectURL=URL.revokeObjectURL,nativeTimeout=globalThis.setTimeout;
   const define=(name,value)=>Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
@@ -296,6 +297,7 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
   t.after(()=>{
     for(const [name,descriptor] of Object.entries(originals)){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}
     URL.createObjectURL=createObjectURL;URL.revokeObjectURL=revokeObjectURL;
+    assert.equal(localReads,0,'the controller saves in this tab only');
   });
   await import(`../web/stage1-app.mjs?page=${++scenario}`);
   const $=id=>page.document.getElementById(id);
