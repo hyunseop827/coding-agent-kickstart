@@ -1,4 +1,4 @@
-// Shared by the unit tests and the browser E2E: a complete configuration, its files in a folder, and what --dry-run printed.
+// Shared by the unit tests: a complete configuration, its files in a folder, and what --dry-run printed.
 import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readdirSync,rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

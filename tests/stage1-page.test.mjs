@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,CLAUDE_MODEL_ALIASES,createStage1Defaults,createStage1Blank,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
+import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 
 // The stage-1 page (web/index.html + web/stage1-app.mjs, docs/STAGE1_DESIGN.md 8): static checks on the
 // markup, then the controller against a small in-memory DOM built from the page's own ids (an id the
@@ -343,7 +344,7 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   assert.equal(page.$('agents-empty').textContent,'작업 방식을 고르면 담당이 표시됩니다.');
   assert.match(page.$('step-windows').textContent,/^새 창이 담당 에이전트 수만큼 열리고, /,'no agent yet: the start guide counts by 담당 에이전트 수');
   assert.equal(page.$('file-count').textContent,'6개 파일','no agent yet: no agent documents, menu or CLAUDE.md');
-  assert.equal(page.$('file-tree').children[0].textContent,'프로젝트 이름/');
+  assert.deepEqual([page.$('file-tree').children[0].className,page.$('file-tree').children[0].textContent],['tree-root','프로젝트 이름/']);
   assert.equal(page.$('draft-state').textContent,'작성 중');
   assert.equal(page.$('validation-errors').hidden,true,'the list waits for the first download attempt');
   assert.deepEqual(progress(page),{count:'0/4',title:'4단계 남음',donut:'0',panel:'0',zipDisabled:'true',
@@ -395,6 +396,8 @@ test('설정 진행 follows the four steps to 4/4, the ZIP button becomes availa
   assert.equal(page.$('agents-empty').textContent,'템플릿을 고르면 담당이 표시됩니다.');
   const find=node=>node.id==='template-1'?node:(node.children??[]).map(find).find(Boolean);
   const radio=find(page.$('template-options'));
+  await page.click('download-zip');
+  assert.deepEqual([page.$('template-error').textContent,page.document.activeElement],['템플릿을 선택해주세요.',radio],'no template yet');
   radio.checked=true;await page.fire('change',radio);
   assert.deepEqual(progress(page).steps[2],['workflow','true','설계·구현·검증','완료']);
   assert.deepEqual(progress(page).steps[3],['agents','false','2명','남음']);
@@ -515,10 +518,13 @@ test('agent count, CLI and mode change the page in place: the same controls, hid
   // The template radios are made by the page, so they are found under their holder rather than by id.
   const find=node=>node.id==='template-1'?node:(node.children??[]).map(find).find(Boolean);
   const radio=find(page.$('template-options'));
-  assert.equal(radio.value,'design-build-verify');
+  assert.deepEqual([radio.value,radio.getAttribute('autocomplete')],['design-build-verify','off'],'the browser does not restore the radio by itself');
   radio.checked=true;await page.fire('change',radio);
   assert.deepEqual(AGENT_IDS.map(id=>page.$('agent-card-'+id).hidden),[false,false,true,true],'template 1 has two agents');
   assert.equal(page.$('file-count').textContent,'10개 파일');
+  const [,other]=page.$('template-options').children.map(label=>label.children[0]);
+  other.checked=true;await page.fire('change',other);
+  assert.ok(page.$('template-detail').textContent.startsWith(STAGE1_TEMPLATES[1].name+' · 담당 1명'),'the detail follows the choice');
   await page.choose('mode-custom');
   assert.equal(page.$('role-name-C').value,'리뷰');
   assert.equal(page.saved().mode,'custom');
@@ -616,7 +622,8 @@ test('download lists what is missing in screen order and focuses it, then downlo
   await page.choose('os-windows');
   assert.equal(page.$('next-steps-done').hidden,true,'the macOS ZIP is not what the Windows steps describe');
   assert.deepEqual(downloadedState(),{title:'다운로드 준비 완료',note:'ZIP 다운로드를 누르면 받습니다.',draft:'다운로드 준비 완료',flags:['false','false','false'],badge:false},'a change ends the downloaded state');
-  assert.match(page.$('step-unzip').textContent,/탐색기/);
+  assert.equal(page.$('step-unzip').textContent,'받은 내 앱.zip을 탐색기에서 "압축 풀기"로 풉니다.');
+  assert.match(page.$('step-open').textContent,/^압축을 풀면 생긴 내 앱 폴더\(workflow\.cmd가 들어 있는 안쪽 폴더\)를 /);
   await page.choose('os-macos');
   assert.equal(page.$('next-steps-done').hidden,false);
   assert.equal(downloadedState().title,'다운로드됨','the same settings as the ZIP again');

@@ -47,7 +47,9 @@ function record(tool,log){
   ].join('\n');
 }
 // macOS checks every newly written executable on its first run (about 0.2 s each), and never again. So every stub is a link
-// to one small script that runs the text file next to it: the text is only read, never checked.
+// to one small script that runs the text file next to it: the text is only read, never checked. (A copy where the build
+// machine's temporary folder takes no hard links: these tests decide whether the site is deployed.)
+const link=(from,to)=>{try{linkSync(from,to);}catch{copyFileSync(from,to);}};
 let runner;
 function stubRunner(){
   if(!runner){
@@ -57,9 +59,9 @@ function stubRunner(){
   }
   return runner;
 }
-function writeScript(file,body){writeFileSync(file+'.stub',body+'\n');linkSync(stubRunner(),file);}
+function writeScript(file,body){writeFileSync(file+'.stub',body+'\n');link(stubRunner(),file);}
 /** The stub `from` under another name or in another folder; its calls still go to the same log. */
-export function copyStub(from,to){copyFileSync(from+'.stub',to+'.stub');linkSync(from,to);}
+export function copyStub(from,to){copyFileSync(from+'.stub',to+'.stub');link(from,to);}
 
 // What a fake terminal does with its command line: it runs the program, given as separate words or as one string (kgx,
 // tilix), and like qterminal puts the variable in.
