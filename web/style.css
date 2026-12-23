@@ -1,5 +1,5 @@
-@font-face{font-family:"JetBrains Mono Nerd";src:url("./fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
-@font-face{font-family:"JetBrains Mono Nerd";src:url("./fonts/JetBrainsMonoNLNerdFontMono-Bold.ttf") format("truetype");font-style:normal;font-weight:600 800;font-display:swap}
+@font-face{font-family:"JetBrains Mono Nerd";src:url("./fonts/JetBrainsMonoNLNerdFontMono-Regular.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"JetBrains Mono Nerd";src:url("./fonts/JetBrainsMonoNLNerdFontMono-Bold.woff2") format("woff2");font-style:normal;font-weight:600 800;font-display:swap}
 /* Color tokens (docs/UI_THEME.md): Catppuccin Mocha (dark) and Latte (light, its accents darkened for 4.5:1).
    Dark is the default (also when JavaScript is off and data-theme is never set); theme.js sets data-theme to
    "light" or "dark". Only these two blocks hold raw colors. */

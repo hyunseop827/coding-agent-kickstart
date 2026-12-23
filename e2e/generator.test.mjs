@@ -1407,7 +1407,7 @@ describe('response headers (dist/_headers)', () => {
       await page.evaluate(() => document.fonts.ready);
       const expected = headersFor(server.rules, '/');
       for (const name of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy']) assert.ok(expected[name], name + ' comes from dist/_headers');
-      for (const pathname of ['/', '/theme.js', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf']) {
+      for (const pathname of ['/', '/theme.js', '/stage1-app.mjs', '/stage1-config.mjs', '/stage1-templates.mjs', '/style.css', '/fonts/JetBrainsMonoNLNerdFontMono-Regular.woff2']) {
         assert.ok(responses.has(pathname), pathname + ' was loaded');
         const headers = await responses.get(pathname).allHeaders();
         for (const [name, value] of Object.entries(headersFor(server.rules, pathname))) assert.equal(headers[name], value, `${pathname} ${name}`);

@@ -100,7 +100,7 @@
 
 ## 글꼴
 
-- 기본: 번들한 JetBrains Mono NL Nerd Font Mono(리가처 없음, `web/fonts`). 글자 대체는 `Menlo, Consolas, "DejaVu Sans Mono"` 뒤에 한글용 `Apple SD Gothic Neo, Malgun Gothic, Noto Sans CJK KR, Noto Sans KR`, 마지막으로 `monospace`입니다.
+- 기본: 번들한 JetBrains Mono NL Nerd Font Mono(리가처 없음, `web/fonts`). 원본에서 쓰지 않는 아이콘만 빼고 WOFF2로 바꾼 것이다(두 굵기 합쳐 약 130KB, 원본 4.8MB). `web/`에 새 아이콘을 쓰면 `tools/fonts/subset.mjs`로 두 파일을 다시 만든다(빠진 아이콘은 `tests/fonts.test.mjs`가 알려 준다). 글자 대체는 `Menlo, Consolas, "DejaVu Sans Mono"` 뒤에 한글용 `Apple SD Gothic Neo, Malgun Gothic, Noto Sans CJK KR, Noto Sans KR`, 마지막으로 `monospace`입니다.
 - 어디서나 같게 보이도록 `font-synthesis:none`, 리가처 끄기, `text-size-adjust`, 얇은 `scrollbar-color`, `color-scheme`을 지정했습니다.
 - 가장 작은 글자는 11px입니다(바닥 바, 저장 상태, 복사 버튼, 파일 트리, 설정 진행 표시 등. `tests/stage1-page.test.mjs`가 확인). 이보다 작게 쓰지 않습니다. 이유: 9·10px은 읽기 어려웠습니다. "11~12px로 올리기"를 사용자가 정했고(2026-10-22), 파일 트리처럼 촘촘한 곳의 배치를 지키려고 11px로 했습니다.
 - 토스트는 넓은 화면에서 아래 가운데, 760px 이하에서는 위쪽에 뜹니다. 이유: 좁은 화면에서 아래 토스트가 그 아래 글과 버튼을 가렸습니다. 토스트는 클릭을 받지 않고(`pointer-events:none`), 건너뛰기 링크가 토스트 위에 그려집니다.
@@ -110,7 +110,6 @@
 아래(UI 2차 다국어, 3차 배포 준비)는 1단계 완료 조건이 아니다(사용자 결정). 공개를 준비할 때 하고, 공개는 지금 보류다([MVP_STATUS](MVP_STATUS.md) 보류).
 
 - **한글 글꼴:** 한글은 아직 OS의 글꼴이라 OS마다 모양이 다릅니다. 고정폭 한글 글꼴(예: D2Coding)을 번들하려면 라이선스(OFL 여부)와 용량을 확인하고 정해야 합니다.
-- **글꼴 용량:** TTF 두 개가 4.6MB입니다. woff2 변환·글자 줄이기는 도구(fonttools, woff2)가 없어 하지 않았습니다. 바꾸면 e2e의 글꼴 경로 확인(`generator.test.mjs`)과 `font-src` 시험도 같이 봐야 합니다.
 - **한글 줄바꿈:** `word-break:keep-all`은 배치가 달라질 수 있어 소개 제목과 설정 진행의 상태 글(좁은 칸에서 낱말이 중간에서 갈라지던 곳)에만 넣었습니다.
 - **다국어(UI 2차):** 글자가 `index.html`과 여러 `.mjs`에 박혀 있습니다. 화면 문구와 ZIP에 만들어지는 문서·첫 지시의 언어는 따로 정해야 합니다. `theme.js`의 라벨("시스템", "라이트", "다크")도 이때 같이 옮깁니다.
 - **네이티브 `<select>`:** 펼침 목록(CLI·모델)의 모양은 OS가 정합니다.

@@ -5,6 +5,10 @@ Nerd Fonts v3.4.0; JetBrains Mono 2.304.
 
 https://github.com/ryanoasis/nerd-fonts/tree/v3.4.0/patched-fonts/JetBrainsMono
 
-These are the unmodified NoLigatures/Regular and NoLigatures/Bold TTF files.
+These are the NoLigatures/Regular and NoLigatures/Bold TTF files, changed in two ways:
+the icons this page does not use are left out, and the format is WOFF2.
+SHA-256 of the original files:
+d83b3639f2a78e6d6da2cc2a7de4c2fc6817819a2199a6213790b3f7573710d1  JetBrainsMonoNLNerdFontMono-Regular.ttf
+100877cb3c17f18e45108b6e769abaf8b7129b3b678fd0ce0908d966d35d1846  JetBrainsMonoNLNerdFontMono-Bold.ttf
 The bundled OFL.txt is the upstream SIL Open Font License.
 Korean characters use the installed system font fallback.
