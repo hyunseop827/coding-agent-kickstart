@@ -1,23 +1,19 @@
 // Browser end-to-end tests of the stage-1 page as deployed: the built dist/ on a static server,
 // opened in headless Chromium at desktop (1440px) and mobile (390px) widths. They cover the flow a
-// user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload), check the
-// downloaded ZIPs entry by entry, unpack the macOS and the Linux one into a path with a space and Korean
-// text and run its `./workflow --dry-run` with stub commands (no real CLI, no window).
+// user takes (OS, project, 1-4 agents or a template, CLI and model, download, reload) and check the
+// downloaded ZIPs byte by byte against the files the unit tests run (tests/stage1-launcher-*.test.mjs).
 // The server sends the site's security headers (dist/_headers), so a Content-Security-Policy
 // violation fails a test, and axe-core checks accessibility in the main page states.
 // Run from the repository root: npm run test:e2e (builds dist/ first).
 import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
 import http from 'node:http';
-import {chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
-import os from 'node:os';
+import {readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright';
 import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
 import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 import {buildStage1Files, buildStage1Zip} from '../web/stage1-package.mjs';
-import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
 import {startStaticServer, observe, runAxe, saveFailureEvidence, resultsRoot} from './support.mjs';
 
 const KEY = STAGE1_STORAGE_KEY;
@@ -55,17 +51,14 @@ async function withPage(t, options, body) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const observer = await observe(page, server.origin);
-  const temporary = [];
-  const tempDir = async prefix => { const dir = await mkdtemp(path.join(os.tmpdir(), prefix)); temporary.push(dir); return dir; };
   try {
-    await body({page, context, observer, tempDir});
+    await body({t, page, context, observer});
   } catch (error) {
     const saved = await saveFailureEvidence(t.fullName ?? t.name, page, observer, error).catch(saveError => ['evidence not saved: ' + saveError.message]);
     t.diagnostic('failure evidence: ' + saved.join(', '));
     throw error;
   } finally {
     await context.close();
-    for (const dir of temporary) await rm(dir, {recursive:true, force:true});
   }
 }
 
@@ -80,6 +73,19 @@ async function waitForRender(page) {
 
 /** Serves stage1-templates.mjs with `templates` as its list (the rest of the module as built), with
  * the host's headers for that path. Call before page.goto. */
+/** Away and back through the history; true when the page came from the back/forward cache, not loaded again.
+ *  (about:blank: Chromium's own viewer for a text file would use an inline style that the site CSP reports.) */
+async function leaveAndComeBack(page, t) {
+  await page.evaluate(() => { window.e2eSamePage = true; });
+  await page.goto('about:blank');
+  await page.goBack();
+  await waitForRender(page);
+  await page.waitForLoadState('load');
+  const kept = await page.evaluate(() => window.e2eSamePage === true);
+  t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
+  return kept;
+}
+
 function assertCleanRun(observer) {
   assert.deepEqual(observer.foreignRequests(), [], 'requests to another origin');
   assert.deepEqual(observer.failures(), [], 'failed requests or error responses');
@@ -88,6 +94,14 @@ function assertCleanRun(observer) {
   assert.deepEqual(observer.headerWarnings(), [], 'console messages about the response headers');
   assert.deepEqual(observer.consoleErrors(), [], 'console errors');
 }
+
+/** A test of the page: `prepare` (from the options) runs before the page opens, `body` on the opened page, and the page log must be clean at the end. */
+const pageTest = (name, {prepare, ...options}, body) => test(name, t => withPage(t, options, async env => {
+  await prepare?.(env);
+  await openGenerator(env.page);
+  await body(env);
+  assertCleanRun(env.observer);
+}));
 
 async function focusedId(page) {
   return page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
@@ -220,826 +234,672 @@ async function clickUnavailable(page, selector) {
   await button.click({force:true});
 }
 
+/** This tab's saved settings, as the browser holds them. */
+const storedState = page => page.evaluate(key => sessionStorage.getItem(key), KEY);
+/** For `prepare`: reading any of these browser storages throws, as with blocked site data. */
+const blockStorage = (...names) => ({page}) => page.addInitScript(names => { for (const name of names) Object.defineProperty(window, name, {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}); }, names);
+
 /** Clicks ZIP 다운로드 (or presses Enter on it) and returns the suggested name and the bytes. */
-async function downloadZip(page, tempDir, {keyboard = false} = {}) {
+async function downloadZip(page, {keyboard = false} = {}) {
   const button = page.locator('#download-zip');
   if (keyboard) await button.focus();
   const [download] = await Promise.all([page.waitForEvent('download'), keyboard ? page.keyboard.press('Enter') : button.click()]);
   assert.equal(await download.failure(), null);
-  const file = path.join(await tempDir('workflow-e2e-download-'), download.suggestedFilename());
-  await download.saveAs(file);
-  return {name:download.suggestedFilename(), bytes:await readFile(file)};
+  return {name:download.suggestedFilename(), bytes:await readFile(await download.path())};
 }
 
 /** The download is byte for byte the ZIP the packaging builds from the stored state (tests/stage1-package.test.mjs
- * unpacks such a ZIP with unzip). Returns its files by path below the root folder. */
-async function assertStageOneZip(page, bytes, options = {}) {
-  const stored = JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY));
-  assert.ok(bytes.equals(buildStage1Zip(stored, options).bytes), 'the downloaded bytes');
-  const folder = stored.project.name;
-  return {folder, files:new Map(buildStage1Files(stored, options).map(file => [file.path.slice(folder.length + 1), file]))};
-}
-/** Writes those files below `parent` with their modes, as unzip does; returns the root folder. */
-async function unpack(parent, {folder, files}) {
-  for (const [name, {content, mode}] of files) {
-    const target = path.join(parent, folder, name);
-    await mkdir(path.dirname(target), {recursive:true});
-    await writeFile(target, content);
-    await chmod(target, mode);
-  }
-  return path.join(parent, folder);
+ * unpacks such a ZIP with unzip), and that state holds what `fillCustom` chose on the page (`input`). Returns the
+ * text of its files by path below the root folder. */
+async function assertStageOneZip(page, bytes, input) {
+  const stored = JSON.parse(await storedState(page)), {name} = stored.project;
+  if (input) assert.deepEqual([stored.os, name, ...AGENT_IDS.slice(0, stored.agentCount).map(id => [stored.agents[id].cli, stored.agents[id].model])],
+    [input.os, input.name, ...input.clis.map((cli, index) => [cli, input.models?.[index] ?? ''])], 'the settings chosen on the page');
+  assert.ok(bytes.equals(buildStage1Zip(stored).bytes), 'the downloaded bytes');
+  return new Map(buildStage1Files(stored).map(file => [file.path.slice(name.length + 1), file.content]));
 }
 
 for (const [label, options] of Object.entries(viewports)) {
   describe(`${label} ${options.viewport.width}px`, () => {
-    test('first view: metadata, axe-clean, no horizontal overflow, OS choices by keyboard, the usage dialog, stage-1 modules only', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
-        for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-template', '#mode-custom', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command', '#progress-heading', '#progress-count']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
-        // The drawn +/− markers are not read: folder disclosures are named by the folder only.
-        assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/']);
-        // Every window title chip sits on its own window's top border.
-        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.panel-title')].filter(item => item.checkVisibility()).filter(item => {
-          const chip = item.getBoundingClientRect(), panel = item.closest('.panel').getBoundingClientRect();
-          return Math.abs(chip.top + chip.height / 2 - panel.top) > 3 || chip.left < panel.left || chip.right > panel.right;
-        }).map(item => item.id)), []);
-        // 설정 진행 is read as a heading and a list; it is not a live region.
-        assert.deepEqual(await chromeAccessibility(page, '#progress-heading').then(node => [node.role, node.name]), ['heading', '설정 진행']);
-        assert.equal(await page.locator('#progress-panel [aria-live], #progress-panel [role="status"]').count(), 0);
-        // Nothing on the page moves: no running animation or transition.
-        assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0);
-        await assertAccessibleInBothThemes(page, 'first view');
-        await assertNoHorizontalOverflow(page, 'first view');
-        if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
+    pageTest('first view: metadata, axe-clean, no horizontal overflow, OS choices by keyboard, the usage dialog, stage-1 modules only', options, async ({page}) => {
+      for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-template', '#mode-custom', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command', '#progress-heading', '#progress-count']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
+      // The drawn +/− markers are not read: folder disclosures are named by the folder only.
+      assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/']);
+      // Every window title chip sits on its own window's top border.
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.panel-title')].filter(item => item.checkVisibility()).filter(item => {
+        const chip = item.getBoundingClientRect(), panel = item.closest('.panel').getBoundingClientRect();
+        return Math.abs(chip.top + chip.height / 2 - panel.top) > 3 || chip.left < panel.left || chip.right > panel.right;
+      }).map(item => item.id)), []);
+      // 설정 진행 is read as a heading and a list; it is not a live region.
+      assert.deepEqual(await chromeAccessibility(page, '#progress-heading').then(node => [node.role, node.name]), ['heading', '설정 진행']);
+      assert.equal(await page.locator('#progress-panel [aria-live], #progress-panel [role="status"]').count(), 0);
+      // Nothing on the page moves: no running animation or transition.
+      assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0);
+      await assertAccessibleInBothThemes(page, 'first view');
+      await assertNoHorizontalOverflow(page, 'first view');
+      if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
 
-        // OS: arrow keys move through the three choices and around.
-        await page.keyboard.press('Tab');
-        assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
-        await page.keyboard.press('Enter');
-        assert.equal(await focusedId(page), 'builder-workspace');
-        await page.keyboard.press('Tab');
-        assert.equal(await focusedId(page), 'os-macos', 'the OS group is the first stop');
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await focusedId(page), 'os-windows');
-        assert.equal(await page.locator('#os-windows').isChecked(), true);
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await focusedId(page), 'os-linux');
-        assert.equal(await page.locator('#os-linux').isChecked(), true);
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await focusedId(page), 'os-macos', 'and back to the first');
-        assert.equal(await page.locator('#os-macos').isChecked(), true);
-        await page.keyboard.press('Tab');
-        assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
-        // Choosing the rest shows the agents; the optional tag stays outside the label: "A 담당 모델", not "A 담당 모델 선택".
-        await page.locator('#mode-custom').check();
-        await page.locator('#count-2').check();
-        await page.locator('#cli-A').selectOption('claude');
-        await page.locator('#cli-B').selectOption('codex');
-        await page.locator('#model-choice-B').selectOption('_custom');
-        await page.reload();
-        await waitForRender(page);
-        assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/', 'agents/', 'start/']);
-        assert.deepEqual(await chromeAccessibility(page, '#model-choice-A').then(node => [node.role, node.name]), ['combobox', 'A 담당 모델']);
-        // 직접 입력… with nothing typed yet is this page's choice only (the state has no model), so after a reload B shows CLI 기본값.
-        assert.deepEqual(await page.evaluate(() => [document.querySelector('#model-choice-B').value, document.querySelector('#model-custom-B').hidden]), ['', true]);
-        await page.locator('#model-choice-B').selectOption('_custom');
-        assert.deepEqual(await chromeAccessibility(page, '#model-B').then(node => [node.role, node.name]), ['textbox', 'B 담당 모델 ID']);
-        await assertNoHorizontalOverflow(page, 'agents shown');
+      // OS: arrow keys move through the three choices and around.
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
+      await page.keyboard.press('Enter');
+      assert.equal(await focusedId(page), 'builder-workspace');
+      await page.keyboard.press('Tab');
+      assert.equal(await focusedId(page), 'os-macos', 'the OS group is the first stop');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await focusedId(page), 'os-windows');
+      assert.equal(await page.locator('#os-windows').isChecked(), true);
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await focusedId(page), 'os-linux');
+      assert.equal(await page.locator('#os-linux').isChecked(), true);
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await focusedId(page), 'os-macos', 'and back to the first');
+      assert.equal(await page.locator('#os-macos').isChecked(), true);
+      await page.keyboard.press('Tab');
+      assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
+      // Choosing the rest shows the agents; the optional tag stays outside the label: "A 담당 모델", not "A 담당 모델 선택".
+      await page.locator('#mode-custom').check();
+      await page.locator('#count-2').check();
+      await page.locator('#cli-A').selectOption('claude');
+      await page.locator('#cli-B').selectOption('codex');
+      await page.locator('#model-choice-B').selectOption('_custom');
+      await page.reload();
+      await waitForRender(page);
+      assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/', 'agents/', 'start/']);
+      assert.deepEqual(await chromeAccessibility(page, '#model-choice-A').then(node => [node.role, node.name]), ['combobox', 'A 담당 모델']);
+      // 직접 입력… with nothing typed yet is this page's choice only (the state has no model), so after a reload B shows CLI 기본값.
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#model-choice-B').value, document.querySelector('#model-custom-B').hidden]), ['', true]);
+      await page.locator('#model-choice-B').selectOption('_custom');
+      assert.deepEqual(await chromeAccessibility(page, '#model-B').then(node => [node.role, node.name]), ['textbox', 'B 담당 모델 ID']);
+      await assertNoHorizontalOverflow(page, 'agents shown');
 
-        // The usage dialog: native, named, focus inside, Escape closes it and focus returns to 사용법.
-        const dialog = page.getByRole('dialog', {name:'시작하기'});
-        await page.locator('#guide-button').click();
-        await dialog.waitFor({state:'visible'});
-        assert.equal(await page.evaluate(() => document.activeElement?.dataset.closeDialog), 'guide-dialog', 'focus is on the dialog close button');
-        const text = await dialog.innerText();
-        assert.match(text, /\.\/workflow/);
-        assert.match(text, /cmd\(명령 프롬프트\)에서는 workflow/);
-        await assertAccessibleInBothThemes(page, 'usage dialog');
-        await page.keyboard.press('Escape');
-        await dialog.waitFor({state:'hidden'});
-        assert.equal(await focusedId(page), 'guide-button', 'focus returns to the button that opened the dialog');
-        await page.locator('#guide-button').focus();
-        await page.keyboard.press('Enter');
-        await dialog.waitFor({state:'visible'});
-        await dialog.locator('[data-close-dialog="guide-dialog"]').click();
-        await dialog.waitFor({state:'hidden'});
-        assertCleanRun(observer);
-      });
+      // The usage dialog: native, named, focus inside, Escape closes it and focus returns to 사용법.
+      const dialog = page.getByRole('dialog', {name:'시작하기'});
+      await page.locator('#guide-button').click();
+      await dialog.waitFor({state:'visible'});
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.closeDialog), 'guide-dialog', 'focus is on the dialog close button');
+      const text = await dialog.innerText();
+      assert.match(text, /\.\/workflow/);
+      assert.match(text, /cmd\(명령 프롬프트\)에서는 workflow/);
+      await assertAccessibleInBothThemes(page, 'usage dialog');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      assert.equal(await focusedId(page), 'guide-button', 'focus returns to the button that opened the dialog');
+      await page.locator('#guide-button').focus();
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({state:'visible'});
+      await dialog.locator('[data-close-dialog="guide-dialog"]').click();
+      await dialog.waitFor({state:'hidden'});
     });
 
-    if (label === 'desktop') test('the columns: 설정 진행 is pinned in a column of its own and nothing passes under it, so ZIP 다운로드 is never covered; the rest flows with the page and is never cut, focus stops clear of the top bar, and a click on blank space draws no frame', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
-        await fillCustom(page, {os:'macos', name:'column-app', count:4});
-        // Scrolls the whole page in 40px steps. At every step: 설정 진행's top against where it should be (`pinned`: at rest,
-        // then stuck 84px down, its title chip clear of the top bar and the whole window on screen; otherwise moving with
-        // the page), every window that touches it, and every point of ZIP 다운로드 on screen below the top bar that a
-        // pointer would not hit (the last pixel row is left out: elementFromPoint finds nothing on its lower half).
-        const scan = pinned => page.evaluate(sticks => {
-          const box = item => item.getBoundingClientRect(), panel = document.querySelector('#progress-panel'), zip = document.querySelector('#download-zip');
-          const others = [...document.querySelectorAll('.panel')].filter(item => item !== panel), found = {steps:0, zipSeen:0, moved:[], touching:[], covered:[], cut:[]}, chip = document.querySelector('#progress-heading');
-          scrollTo(0, 0);
-          const rest = box(panel).top, zipRest = box(zip).top;
-          for (let y = 0; y <= document.documentElement.scrollHeight - innerHeight; y += 40, found.steps++) {
-            scrollTo(0, y);
-            const at = box(panel), button = box(zip), bar = Math.max(0, box(document.querySelector('.topbar')).bottom);
-            if (Math.abs(at.top - (sticks ? Math.max(84, rest - y) : rest - y)) > 1 || Math.abs(button.top - (zipRest - y)) > 1) found.moved.push([y, Math.round(at.top), Math.round(button.top)]);
-            if (sticks && (at.bottom > innerHeight || box(chip).top < bar - 1)) found.cut.push([y, Math.round(box(chip).top), Math.round(at.bottom)]);
-            for (const item of others) { const other = box(item); if (other.left < at.right && at.left < other.right && other.top < at.bottom && at.top < other.bottom) found.touching.push([y, item.id || item.className]); }
-            for (const px of [button.left + 24, button.left + button.width / 2, button.right - 24]) for (const py of [button.top + 2, button.top + button.height / 2, button.bottom - 2]) {
-              if (py <= bar || py >= innerHeight - 1) continue;
-              found.zipSeen++;
-              const hit = document.elementFromPoint(px, py);
-              if (hit !== zip) found.covered.push([y, Math.round(px), Math.round(py), hit?.id || hit?.className || hit?.tagName]);
-            }
+    if (label === 'desktop') pageTest('the columns: 설정 진행 is pinned in a column of its own and nothing passes under it, so ZIP 다운로드 is never covered; the rest flows with the page and is never cut, focus stops clear of the top bar, and a click on blank space draws no frame', options, async ({page}) => {
+      await fillCustom(page, {os:'macos', name:'column-app', count:4});
+      // Scrolls the whole page in 40px steps. At every step: 설정 진행's top against where it should be (`pinned`: at rest,
+      // then stuck 84px down, its title chip clear of the top bar and the whole window on screen; otherwise moving with
+      // the page), every window that touches it, and every point of ZIP 다운로드 on screen below the top bar that a
+      // pointer would not hit (the last pixel row is left out: elementFromPoint finds nothing on its lower half).
+      const scan = pinned => page.evaluate(sticks => {
+        const box = item => item.getBoundingClientRect(), panel = document.querySelector('#progress-panel'), zip = document.querySelector('#download-zip');
+        const others = [...document.querySelectorAll('.panel')].filter(item => item !== panel), found = {steps:0, zipSeen:0, moved:[], touching:[], covered:[], cut:[]}, chip = document.querySelector('#progress-heading');
+        scrollTo(0, 0);
+        const rest = box(panel).top, zipRest = box(zip).top;
+        for (let y = 0; y <= document.documentElement.scrollHeight - innerHeight; y += 40, found.steps++) {
+          scrollTo(0, y);
+          const at = box(panel), button = box(zip), bar = Math.max(0, box(document.querySelector('.topbar')).bottom);
+          if (Math.abs(at.top - (sticks ? Math.max(84, rest - y) : rest - y)) > 1 || Math.abs(button.top - (zipRest - y)) > 1) found.moved.push([y, Math.round(at.top), Math.round(button.top)]);
+          if (sticks && (at.bottom > innerHeight || box(chip).top < bar - 1)) found.cut.push([y, Math.round(box(chip).top), Math.round(at.bottom)]);
+          for (const item of others) { const other = box(item); if (other.left < at.right && at.left < other.right && other.top < at.bottom && at.top < other.bottom) found.touching.push([y, item.id || item.className]); }
+          for (const px of [button.left + 24, button.left + button.width / 2, button.right - 24]) for (const py of [button.top + 2, button.top + button.height / 2, button.bottom - 2]) {
+            if (py <= bar || py >= innerHeight - 1) continue;
+            found.zipSeen++;
+            const hit = document.elementFromPoint(px, py);
+            if (hit !== zip) found.covered.push([y, Math.round(px), Math.round(py), hit?.id || hit?.className || hit?.tagName]);
           }
-          scrollTo(0, 0);
-          return {...found, steps:found.steps > 5, zipSeen:found.zipSeen > 9};
-        }, pinned);
-        const clean = {steps:true, zipSeen:true, moved:[], touching:[], covered:[], cut:[]};
-        /** At the top of the page, where the windows start: [left, top] of 설정 진행, 01 개발 OS and ZIP 미리보기; and list lines of 설정 진행 whose mark left its name's line. */
-        const places = () => page.evaluate(() => (scrollTo(0, 0), {
-          ...Object.fromEntries([['progress', '#progress-panel'], ['steps', '#os-section'], ['files', '.export-panel']].map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, [Math.round(box.left), Math.round(box.top)]]; })),
-          position:getComputedStyle(document.querySelector('#progress-panel')).position,
-          broken:[...document.querySelectorAll('.progress-list li')].filter(item => Math.abs(item.querySelector('.progress-name').getBoundingClientRect().bottom - item.querySelector('.progress-mark').getBoundingClientRect().bottom) > 4).map(item => item.id),
-        }));
-        // Three columns, from the narrowest width that has them: 설정 진행, the steps and the files start on one line, left to right.
-        for (const [width, height] of [[1440, 900], [1920, 1080], [1280, 720], [1181, 700]]) await atSize(page, width, height, async () => {
-          assert.deepEqual(await scan(true), clean, `three columns at ${width}x${height}`);
-          const {progress, steps, files, position, broken} = await places();
-          assert.deepEqual([position, broken, progress[1] === steps[1], files[1] === steps[1], progress[0] < steps[0], steps[0] < files[0]], ['sticky', [], true, true, true, true], `three columns at ${width}px`);
-          await assertNoHorizontalOverflow(page, `three columns at ${width}px`);
-        });
-        // The page is wider than its content at 1920px: the top bar, the windows and the bottom bar share its two edges.
-        await atSize(page, 1920, 1080, async () => assert.deepEqual(await page.evaluate(() => {
-          const edge = (selector, side) => Math.round(document.querySelector(selector).getBoundingClientRect()[side]);
-          return {left:['.bar-left', '#progress-panel', '.bottom-bar'].map(item => edge(item, 'left') - edge('.intro', 'left')), right:['.top-actions', '.export-panel', '.bottom-bar'].map(item => edge(item, 'right') - edge('.intro', 'right')), margin:edge('.intro', 'left') > 100};
-        }), {left:[0, 0, 0], right:[0, 0, 0], margin:true}));
-        // One column: the steps, 설정 진행, then the files.
-        await atSize(page, 760, 900, async () => {
-          assert.deepEqual(await scan(false), clean, 'one column at 760px');
-          assert.deepEqual(await page.evaluate(() => {
-            const [steps, progress, files] = ['.editor-column', '#progress-panel', '.export-column'].map(selector => document.querySelector(selector).getBoundingClientRect());
-            return {order:steps.bottom < progress.top && progress.bottom < files.top, left:steps.left === progress.left && progress.left === files.left};
-          }), {order:true, left:true}, 'one column at 760px');
-        });
-        // Two columns: 설정 진행 is the first window of the right column and moves with the page.
-        for (const width of [1180, 1000, 761]) await atSize(page, width, 900, async () => {
-          assert.deepEqual(await scan(false), clean, `two columns at ${width}px`);
-          const {progress, steps, files, position, broken} = await places();
-          assert.deepEqual([position, broken, progress[1] === steps[1], progress[0] === files[0], progress[0] > steps[0], files[1] > progress[1]], ['relative', [], true, true, true, true], `two columns at ${width}px`);
-          await assertNoHorizontalOverflow(page, `two columns at ${width}px`);
-        });
-        // No scroll box and no faded edge in the right column: the whole file tree shows.
+        }
+        scrollTo(0, 0);
+        return {...found, steps:found.steps > 5, zipSeen:found.zipSeen > 9};
+      }, pinned);
+      const clean = {steps:true, zipSeen:true, moved:[], touching:[], covered:[], cut:[]};
+      /** At the top of the page, where the windows start: [left, top] of 설정 진행, 01 개발 OS and ZIP 미리보기; and list lines of 설정 진행 whose mark left its name's line. */
+      const places = () => page.evaluate(() => (scrollTo(0, 0), {
+        ...Object.fromEntries([['progress', '#progress-panel'], ['steps', '#os-section'], ['files', '.export-panel']].map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, [Math.round(box.left), Math.round(box.top)]]; })),
+        position:getComputedStyle(document.querySelector('#progress-panel')).position,
+        broken:[...document.querySelectorAll('.progress-list li')].filter(item => Math.abs(item.querySelector('.progress-name').getBoundingClientRect().bottom - item.querySelector('.progress-mark').getBoundingClientRect().bottom) > 4).map(item => item.id),
+      }));
+      // Three columns, from the narrowest width that has them: 설정 진행, the steps and the files start on one line, left to right.
+      for (const [width, height] of [[1440, 900], [1920, 1080], [1280, 720], [1181, 700]]) await atSize(page, width, height, async () => {
+        assert.deepEqual(await scan(true), clean, `three columns at ${width}x${height}`);
+        const {progress, steps, files, position, broken} = await places();
+        assert.deepEqual([position, broken, progress[1] === steps[1], files[1] === steps[1], progress[0] < steps[0], steps[0] < files[0]], ['sticky', [], true, true, true, true], `three columns at ${width}px`);
+        await assertNoHorizontalOverflow(page, `three columns at ${width}px`);
+      });
+      // The page is wider than its content at 1920px: the top bar, the windows and the bottom bar share its two edges.
+      await atSize(page, 1920, 1080, async () => assert.deepEqual(await page.evaluate(() => {
+        const edge = (selector, side) => Math.round(document.querySelector(selector).getBoundingClientRect()[side]);
+        return {left:['.bar-left', '#progress-panel', '.bottom-bar'].map(item => edge(item, 'left') - edge('.intro', 'left')), right:['.top-actions', '.export-panel', '.bottom-bar'].map(item => edge(item, 'right') - edge('.intro', 'right')), margin:edge('.intro', 'left') > 100};
+      }), {left:[0, 0, 0], right:[0, 0, 0], margin:true}));
+      // One column: the steps, 설정 진행, then the files.
+      await atSize(page, 760, 900, async () => {
+        assert.deepEqual(await scan(false), clean, 'one column at 760px');
         assert.deepEqual(await page.evaluate(() => {
-          const column = document.querySelector('.export-column'), all = [column, ...column.querySelectorAll('*')];
-          const name = item => item.id || item.className || item.tagName;
-          const tree = document.querySelector('#file-tree');
-          return {
-            scrollers:all.filter(item => /auto|scroll/.test(getComputedStyle(item).overflowY)).map(name),
-            masked:all.filter(item => getComputedStyle(item).maskImage !== 'none' && !item.closest('[aria-hidden="true"]')).map(name),
-            tree:[getComputedStyle(tree).maxHeight, tree.scrollHeight <= tree.clientHeight + 1, tree.querySelectorAll('li').length],
-          };
-        }), {scrollers:[], masked:[], tree:['none', true, 15]});
-        // A control reached by focus stops below the top bar, not behind it: from far down the page, and when it was on
-        // screen already but under the bar (10px from the top; the browser centers only what is off screen).
-        for (const selector of ['#preview-package', '#file-tree summary', '#download-zip', '#copy-command']) for (const start of ['far down', 'under the bar']) {
-          await page.evaluate(([target, far]) => { document.activeElement.blur(); scrollTo(0, 2400); if (!far) scrollBy(0, document.querySelector(target).getBoundingClientRect().top - 10); }, [selector, start === 'far down']);
-          await page.locator(selector).first().focus();
-          assert.deepEqual(await page.evaluate(() => {
-            const item = document.activeElement, box = item.getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect();
-            const found = document.elementFromPoint(box.left + Math.min(20, box.width / 2), box.top + box.height / 2);
-            return {clear:box.top - 6 >= bar.bottom, hit:found === item || item.contains(found), inside:box.bottom + 6 <= innerHeight};
-          }), {clear:true, hit:true, inside:true}, `${selector} ${start}`);
-        }
-        // Blank space: a click focuses the skip-link target (#builder-workspace) and the next key makes that focus
-        // "visible", which drew the browser's own light-blue ring around the whole workspace. It draws nothing now.
-        await page.evaluate(() => scrollTo(0, 300));
-        const column = await page.locator('.export-column').boundingBox();
-        await page.mouse.click(column.x - 10, 450);
-        await page.keyboard.press('ArrowDown');
-        assert.deepEqual(await page.evaluate(() => { const item = document.activeElement, style = getComputedStyle(item); return [item.id, item.matches(':focus-visible'), style.outlineStyle, style.borderStyle, style.boxShadow]; }), ['builder-workspace', true, 'none', 'none', 'none']);
-        // A low screen (a phone in landscape, or desktop zoom): nothing sticks, with two columns or three. The focused
-        // ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
-        const sticky = () => page.evaluate(() => ['#progress-panel', '.topbar'].map(selector => getComputedStyle(document.querySelector(selector)).position));
-        await atSize(page, 1280, 600, async () => assert.deepEqual(await sticky(), ['relative', 'static'], 'nothing sticks at 1280x600'));
-        await page.setViewportSize({width:844, height:390});
-        await page.locator('#preview-package').focus();
-        await page.keyboard.press('Tab');
-        for (let step = 0; step < 40 && await focusedId(page) !== 'download-zip'; step++) await page.keyboard.press('Tab');
-        assert.equal(await focusedId(page), 'download-zip');
-        assert.deepEqual(await sticky(), ['relative', 'static'], 'nothing sticks at 844x390');
-        assert.equal(await page.evaluate(() => {
-          const zip = document.querySelector('#download-zip'), box = zip.getBoundingClientRect();
-          return box.top - 6 >= 0 && box.bottom + 6 <= innerHeight && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === zip;
-        }), true, 'the focused ZIP 다운로드 is wholly on screen at 844x390');
-        assertCleanRun(observer);
+          const [steps, progress, files] = ['.editor-column', '#progress-panel', '.export-column'].map(selector => document.querySelector(selector).getBoundingClientRect());
+          return {order:steps.bottom < progress.top && progress.bottom < files.top, left:steps.left === progress.left && progress.left === files.left};
+        }), {order:true, left:true}, 'one column at 760px');
       });
-    });
-
-    test('the theme menu: the button opens three choices (mouse and keyboard), keeps an explicit choice across reloads and tabs, and says the result', async t => {
-      await withPage(t, {...options, colorScheme:'dark'}, async ({page, context, observer}) => {
-        await openGenerator(page);
-        const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(17, 17, 27)', LIGHT = 'rgb(220, 224, 232)';
-        const button = page.locator('#theme-button'), menu = page.locator('#theme-menu');
-        const shown = () => page.evaluate(key => ({
-          label:document.getElementById('theme-button').textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem(key),
-          bar:document.querySelector('meta[name="theme-color"]').content, background:getComputedStyle(document.body).backgroundColor, announced:document.getElementById('announcer').textContent,
-        }), THEME_KEY);
-        const menuState = () => page.evaluate(() => ({open:document.querySelector('#theme-menu').matches(':popover-open'), expanded:document.querySelector('#theme-button').getAttribute('aria-expanded'),
-          checked:document.querySelector('input[name="theme-mode"]:checked')?.value ?? null, focus:document.activeElement.id || document.activeElement.value || document.activeElement.tagName}));
-        const waitMenu = open => page.waitForFunction(value => document.querySelector('#theme-menu').matches(':popover-open') === value && document.querySelector('#theme-button').getAttribute('aria-expanded') === String(value), open);
-        const waitTheme = value => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, value);
-        assert.ok(await button.isVisible(), 'the theme button is shown');
-        // System: follows the emulated OS scheme and stores nothing; the menu is closed.
-        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#11111b', background:DARK, announced:''});
-        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'BODY'});
-        assert.equal(await button.getAttribute('title'), null, 'no cycling hint: the button opens a menu');
-        // Mouse: the button opens a small window under it with the three choices, the current one marked.
-        await button.click();
-        await waitMenu(true);
-        assert.ok(await menu.isVisible());
-        assert.deepEqual((await menu.locator('.theme-option').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['시스템 OS 설정', '라이트 Latte', '다크 Mocha']);
-        assert.deepEqual(await page.evaluate(() => { const menu = document.querySelector('#theme-menu').getBoundingClientRect(), button = document.querySelector('#theme-button').getBoundingClientRect(); return [menu.top >= button.bottom, menu.left >= 0, menu.right <= document.documentElement.clientWidth]; }), [true, true, true], 'the menu hangs under the button, on screen');
-        assert.deepEqual(await chromeAccessibility(page, 'input[name="theme-mode"][value="light"]').then(node => [node.role, node.name]), ['radio', '라이트 Latte']);
-        await assertAccessibleInBothThemes(page, 'theme menu open');
-        await useSystemTheme(page, 'dark');
-        // A click on 라이트 chooses it, closes the menu and puts focus back on the button. Said once, stored.
-        await page.locator('#theme-option-light').click();
-        await waitMenu(false);
-        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#dce0e8', background:LIGHT, announced:'테마: 라이트'});
-        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'light', focus:'theme-button'});
-        await emulateScheme(page, 'light');
-        await emulateScheme(page, 'dark');
-        assert.equal((await shown()).theme, 'light', 'an explicit choice ignores the system scheme');
-        // The choice survives a reload (data-theme is set before the page is painted) and reaches another tab.
-        await page.reload();
-        await waitForRender(page);
-        assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#dce0e8', background:LIGHT, announced:''});
-        assert.equal((await menuState()).checked, 'light');
-        const other = await context.newPage();
-        await other.goto(server.origin + '/');
-        assert.equal(await other.evaluate(() => document.documentElement.dataset.theme), 'light');
-        // Keyboard: Enter opens it with focus on the current choice; an arrow key chooses the next one and keeps it open;
-        // Escape closes it and focus returns to the button.
-        await button.focus();
-        await page.keyboard.press('Enter');
-        await waitMenu(true);
-        await page.waitForFunction(() => document.activeElement?.value === 'light');
-        await page.keyboard.press('ArrowDown');
-        assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#11111b', background:DARK, announced:'테마: 다크'});
-        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'dark', focus:'dark'});
-        await emulateScheme(page, 'light');
-        assert.equal((await shown()).theme, 'dark', 'an explicit choice ignores the system scheme');
-        await page.keyboard.press('Escape');
-        await waitMenu(false);
-        assert.equal(await focusedId(page), 'theme-button', 'Escape returns focus to the button');
-        await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-        assert.equal(await other.locator('#theme-button').textContent(), '테마: 다크', 'the other tab follows the choice');
-        await other.close();
-        // A press on the menu off a choice (the legend, the padding) keeps focus on the checked radio: the arrow keys
-        // still choose and Escape still closes it and returns focus to the button.
-        await button.click();
-        await waitMenu(true);
-        await page.locator('.theme-legend').click();
-        assert.equal(await page.evaluate(() => document.activeElement?.value), 'dark', 'a click on the legend keeps focus on the choice');
-        await page.keyboard.press('ArrowUp');
-        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'light', focus:'light'});
-        const menuBox = await menu.boundingBox();
-        await page.mouse.click(menuBox.x + 4, menuBox.y + menuBox.height - 4);
-        await page.keyboard.press('ArrowDown');
-        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'dark', focus:'dark'});
-        await page.keyboard.press('Escape');
-        await waitMenu(false);
-        assert.equal(await focusedId(page), 'theme-button', 'Escape returns focus to the button after a click on the padding');
-        // Space opens it too; up twice is back to system (nothing stays stored, the OS scheme counts again); Enter closes.
-        await page.keyboard.press('Space');
-        await waitMenu(true);
-        await page.waitForFunction(() => document.activeElement?.value === 'dark');
-        await page.keyboard.press('ArrowUp');
-        await page.keyboard.press('ArrowUp');
-        assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#dce0e8', background:LIGHT, announced:'테마: 시스템(라이트)'});
-        assert.equal((await menuState()).open, true);
-        await page.keyboard.press('Enter');
-        await waitMenu(false);
-        assert.equal(await focusedId(page), 'theme-button');
-        // Space on a choice closes it too, on the current one (where the browser sends no click) and after an arrow;
-        // the key that closed it does not press the button again.
-        await page.keyboard.press('Enter');
-        await waitMenu(true);
-        await page.waitForFunction(() => document.activeElement?.value === 'system');
-        await page.keyboard.press('Space');
-        await waitMenu(false);
-        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'theme-button'}, 'Space on the current choice');
-        await page.keyboard.press('Enter');
-        await waitMenu(true);
-        await page.waitForFunction(() => document.activeElement?.value === 'system');
-        await page.keyboard.press('ArrowDown');
-        await page.keyboard.press('Space');
-        await waitMenu(false);
-        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'light', focus:'theme-button'}, 'Space after an arrow');
-        await page.waitForTimeout(150);
-        assert.equal((await menuState()).open, false, 'the closing Space does not open it again');
-        // Tab out of the open menu closes it, and focus stays where Tab moved it (사용법, next in order).
-        await page.keyboard.press('Enter');
-        await waitMenu(true);
-        await page.waitForFunction(() => document.activeElement?.value === 'light');
-        await page.keyboard.press('ArrowUp');
-        await page.keyboard.press('Tab');
-        await waitMenu(false);
-        await page.waitForTimeout(150);
-        assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'guide-button'}, 'Tab out of the menu');
-        // Shift+Tab out of it lands on the theme button first (the menu stays open) and moving on from there closes it.
-        await page.locator('#theme-button').focus();
-        await page.keyboard.press('Enter');
-        await waitMenu(true);
-        await page.waitForFunction(() => document.activeElement?.value === 'system');
-        await page.keyboard.press('Shift+Tab');
-        assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'system', focus:'theme-button'}, 'Shift+Tab onto the button');
-        await page.keyboard.press('Shift+Tab');
-        await waitMenu(false);
-        await page.waitForTimeout(150);
-        const back = await menuState();
-        assert.deepEqual([back.open, back.expanded, back.checked, await page.evaluate(() => document.activeElement.classList.contains('brand'))], [false, 'false', 'system', true], 'Shift+Tab out past the button');
-        await page.emulateMedia({colorScheme:'dark'});
-        await waitTheme('dark');
-        assert.equal((await shown()).label, '테마: 시스템(다크)');
-        // A click outside closes it without a change; a click on the current choice closes it too.
-        await button.click();
-        await waitMenu(true);
-        await page.mouse.click(700, 600);
-        await waitMenu(false);
-        assert.deepEqual([(await shown()).label, (await menuState()).checked], ['테마: 시스템(다크)', 'system']);
-        await button.click();
-        await waitMenu(true);
-        await page.locator('#theme-option-system').click();
-        await waitMenu(false);
-        assert.equal((await shown()).label, '테마: 시스템(다크)');
-        assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0, 'the menu does not animate');
-        assertCleanRun(observer);
+      // Two columns: 설정 진행 is the first window of the right column and moves with the page.
+      for (const width of [1180, 1000, 761]) await atSize(page, width, 900, async () => {
+        assert.deepEqual(await scan(false), clean, `two columns at ${width}px`);
+        const {progress, steps, files, position, broken} = await places();
+        assert.deepEqual([position, broken, progress[1] === steps[1], progress[0] === files[0], progress[0] > steps[0], files[1] > progress[1]], ['relative', [], true, true, true, true], `two columns at ${width}px`);
+        await assertNoHorizontalOverflow(page, `two columns at ${width}px`);
       });
-    });
-
-    if (label === 'desktop') test('without popover support the theme button cycles 시스템 → 라이트 → 다크 and is a plain button', async t => {
-      await withPage(t, {...options, colorScheme:'dark'}, async ({page, observer}) => {
-        await page.addInitScript(() => { delete HTMLElement.prototype.popover; });
-        await openGenerator(page);
-        const button = page.locator('#theme-button');
-        const shown = () => page.evaluate(() => {
-          const item = document.getElementById('theme-button');
-          return {label:item.textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem('workflow-studio.theme'), announced:document.getElementById('announcer').textContent,
-            title:item.getAttribute('title'), attributes:['aria-expanded', 'aria-controls', 'popovertarget'].map(name => item.getAttribute(name))};
-        });
-        const plain = {title:'누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.', attributes:[null, null, null]};
-        assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, announced:'', ...plain});
-        for (const [label, theme, stored] of [['테마: 라이트', 'light', 'light'], ['테마: 다크', 'dark', 'dark'], ['테마: 시스템(다크)', 'dark', null]]) {
-          await button.click();
-          assert.deepEqual(await shown(), {label, theme, stored, announced:label, ...plain}, label);
-          assert.equal(await page.locator('#theme-menu').isVisible(), false, 'the menu stays hidden');
-        }
-        assertCleanRun(observer);
-      });
-    });
-
-    test('the theme menu still switches the page when browser storage is blocked', async t => {
-      await withPage(t, {...options, colorScheme:'light'}, async ({page, observer}) => {
-        await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}));
-        await openGenerator(page);
-        const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
-        const choose = async mode => {
-          await page.locator('#theme-button').click();
-          await page.waitForFunction(() => document.querySelector('#theme-menu').matches(':popover-open'));
-          await page.locator('#theme-option-' + mode).click();
-          await page.waitForFunction(() => !document.querySelector('#theme-menu').matches(':popover-open'));
+      // No scroll box and no faded edge in the right column: the whole file tree shows.
+      assert.deepEqual(await page.evaluate(() => {
+        const column = document.querySelector('.export-column'), all = [column, ...column.querySelectorAll('*')];
+        const name = item => item.id || item.className || item.tagName;
+        const tree = document.querySelector('#file-tree');
+        return {
+          scrollers:all.filter(item => /auto|scroll/.test(getComputedStyle(item).overflowY)).map(name),
+          masked:all.filter(item => getComputedStyle(item).maskImage !== 'none' && !item.closest('[aria-hidden="true"]')).map(name),
+          tree:[getComputedStyle(tree).maxHeight, tree.scrollHeight <= tree.clientHeight + 1, tree.querySelectorAll('li').length],
         };
-        assert.equal(await theme(), 'light');
-        await choose('light');
-        assert.equal(await theme(), 'light', 'system → light');
-        await choose('dark');
-        assert.equal(await theme(), 'dark');
-        assert.equal(await page.locator('#theme-button').textContent(), '테마: 다크');
-        assertCleanRun(observer);
-      });
+      }), {scrollers:[], masked:[], tree:['none', true, 15]});
+      // A control reached by focus stops below the top bar, not behind it: from far down the page, and when it was on
+      // screen already but under the bar (10px from the top; the browser centers only what is off screen).
+      for (const selector of ['#preview-package', '#file-tree summary', '#download-zip', '#copy-command']) for (const start of ['far down', 'under the bar']) {
+        await page.evaluate(([target, far]) => { document.activeElement.blur(); scrollTo(0, 2400); if (!far) scrollBy(0, document.querySelector(target).getBoundingClientRect().top - 10); }, [selector, start === 'far down']);
+        await page.locator(selector).first().focus();
+        assert.deepEqual(await page.evaluate(() => {
+          const item = document.activeElement, box = item.getBoundingClientRect(), bar = document.querySelector('.topbar').getBoundingClientRect();
+          const found = document.elementFromPoint(box.left + Math.min(20, box.width / 2), box.top + box.height / 2);
+          return {clear:box.top - 6 >= bar.bottom, hit:found === item || item.contains(found), inside:box.bottom + 6 <= innerHeight};
+        }), {clear:true, hit:true, inside:true}, `${selector} ${start}`);
+      }
+      // Blank space: a click focuses the skip-link target (#builder-workspace) and the next key makes that focus
+      // "visible", which drew the browser's own light-blue ring around the whole workspace. It draws nothing now.
+      await page.evaluate(() => scrollTo(0, 300));
+      const column = await page.locator('.export-column').boundingBox();
+      await page.mouse.click(column.x - 10, 450);
+      await page.keyboard.press('ArrowDown');
+      assert.deepEqual(await page.evaluate(() => { const item = document.activeElement, style = getComputedStyle(item); return [item.id, item.matches(':focus-visible'), style.outlineStyle, style.borderStyle, style.boxShadow]; }), ['builder-workspace', true, 'none', 'none', 'none']);
+      // A low screen (a phone in landscape, or desktop zoom): nothing sticks, with two columns or three. The focused
+      // ZIP 다운로드 is wholly on screen with its focus ring and is what a pointer there would hit.
+      const sticky = () => page.evaluate(() => ['#progress-panel', '.topbar'].map(selector => getComputedStyle(document.querySelector(selector)).position));
+      await atSize(page, 1280, 600, async () => assert.deepEqual(await sticky(), ['relative', 'static'], 'nothing sticks at 1280x600'));
+      await page.setViewportSize({width:844, height:390});
+      await page.locator('#preview-package').focus();
+      await page.keyboard.press('Tab');
+      for (let step = 0; step < 40 && await focusedId(page) !== 'download-zip'; step++) await page.keyboard.press('Tab');
+      assert.equal(await focusedId(page), 'download-zip');
+      assert.deepEqual(await sticky(), ['relative', 'static'], 'nothing sticks at 844x390');
+      assert.equal(await page.evaluate(() => {
+        const zip = document.querySelector('#download-zip'), box = zip.getBoundingClientRect();
+        return box.top - 6 >= 0 && box.bottom + 6 <= innerHeight && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === zip;
+      }), true, 'the focused ZIP 다운로드 is wholly on screen at 844x390');
     });
 
-    test('an empty form lists what is missing in screen order, focuses the first control, announces the count on each press and follows the typing', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
-        await page.locator('#mode-custom').check();
-        await page.locator('#count-2').check();
-        await clickUnavailable(page, '#download-zip');
-        assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
-        assert.match((await chromeAccessibility(page, '#cli-A')).description, /A 담당 CLI를 선택해주세요/);
-        await assertAccessibleInBothThemes(page, 'missing-input list');
-
-        // The alert region says something only when a button asks for the list, never while typing; once its
-        // count is wrong (8 → 7) it is only emptied, which role="alert" does not announce.
-        await page.evaluate(() => {
-          window.e2eAlertTexts = [];
-          new MutationObserver(() => window.e2eAlertTexts.push(document.querySelector('#validation-alert').textContent)).observe(document.querySelector('#validation-alert'), {childList:true, subtree:true, characterData:true});
-        });
-        await page.locator('#os-windows').check();
-        await page.locator('#project-name').pressSequentially('ab/c');
-        assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "8개" is emptied once');
-        for (const press of [1, 2]) {
-          const before = (await page.evaluate(() => window.e2eAlertTexts)).length;
-          await page.locator('#preview-package').click();
-          assert.ok((await page.evaluate(() => window.e2eAlertTexts)).slice(before).includes('확인이 필요한 항목이 7개 있습니다.'), `press ${press} announces the count`);
-          assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 7개 있습니다.');
-          assert.equal(await focusedId(page), 'project-name');
-        }
-        assertCleanRun(observer);
-      });
+    pageTest('the theme menu: the button opens three choices (mouse and keyboard), keeps an explicit choice across reloads and tabs, and says the result', {...options, colorScheme:'dark'}, async ({page, context}) => {
+      const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(17, 17, 27)', LIGHT = 'rgb(220, 224, 232)';
+      const button = page.locator('#theme-button'), menu = page.locator('#theme-menu');
+      const shown = () => page.evaluate(key => ({
+        label:document.getElementById('theme-button').textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem(key),
+        bar:document.querySelector('meta[name="theme-color"]').content, background:getComputedStyle(document.body).backgroundColor, announced:document.getElementById('announcer').textContent,
+      }), THEME_KEY);
+      const menuState = () => page.evaluate(() => ({open:document.querySelector('#theme-menu').matches(':popover-open'), expanded:document.querySelector('#theme-button').getAttribute('aria-expanded'),
+        checked:document.querySelector('input[name="theme-mode"]:checked')?.value ?? null, focus:document.activeElement.id || document.activeElement.value || document.activeElement.tagName}));
+      const waitMenu = open => page.waitForFunction(value => document.querySelector('#theme-menu').matches(':popover-open') === value && document.querySelector('#theme-button').getAttribute('aria-expanded') === String(value), open);
+      // A key press, the menu state it leads to and, when it opens, the choice that gets the focus.
+      const press = async (key, open, focus) => { await page.keyboard.press(key); await waitMenu(open); if (focus) await page.waitForFunction(value => document.activeElement?.value === value, focus); };
+      const openByMouse = async () => { await button.click(); await waitMenu(true); };
+      const waitTheme = value => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, value);
+      assert.ok(await button.isVisible(), 'the theme button is shown');
+      // System: follows the emulated OS scheme and stores nothing; the menu is closed.
+      assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, bar:'#11111b', background:DARK, announced:''});
+      assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'BODY'});
+      assert.equal(await button.getAttribute('title'), null, 'no cycling hint: the button opens a menu');
+      // Mouse: the button opens a small window under it with the three choices, the current one marked.
+      await openByMouse();
+      assert.ok(await menu.isVisible());
+      assert.deepEqual((await menu.locator('.theme-option').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['시스템 OS 설정', '라이트 Latte', '다크 Mocha']);
+      assert.deepEqual(await page.evaluate(() => { const menu = document.querySelector('#theme-menu').getBoundingClientRect(), button = document.querySelector('#theme-button').getBoundingClientRect(); return [menu.top >= button.bottom, menu.left >= 0, menu.right <= document.documentElement.clientWidth]; }), [true, true, true], 'the menu hangs under the button, on screen');
+      assert.deepEqual(await chromeAccessibility(page, 'input[name="theme-mode"][value="light"]').then(node => [node.role, node.name]), ['radio', '라이트 Latte']);
+      await assertAccessibleInBothThemes(page, 'theme menu open');
+      await useSystemTheme(page, 'dark');
+      // A click on 라이트 chooses it, closes the menu and puts focus back on the button. Said once, stored.
+      await page.locator('#theme-option-light').click();
+      await waitMenu(false);
+      assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#dce0e8', background:LIGHT, announced:'테마: 라이트'});
+      assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'light', focus:'theme-button'});
+      await emulateScheme(page, 'light');
+      await emulateScheme(page, 'dark');
+      assert.equal((await shown()).theme, 'light', 'an explicit choice ignores the system scheme');
+      // The choice survives a reload (data-theme is set before the page is painted) and reaches another tab.
+      await page.reload();
+      await waitForRender(page);
+      assert.deepEqual(await shown(), {label:'테마: 라이트', theme:'light', stored:'light', bar:'#dce0e8', background:LIGHT, announced:''});
+      assert.equal((await menuState()).checked, 'light');
+      const other = await context.newPage();
+      await other.goto(server.origin + '/');
+      assert.equal(await other.evaluate(() => document.documentElement.dataset.theme), 'light');
+      // Keyboard: Enter opens it with focus on the current choice; an arrow key chooses the next one and keeps it open;
+      // Escape closes it and focus returns to the button.
+      await button.focus();
+      await press('Enter', true, 'light');
+      await page.keyboard.press('ArrowDown');
+      assert.deepEqual(await shown(), {label:'테마: 다크', theme:'dark', stored:'dark', bar:'#11111b', background:DARK, announced:'테마: 다크'});
+      assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'dark', focus:'dark'});
+      await emulateScheme(page, 'light');
+      assert.equal((await shown()).theme, 'dark', 'an explicit choice ignores the system scheme');
+      await press('Escape', false);
+      assert.equal(await focusedId(page), 'theme-button', 'Escape returns focus to the button');
+      await other.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+      assert.equal(await other.locator('#theme-button').textContent(), '테마: 다크', 'the other tab follows the choice');
+      await other.close();
+      // A press on the menu off a choice (the legend, the padding) keeps focus on the checked radio: the arrow keys
+      // still choose and Escape still closes it and returns focus to the button.
+      await openByMouse();
+      await page.locator('.theme-legend').click();
+      assert.equal(await page.evaluate(() => document.activeElement?.value), 'dark', 'a click on the legend keeps focus on the choice');
+      await page.keyboard.press('ArrowUp');
+      assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'light', focus:'light'});
+      const menuBox = await menu.boundingBox();
+      await page.mouse.click(menuBox.x + 4, menuBox.y + menuBox.height - 4);
+      await page.keyboard.press('ArrowDown');
+      assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'dark', focus:'dark'});
+      await press('Escape', false);
+      assert.equal(await focusedId(page), 'theme-button', 'Escape returns focus to the button after a click on the padding');
+      // Space opens it too; up twice is back to system (nothing stays stored, the OS scheme counts again); Enter closes.
+      await press('Space', true, 'dark');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowUp');
+      assert.deepEqual(await shown(), {label:'테마: 시스템(라이트)', theme:'light', stored:null, bar:'#dce0e8', background:LIGHT, announced:'테마: 시스템(라이트)'});
+      assert.equal((await menuState()).open, true);
+      await press('Enter', false);
+      assert.equal(await focusedId(page), 'theme-button');
+      // Space on a choice closes it too, on the current one (where the browser sends no click) and after an arrow;
+      // the key that closed it does not press the button again.
+      await press('Enter', true, 'system');
+      await press('Space', false);
+      assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'theme-button'}, 'Space on the current choice');
+      await press('Enter', true, 'system');
+      await page.keyboard.press('ArrowDown');
+      await press('Space', false);
+      assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'light', focus:'theme-button'}, 'Space after an arrow');
+      await page.waitForTimeout(150);
+      assert.equal((await menuState()).open, false, 'the closing Space does not open it again');
+      // Tab out of the open menu closes it, and focus stays where Tab moved it (사용법, next in order).
+      await press('Enter', true, 'light');
+      await page.keyboard.press('ArrowUp');
+      await press('Tab', false);
+      await page.waitForTimeout(150);
+      assert.deepEqual(await menuState(), {open:false, expanded:'false', checked:'system', focus:'guide-button'}, 'Tab out of the menu');
+      // Shift+Tab out of it lands on the theme button first (the menu stays open) and moving on from there closes it.
+      await page.locator('#theme-button').focus();
+      await press('Enter', true, 'system');
+      await page.keyboard.press('Shift+Tab');
+      assert.deepEqual(await menuState(), {open:true, expanded:'true', checked:'system', focus:'theme-button'}, 'Shift+Tab onto the button');
+      await press('Shift+Tab', false);
+      await page.waitForTimeout(150);
+      const back = await menuState();
+      assert.deepEqual([back.open, back.expanded, back.checked, await page.evaluate(() => document.activeElement.classList.contains('brand'))], [false, 'false', 'system', true], 'Shift+Tab out past the button');
+      await page.emulateMedia({colorScheme:'dark'});
+      await waitTheme('dark');
+      assert.equal((await shown()).label, '테마: 시스템(다크)');
+      // A click outside closes it without a change; a click on the current choice closes it too.
+      await openByMouse();
+      await page.mouse.click(700, 600);
+      await waitMenu(false);
+      assert.deepEqual([(await shown()).label, (await menuState()).checked], ['테마: 시스템(다크)', 'system']);
+      await openByMouse();
+      await page.locator('#theme-option-system').click();
+      await waitMenu(false);
+      assert.equal((await shown()).label, '테마: 시스템(다크)');
+      assert.deepEqual(await page.evaluate(() => document.getAnimations().length), 0, 'the menu does not animate');
     });
 
-    test('custom mode with 1 to 4 agents shows exactly that many role and settings cards; CLI, model and count changes keep text and focus', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
-        const roleCards = ['role-card-A', 'role-card-B', 'role-card-C', 'role-card-D'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D'];
-        await page.locator('#mode-custom').check();
-        await page.locator('#count-2').check();
-        await page.locator('#cli-A').selectOption('claude');
-        await page.locator('#cli-B').selectOption('codex');
-        // Pasted or typed text is never cut silently: the 40-character rule is checked in code points.
-        await page.locator('#role-name-A').fill('설계 담당 ' + '😀'.repeat(34));
-        await page.locator('#role-name-A').focus();
-        await page.keyboard.insertText('😀');
-        assert.equal([...await page.locator('#role-name-A').inputValue()].length, 41);
-        // The keyboard steps a closed select one option at a time, each step a change (a typed letter everywhere, the
-        // arrows on Windows and Linux): an alias passed on the way keeps the typed model ID, and 직접 입력… brings it back.
-        const model = id => page.evaluate(([key, agent]) => ({choice:document.getElementById('model-choice-' + agent).value, field:document.getElementById('model-' + agent).value,
-          shown:!document.getElementById('model-custom-' + agent).hidden, stored:JSON.parse(sessionStorage.getItem(key)).agents[agent].model}), [KEY, id]);
-        await page.locator('#model-choice-A').selectOption('_custom');
-        await page.locator('#model-A').fill('claude-sonnet-4-5-20250929');
-        await page.locator('#model-choice-A').focus();
-        await page.keyboard.press('h');
-        assert.deepEqual(await model('A'), {choice:'haiku', field:'claude-sonnet-4-5-20250929', shown:false, stored:'haiku'}, 'a typed letter picks haiku');
-        await page.locator('#model-choice-A').selectOption('_custom');
-        assert.deepEqual(await model('A'), {choice:'_custom', field:'claude-sonnet-4-5-20250929', shown:true, stored:'claude-sonnet-4-5-20250929'}, 'the typed ID comes back');
-        await page.locator('#model-choice-A').selectOption('');
-        // 직접 입력… shows the model ID field right under the select, next in the focus order.
-        await page.locator('#model-choice-B').selectOption('_custom');
-        assert.equal(await page.locator('#model-B').isVisible(), true);
-        await page.locator('#model-choice-B').focus();
-        await page.keyboard.press('Tab');
-        assert.equal(await focusedId(page), 'model-B');
-        await page.locator('#model-choice-B').selectOption('');
-        assert.equal(await page.locator('#model-B').isVisible(), false);
-        // Hidden slots keep their text; arrow keys change the count without losing focus.
-        await page.locator('#count-3').check();
-        await page.locator('#role-name-C').fill('리뷰');
-        await page.locator('#role-doc-C').fill('리뷰 문서');
-        await page.locator('#count-3').focus();
-        await page.keyboard.press('ArrowLeft');
-        assert.equal(await focusedId(page), 'count-2');
-        assert.equal(await page.locator('#count-2').isChecked(), true);
-        assert.equal(await page.locator('#role-card-C').isVisible(), false);
-        await page.keyboard.press('ArrowLeft');
-        assert.equal(await focusedId(page), 'count-1');
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await focusedId(page), 'count-3');
-        assert.equal(await page.locator('#role-name-C').inputValue(), '리뷰');
-        assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
-        // 파일 불러오기 fills the field it belongs to and keeps the other slots.
-        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
-        await chooser.setFiles({name:'b-role.md', mimeType:'text/markdown', buffer:Buffer.from('# B 역할\n\n파일에서 불러온 문서\n')});
-        await page.waitForFunction(() => document.querySelector('#role-doc-B').value.includes('파일에서 불러온 문서'));
-        assert.equal(await focusedId(page), 'role-doc-B');
-        assert.equal(await page.locator('#toast').textContent(), 'b-role.md 내용을 불러왔습니다.');
-        assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).agents.B.roleDocument, '# B 역할\n\n파일에서 불러온 문서\n');
-        assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
-        await page.locator('#count-3').focus();
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await focusedId(page), 'count-4');
-        assert.deepEqual(await visibleIds(page, roleCards), roleCards, 'four agents: every role card');
-        await assertNoHorizontalOverflow(page, 'four agents');
-        if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
-        await assertAccessibleInBothThemes(page, 'four agents');
-        assertCleanRun(observer);
+    if (label === 'desktop') pageTest('without popover support the theme button cycles 시스템 → 라이트 → 다크 and is a plain button', {...options, colorScheme:'dark', prepare:({page}) => page.addInitScript(() => { delete HTMLElement.prototype.popover; })}, async ({page}) => {
+      const button = page.locator('#theme-button');
+      const shown = () => page.evaluate(() => {
+        const item = document.getElementById('theme-button');
+        return {label:item.textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem('workflow-studio.theme'), announced:document.getElementById('announcer').textContent,
+          title:item.getAttribute('title'), attributes:['aria-expanded', 'aria-controls', 'popovertarget'].map(name => item.getAttribute(name))};
       });
+      const plain = {title:'누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.', attributes:[null, null, null]};
+      assert.deepEqual(await shown(), {label:'테마: 시스템(다크)', theme:'dark', stored:null, announced:'', ...plain});
+      for (const [label, theme, stored] of [['테마: 라이트', 'light', 'light'], ['테마: 다크', 'dark', 'dark'], ['테마: 시스템(다크)', 'dark', null]]) {
+        await button.click();
+        assert.deepEqual(await shown(), {label, theme, stored, announced:label, ...plain}, label);
+        assert.equal(await page.locator('#theme-menu').isVisible(), false, 'the menu stays hidden');
+      }
     });
 
-    test('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', async t => {
-      await withPage(t, options, async ({page, observer, tempDir}) => {
-        const [shipped] = STAGE1_TEMPLATES;
-        await openGenerator(page);
-        await page.locator('#mode-template').check();
-        assert.equal(await page.locator('#template-detail').isVisible(), false, 'nothing chosen yet');
-        assert.equal(await page.locator('input[name="template-id"]').count(), STAGE1_TEMPLATES.length);
-        await page.locator(`input[name="template-id"][value="${shipped.id}"]`).check();
-        const detail = page.locator('#template-detail');
-        assert.equal(await detail.locator('input, textarea, select, [contenteditable]').count(), 0, 'read-only: no editable control');
-        assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서 전체 보기', 'B 역할 문서 전체 보기', '공통 지침 전체 보기'].sort());
-        assert.equal(await page.locator('#custom-pane').isVisible(), false);
-        await page.locator('#cli-A').selectOption('claude');
-        await page.locator('#cli-B').selectOption('codex');
-        assert.match(await page.locator('#template-detail').innerText(), /설계·구현·검증 · 담당 2명/);
-        assert.deepEqual(await page.locator('#template-detail pre').allTextContents(), [...shipped.agents.map(agent => agent.roleDocument), shipped.commonInstructions]);
-        // Folded: the first sentence of each role and the section headings of the common instructions.
-        assert.deepEqual(await page.locator('#template-detail .readonly-summary').allTextContents(), ['A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.', 'B는 정식 트랙 작업을 직접 검증한다.', '1. 차례와 담당 · 2. 작업 만들기 · 3. 트랙 · 4. 문서 형식 · 5. 병합과 Git · 6. 넘길 말']);
-        assert.equal(await page.locator('#template-detail details[open]').count(), 0);
-        assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 설계·구현', 'B · 검증']);
-        await page.locator('#os-macos').check();
-        await page.locator('#project-name').fill(`템플릿 1 ${label}`);
-        assert.equal(await page.locator('#file-count').textContent(), '10개 파일');
-        await assertAccessibleInBothThemes(page, 'template 1 chosen');
-        await assertNoHorizontalOverflow(page, 'template 1 chosen');
-        // Every document opened: the long text still fits and stays accessible.
-        for (const summary of await page.locator('#template-detail summary').all()) await summary.click();
-        assert.equal(await page.locator('#template-detail details[open]').count(), 3);
-        await assertAccessibleInBothThemes(page, 'template 1 documents open');
-        await assertNoHorizontalOverflow(page, 'template 1 documents open');
-        const {bytes} = await downloadZip(page, tempDir);
-        const {files} = await assertStageOneZip(page, bytes);
-        const text = name => files.get(name).content;
-        const line = value => value.endsWith('\n') ? value : value + '\n';
-        assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + line(shipped.commonInstructions)), 'AGENTS.md carries the common instructions');
-        for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${line(agent.roleDocument)}`, agent.id);
-        assert.match(text('README-workflow.md'), /\n작업 방식: 템플릿 — 설계·구현·검증\n/);
-        // Another template changes the count in place.
-        await page.locator('input[name="template-id"]').nth(1).check();
-        assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B']), ['agent-card-A']);
-        assertCleanRun(observer);
-      });
+    pageTest('the theme menu still switches the page when browser storage is blocked', {...options, colorScheme:'light', prepare:blockStorage('localStorage')}, async ({page}) => {
+      const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+      const choose = async mode => {
+        await page.locator('#theme-button').click();
+        await page.waitForFunction(() => document.querySelector('#theme-menu').matches(':popover-open'));
+        await page.locator('#theme-option-' + mode).click();
+        await page.waitForFunction(() => !document.querySelector('#theme-menu').matches(':popover-open'));
+      };
+      assert.equal(await theme(), 'light');
+      await choose('light');
+      assert.equal(await theme(), 'light', 'system → light');
+      await choose('dark');
+      assert.equal(await theme(), 'dark');
+      assert.equal(await page.locator('#theme-button').textContent(), '테마: 다크');
     });
 
-    test('a macOS ZIP: root folder, file set, only workflow executable; its ./workflow --dry-run plans the windows; the start guide, copy and reload', async t => {
-      await withPage(t, options, async ({page, context, observer, tempDir}) => {
-        await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin:server.origin});
-        await openGenerator(page);
-        const input = {os:'macos', name:`내 앱 ${label}`, context:'브라우저 시험이 적은 설명', count:3, clis:['claude', 'codex', 'codex'], models:['sonnet', '', 'gpt-5.1-codex']};
-        await fillCustom(page, input);
-        await page.locator('#common-instructions').fill('공통 지침입니다.');
-        await assertNoHorizontalOverflow(page, 'filled form');
-        // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
-        // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
-        if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
-          const island = document.querySelector('.bar-left').getBoundingClientRect();
-          return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
-        }), true, `the workspaces fit their island at ${width}px`));
-        // Desktop: 설정 진행 is pinned in its own column, so while the last field has focus it (4/4) is in view and is
-        // what a pointer there would hit.
-        if (label === 'desktop') {
-          await page.locator('#model-C').focus();
-          assert.deepEqual(await page.evaluate(() => ['#progress-count'].map(selector => {
-            const item = document.querySelector(selector), box = item.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-            return [selector, box.top >= 0 && box.bottom <= innerHeight && (found === item || item.contains(found))];
-          })), [['#progress-count', true]]);
-        }
-        await page.evaluate(() => {
-          window.e2eAnnouncements = [];
-          new MutationObserver(() => window.e2eAnnouncements.push(document.querySelector('#announcer').textContent)).observe(document.querySelector('#announcer'), {childList:true, subtree:true, characterData:true});
-        });
+    pageTest('an empty form lists what is missing in screen order, focuses the first control, announces the count on each press and follows the typing', options, async ({page}) => {
+      await page.locator('#mode-custom').check();
+      await page.locator('#count-2').check();
+      await clickUnavailable(page, '#download-zip');
+      assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
+      assert.match((await chromeAccessibility(page, '#cli-A')).description, /A 담당 CLI를 선택해주세요/);
+      await assertAccessibleInBothThemes(page, 'missing-input list');
 
-        const {name, bytes} = await downloadZip(page, tempDir, {keyboard:true});
-        assert.equal(name, `${input.name}.zip`);
-        assert.equal(await focusedId(page), 'download-zip', 'focus stays on ZIP 다운로드');
-        // Announced once.
-        assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
-        // 시작 안내 is marked as the next thing to do (accent border, 다음 할 일).
-        assert.deepEqual(await page.evaluate(() => [document.querySelector('#next-steps-badge').checkVisibility(), getComputedStyle(document.querySelector('#next-steps')).borderTopColor === getComputedStyle(document.querySelector('#download-zip')).backgroundColor]), [true, true]);
-        if (label === 'desktop') assert.equal(await page.evaluate(() => { const title = document.querySelector('#progress-title').getBoundingClientRect(); return title.top >= 0 && title.bottom <= innerHeight; }), true, '설정 진행 says 다운로드됨 in view');
-        await assertAccessibleInBothThemes(page, 'downloaded');
-        assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
-
-        const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
-        // The README of a Korean folder says Terminal too and promises no Ghostty window or Allow question.
-        const readme = files.get('README-workflow.md').content;
-        assert.match(readme, /담당 창은 Terminal에서 열립니다\. 이 폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal에서 엽니다/);
-        assert.doesNotMatch(readme, /Ghostty 창|Allow/);
-        if (process.platform !== 'win32') {
-          // Unpacked like unzip (modes applied) under a path with a space and Korean text.
-          const parent = path.join(await tempDir('workflow-e2e-zip-'), '작업 폴더');
-          await mkdir(parent);
-          const root = await unpack(parent, zip);
-          const before = await readdir(root, {recursive:true});
-          const stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
-          await mkdir(home);
-          const stubs = makeStubs(stubDir, {uname:'Darwin'});
-          // Run as from Ghostty: the Korean folder still gets Terminal, as the start guide and README say.
-          const result = spawnSync(path.join(root, 'workflow'), ['--dry-run'], {cwd:root, env:{...baseEnv(stubs.bin, home), TERM_PROGRAM:'ghostty'}, encoding:'utf8', timeout:20000});
-          assert.equal(result.status, 0, result.stderr + result.stdout);
-          assert.equal(result.stderr, '');
-          assert.deepEqual(result.stdout.trimEnd().split('\n'), [
-            'mode=dry-run', 'os=macos', 'root=' + await realpath(root), 'agents=A B C',
-            'cli.A=claude', 'model.A=sonnet', 'cli.B=codex', 'model.B=', 'cli.C=codex', 'model.C=gpt-5.1-codex',
-            'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
-            'git=not-repo', 'context=filled', 'setup=none', 'terminal=Terminal',
-            ...AGENT_IDS.slice(0, input.count).map(id => `window.${id}=.workflow/runtime/start/${id}.command`),
-          ]);
-          assert.deepEqual(calls(stubs.log), [], 'no git, CLI or open call');
-          assert.deepEqual(await readdir(root, {recursive:true}), before, 'the dry run wrote nothing');
-        } else t.diagnostic('the macOS dry run needs a POSIX shell; skipped on Windows');
-
-        // Copy gives exactly the command.
-        await page.locator('#copy-command').click();
-        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), './workflow');
-        assert.equal(await page.locator('#toast').textContent(), '명령을 복사했습니다.');
-
-        // The browser copy brings the fields back after a reload.
-        await page.reload();
-        await waitForRender(page);
-        assert.equal(await page.locator('#project-name').inputValue(), input.name);
-        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
-        assertCleanRun(observer);
+      // The alert region says something only when a button asks for the list, never while typing; once its
+      // count is wrong (8 → 7) it is only emptied, which role="alert" does not announce.
+      await page.evaluate(() => {
+        window.e2eAlertTexts = [];
+        new MutationObserver(() => window.e2eAlertTexts.push(document.querySelector('#validation-alert').textContent)).observe(document.querySelector('#validation-alert'), {childList:true, subtree:true, characterData:true});
       });
-    });
-
-    test('a Windows ZIP: workflow.cmd in ASCII with CRLF, launch.ps1 with a BOM, and the start guide for PowerShell and cmd', async t => {
-      await withPage(t, options, async ({page, observer, tempDir}) => {
-        await openGenerator(page);
-        await fillCustom(page, {os:'windows', name:`win-app-${label}`, count:2, clis:['codex', 'claude']});
-        const {name, bytes} = await downloadZip(page, tempDir);
-        assert.equal(name, `win-app-${label}.zip`);
-        const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
-        // 내용 보기: a native dialog named 다운로드할 파일 with the ZIP's files; Escape returns focus to the button.
+      await page.locator('#os-windows').check();
+      await page.locator('#project-name').pressSequentially('ab/c');
+      assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "8개" is emptied once');
+      for (const press of [1, 2]) {
+        const before = (await page.evaluate(() => window.e2eAlertTexts)).length;
         await page.locator('#preview-package').click();
-        const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
-        await preview.waitFor({state:'visible'});
-        assert.deepEqual(await page.locator('.preview-file').allTextContents(), [...files.keys()]);
-        assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'AGENTS.md', 'the preview opens on the shared work table');
-        await page.locator('.preview-file', {hasText:/^\.workflow\/start\/launch\.ps1$/}).click();
-        assert.equal(await page.getByRole('region', {name:`${folder}/.workflow/start/launch.ps1`}).count(), 1, 'the file text region is named after the file');
-        assert.equal(await page.locator('#preview-text').textContent(), files.get('.workflow/start/launch.ps1').content);
-        assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
-        await assertAccessibleInBothThemes(page, 'file preview dialog');
-        await page.keyboard.press('Escape');
-        await preview.waitFor({state:'hidden'});
-        assert.equal(await focusedId(page), 'preview-package');
-        if (process.platform !== 'win32') {
-          // On a Mac the Windows ZIP's sh stub only says which ZIP to get.
-          const parent = await tempDir('workflow-e2e-zip-');
-          const root = await unpack(parent, zip), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
-          await mkdir(home);
-          const stubs = makeStubs(stubDir, {uname:'Darwin'});
-          const result = spawnSync(path.join(root, 'workflow'), [], {cwd:root, env:baseEnv(stubs.bin, home), encoding:'utf8', timeout:20000});
-          assert.equal(result.status, 1);
-          assert.match(result.stdout + result.stderr, /이 ZIP은 Windows용입니다\. 웹에서 macOS를 골라 다시 받으세요\./);
-          assert.deepEqual(calls(stubs.log), []);
-        }
-        assertCleanRun(observer);
-      });
+        assert.ok((await page.evaluate(() => window.e2eAlertTexts)).slice(before).includes('확인이 필요한 항목이 7개 있습니다.'), `press ${press} announces the count`);
+        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 7개 있습니다.');
+        assert.equal(await focusedId(page), 'project-name');
+      }
     });
 
-    test('a Linux ZIP: only workflow executable, its ./workflow --dry-run plans the windows, and the start guide for Linux', async t => {
-      await withPage(t, options, async ({page, observer, tempDir}) => {
-        await openGenerator(page);
-        await fillCustom(page, {os:'linux', name:`리눅스 ${label}`, context:'설명', count:2, clis:['claude', 'codex']});
-        await assertAccessibleInBothThemes(page, 'Linux chosen');
-        await assertNoHorizontalOverflow(page, 'Linux chosen');
-        const {name, bytes} = await downloadZip(page, tempDir);
-        assert.equal(name, `리눅스 ${label}.zip`);
-        const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
-        if (process.platform !== 'win32') {
-          const parent = await tempDir('workflow-e2e-zip-');
-          const root = await unpack(parent, zip), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
-          await mkdir(home);
-          // Only xterm is installed, so it is the terminal whatever this test itself runs in.
-          const stubs = makeStubs(stubDir, {uname:'Linux', terminals:{xterm:'dead'}});
-          const result = spawnSync(path.join(root, 'workflow'), ['--dry-run'], {cwd:root, env:{...baseEnv(stubs.bin, home), DISPLAY:':0'}, encoding:'utf8', timeout:20000});
-          assert.deepEqual([result.status, result.stderr], [0, ''], result.stdout);
-          assert.deepEqual(result.stdout.trimEnd().split('\n'), [
-            'mode=dry-run', 'os=linux', 'root=' + await realpath(root), 'agents=A B', 'cli.A=claude', 'model.A=', 'cli.B=codex', 'model.B=',
-            'path.claude=' + path.join(stubs.bin, 'claude'), 'path.codex=' + path.join(stubs.bin, 'codex'),
-            'git=not-repo', 'context=filled', 'setup=none', 'terminal=xterm', 'window.A=.workflow/runtime/start/A.sh', 'window.B=.workflow/runtime/start/B.sh',
-          ]);
-          assert.deepEqual(calls(stubs.log), [], 'no git, CLI or terminal call');
-        }
-        assertCleanRun(observer);
-      });
+    pageTest('custom mode with 1 to 4 agents shows exactly that many role and settings cards; CLI, model and count changes keep text and focus', options, async ({page}) => {
+      const roleCards = ['role-card-A', 'role-card-B', 'role-card-C', 'role-card-D'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D'];
+      await page.locator('#mode-custom').check();
+      await page.locator('#count-2').check();
+      await page.locator('#cli-A').selectOption('claude');
+      await page.locator('#cli-B').selectOption('codex');
+      // Pasted or typed text is never cut silently: the 40-character rule is checked in code points.
+      await page.locator('#role-name-A').fill('설계 담당 ' + '😀'.repeat(34));
+      await page.locator('#role-name-A').focus();
+      await page.keyboard.insertText('😀');
+      assert.equal([...await page.locator('#role-name-A').inputValue()].length, 41);
+      // The keyboard steps a closed select one option at a time, each step a change (a typed letter everywhere, the
+      // arrows on Windows and Linux): an alias passed on the way keeps the typed model ID, and 직접 입력… brings it back.
+      const model = id => page.evaluate(([key, agent]) => ({choice:document.getElementById('model-choice-' + agent).value, field:document.getElementById('model-' + agent).value,
+        shown:!document.getElementById('model-custom-' + agent).hidden, stored:JSON.parse(sessionStorage.getItem(key)).agents[agent].model}), [KEY, id]);
+      await page.locator('#model-choice-A').selectOption('_custom');
+      await page.locator('#model-A').fill('claude-sonnet-4-5-20250929');
+      await page.locator('#model-choice-A').focus();
+      await page.keyboard.press('h');
+      assert.deepEqual(await model('A'), {choice:'haiku', field:'claude-sonnet-4-5-20250929', shown:false, stored:'haiku'}, 'a typed letter picks haiku');
+      await page.locator('#model-choice-A').selectOption('_custom');
+      assert.deepEqual(await model('A'), {choice:'_custom', field:'claude-sonnet-4-5-20250929', shown:true, stored:'claude-sonnet-4-5-20250929'}, 'the typed ID comes back');
+      await page.locator('#model-choice-A').selectOption('');
+      // 직접 입력… shows the model ID field right under the select, next in the focus order.
+      await page.locator('#model-choice-B').selectOption('_custom');
+      assert.equal(await page.locator('#model-B').isVisible(), true);
+      await page.locator('#model-choice-B').focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await focusedId(page), 'model-B');
+      await page.locator('#model-choice-B').selectOption('');
+      assert.equal(await page.locator('#model-B').isVisible(), false);
+      // Hidden slots keep their text; arrow keys change the count without losing focus.
+      await page.locator('#count-3').check();
+      await page.locator('#role-name-C').fill('리뷰');
+      await page.locator('#role-doc-C').fill('리뷰 문서');
+      await page.locator('#count-3').focus();
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await focusedId(page), 'count-2');
+      assert.equal(await page.locator('#count-2').isChecked(), true);
+      assert.equal(await page.locator('#role-card-C').isVisible(), false);
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await focusedId(page), 'count-1');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await focusedId(page), 'count-3');
+      assert.equal(await page.locator('#role-name-C').inputValue(), '리뷰');
+      assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
+      // 파일 불러오기 fills the field it belongs to and keeps the other slots.
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
+      await chooser.setFiles({name:'b-role.md', mimeType:'text/markdown', buffer:Buffer.from('# B 역할\n\n파일에서 불러온 문서\n')});
+      await page.waitForFunction(() => document.querySelector('#role-doc-B').value.includes('파일에서 불러온 문서'));
+      assert.equal(await focusedId(page), 'role-doc-B');
+      assert.equal(await page.locator('#toast').textContent(), 'b-role.md 내용을 불러왔습니다.');
+      assert.equal(JSON.parse(await storedState(page)).agents.B.roleDocument, '# B 역할\n\n파일에서 불러온 문서\n');
+      assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
+      await page.locator('#count-3').focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await focusedId(page), 'count-4');
+      assert.deepEqual(await visibleIds(page, roleCards), roleCards, 'four agents: every role card');
+      await assertNoHorizontalOverflow(page, 'four agents');
+      if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
+      await assertAccessibleInBothThemes(page, 'four agents');
     });
 
-    test('a wrong value is marked on its own field and said right under it, where the focus lands', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await openGenerator(page);
-        await fillCustom(page, {os:'macos', name:`잘못된 값 ${label}`, count:2, models:['', 'gpt 5']});
-        const model = page.locator('#model-B'), error = page.locator('#model-B-error');
-        const normalBorder = await page.locator('#model-A').evaluate(item => getComputedStyle(item).borderTopColor);
-        await clickUnavailable(page, '#download-zip');
-        assert.equal(await focusedId(page), 'model-B');
-        // At 390px the list is far below; the field the focus lands on says what is wrong, in view.
-        const box = await error.evaluate(item => { const rect = item.getBoundingClientRect(); return {top:rect.top, bottom:rect.bottom, height:innerHeight}; });
-        assert.ok(box.top >= 0 && box.bottom <= box.height, 'the inline error is in view with the focused field ' + JSON.stringify(box));
-        // Drawn as an error (the danger color), not like a focused or a normal field.
-        const colors = await model.evaluate(item => ({border:getComputedStyle(item).borderTopColor, danger:(() => { const probe = document.createElement('span'); probe.style.color = 'var(--danger)'; document.body.append(probe); const value = getComputedStyle(probe).color; probe.remove(); return value; })()}));
-        assert.equal(colors.border, colors.danger);
-        assert.notEqual(colors.border, normalBorder);
-        // Read with the field: the description has the help text and the error.
-        const node = await chromeAccessibility(page, '#model-B');
-        assert.equal(node.name, 'B 담당 모델 ID');
-        assert.match(node.description, /B 담당 모델 ID가 올바르지 않습니다/);
-        assert.equal(await model.getAttribute('aria-invalid'), 'true');
-        await assertAccessibleInBothThemes(page, 'wrong model value');
-        await assertNoHorizontalOverflow(page, 'wrong model value');
-        assertCleanRun(observer);
-      });
+    pageTest('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', options, async ({page}) => {
+      const [shipped] = STAGE1_TEMPLATES;
+      await page.locator('#mode-template').check();
+      assert.equal(await page.locator('#template-detail').isVisible(), false, 'nothing chosen yet');
+      assert.equal(await page.locator('input[name="template-id"]').count(), STAGE1_TEMPLATES.length);
+      await page.locator(`input[name="template-id"][value="${shipped.id}"]`).check();
+      const detail = page.locator('#template-detail');
+      assert.equal(await detail.locator('input, textarea, select, [contenteditable]').count(), 0, 'read-only: no editable control');
+      assert.deepEqual((await chromeSummaryNames(page)).filter(name => !name.endsWith('/')).sort(), ['A 역할 문서 전체 보기', 'B 역할 문서 전체 보기', '공통 지침 전체 보기'].sort());
+      assert.equal(await page.locator('#custom-pane').isVisible(), false);
+      await page.locator('#cli-A').selectOption('claude');
+      await page.locator('#cli-B').selectOption('codex');
+      assert.match(await page.locator('#template-detail').innerText(), /설계·구현·검증 · 담당 2명/);
+      assert.deepEqual(await page.locator('#template-detail pre').allTextContents(), [...shipped.agents.map(agent => agent.roleDocument), shipped.commonInstructions]);
+      // Folded: the first sentence of each role and the section headings of the common instructions.
+      assert.deepEqual(await page.locator('#template-detail .readonly-summary').allTextContents(), ['A는 설계·구현·자체 리뷰를 하고, B의 지적을 고치거나 반박한다.', 'B는 정식 트랙 작업을 직접 검증한다.', '1. 차례와 담당 · 2. 작업 만들기 · 3. 트랙 · 4. 문서 형식 · 5. 병합과 Git · 6. 넘길 말']);
+      assert.equal(await page.locator('#template-detail details[open]').count(), 0);
+      assert.deepEqual((await page.locator('#agent-cards > section:not([hidden]) h3').allTextContents()).map(text => text.trim()), ['A · 설계·구현', 'B · 검증']);
+      await page.locator('#os-macos').check();
+      await page.locator('#project-name').fill(`템플릿 1 ${label}`);
+      assert.equal(await page.locator('#file-count').textContent(), '10개 파일');
+      await assertAccessibleInBothThemes(page, 'template 1 chosen');
+      await assertNoHorizontalOverflow(page, 'template 1 chosen');
+      // Every document opened: the long text still fits and stays accessible.
+      for (const summary of await page.locator('#template-detail summary').all()) await summary.click();
+      assert.equal(await page.locator('#template-detail details[open]').count(), 3);
+      await assertAccessibleInBothThemes(page, 'template 1 documents open');
+      await assertNoHorizontalOverflow(page, 'template 1 documents open');
+      const {bytes} = await downloadZip(page);
+      const files = await assertStageOneZip(page, bytes), text = name => files.get(name);
+      const line = value => value.endsWith('\n') ? value : value + '\n';
+      assert.ok(text('AGENTS.md').includes('## 공통 지침\n\n' + line(shipped.commonInstructions)), 'AGENTS.md carries the common instructions');
+      for (const agent of shipped.agents) assert.equal(text(`.workflow/agents/${agent.id}.md`), `# ${agent.id} 담당 — ${agent.roleName}\n\n${line(agent.roleDocument)}`, agent.id);
+      assert.match(text('README-workflow.md'), /\n작업 방식: 템플릿 — 설계·구현·검증\n/);
+      // Another template changes the count in place.
+      await page.locator('input[name="template-id"]').nth(1).check();
+      assert.deepEqual(await visibleIds(page, ['agent-card-A', 'agent-card-B']), ['agent-card-A']);
     });
 
-    test('back/forward after work in a new tab: the new tab opens blank, and the radios and CLI selects show the settings the ZIP uses', async t => {
-      await withPage(t, options, async ({page, context, observer, tempDir}) => {
-        await openGenerator(page);
-        await fillCustom(page, {os:'windows', name:`앞뒤 ${label}`, count:3, clis:['codex', 'claude', 'codex']});
-        const before = await page.evaluate(key => sessionStorage.getItem(key), KEY);
-        // A new tab starts blank and keeps its settings to itself.
-        const other = await context.newPage();
-        await openGenerator(other);
-        assert.equal(await other.locator('#builder-workspace input[type="radio"]:checked').count(), 0, 'a new tab opens blank');
-        assert.equal(await other.locator('#project-name').inputValue(), '');
-        await other.locator('#os-macos').check();
-        await other.locator('#mode-custom').check();
-        await other.locator('#count-1').check();
-        await other.locator('#cli-A').selectOption('claude');
-        await other.close();
-        assert.equal(await page.evaluate(key => sessionStorage.getItem(key), KEY), before, 'the other tab does not touch this tab');
-        await page.locator('#role-name-A').fill('이 탭에서 바꾼 이름');
-        assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
-        assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).agents.A.roleName, '이 탭에서 바꾼 이름');
-        // Other settings in this tab's storage than the form shows: a page loaded again must show them, not the
-        // old form the browser may restore.
-        await page.evaluate(key => {
-          const stored = JSON.parse(sessionStorage.getItem(key));
-          sessionStorage.setItem(key, JSON.stringify({...stored, os:'macos', agentCount:1, agents:{...stored.agents, A:{...stored.agents.A, cli:'claude'}}}));
-        }, KEY);
-        await page.evaluate(() => { window.e2eSamePage = true; });
-        // Away and back through the history (about:blank: Chromium's own viewer for a text file would use an
-        // inline style that the site CSP reports).
-        await page.goto('about:blank');
-        await page.goBack();
-        await waitForRender(page);
-        await page.waitForLoadState('load');
-        const kept = await page.evaluate(() => window.e2eSamePage === true);
-        t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
-        const shown = await shownForm(page);
-        // Loaded again (a back/forward visit reads the tab's storage), the page shows the saved settings and
-        // nothing the browser kept from the old form; from the back/forward cache it is the same page with its own
-        // (consistent) settings.
-        assert.deepEqual(shown, kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'claude', C:'codex'}, cards:['A', 'B', 'C']} : {os:['macos'], count:[1], clis:{A:'claude', B:'claude', C:'codex'}, cards:['A']});
-        assert.match(await page.locator('#next-steps-os').textContent(), new RegExp('^' + (kept ? 'Windows' : 'macOS') + '에서'));
-        // The ZIP is what the screen shows.
-        const {bytes} = await downloadZip(page, tempDir);
-        const {files} = await assertStageOneZip(page, bytes), file = name => files.get(name).content;
-        assert.match(file('README-workflow.md'), new RegExp(`\\(${shown.os[0] === 'windows' ? 'Windows' : 'macOS'}\\)\n`));
-        const table = [...file('AGENTS.md').matchAll(/^\| ([A-C]) \| .* \| (Claude Code|Codex) \|$/gm)].map(match => [match[1], match[2] === 'Codex' ? 'codex' : 'claude']);
-        assert.deepEqual(table, shown.cards.map(id => [id, shown.clis[id]]));
-        assert.equal(files.has('.workflow/start/launch.ps1'), shown.os[0] === 'windows');
-        assertCleanRun(observer);
+    pageTest('a macOS ZIP: what was chosen, said once and marked as the next step; the README of a Korean folder, copy and reload', {...options, prepare:({context}) => context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin:server.origin})}, async ({page}) => {
+      const input = {os:'macos', name:`내 앱 ${label}`, context:'브라우저 시험이 적은 설명', count:3, clis:['claude', 'codex', 'codex'], models:['sonnet', '', 'gpt-5.1-codex']};
+      await fillCustom(page, input);
+      await page.locator('#common-instructions').fill('공통 지침입니다.');
+      await assertNoHorizontalOverflow(page, 'filled form');
+      // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
+      // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
+      if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
+        const island = document.querySelector('.bar-left').getBoundingClientRect();
+        return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
+      }), true, `the workspaces fit their island at ${width}px`));
+      // Desktop: 설정 진행 is pinned in its own column, so while the last field has focus it (4/4) is in view and is
+      // what a pointer there would hit.
+      if (label === 'desktop') {
+        await page.locator('#model-C').focus();
+        assert.deepEqual(await page.evaluate(() => ['#progress-count'].map(selector => {
+          const item = document.querySelector(selector), box = item.getBoundingClientRect(), found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return [selector, box.top >= 0 && box.bottom <= innerHeight && (found === item || item.contains(found))];
+        })), [['#progress-count', true]]);
+      }
+      await page.evaluate(() => {
+        window.e2eAnnouncements = [];
+        new MutationObserver(() => window.e2eAnnouncements.push(document.querySelector('#announcer').textContent)).observe(document.querySelector('#announcer'), {childList:true, subtree:true, characterData:true});
       });
+
+      const {name, bytes} = await downloadZip(page, {keyboard:true});
+      assert.equal(name, `${input.name}.zip`);
+      assert.equal(await focusedId(page), 'download-zip', 'focus stays on ZIP 다운로드');
+      // Announced once.
+      assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
+      // 시작 안내 is marked as the next thing to do (accent border, 다음 할 일).
+      assert.deepEqual(await page.evaluate(() => [document.querySelector('#next-steps-badge').checkVisibility(), getComputedStyle(document.querySelector('#next-steps')).borderTopColor === getComputedStyle(document.querySelector('#download-zip')).backgroundColor]), [true, true]);
+      if (label === 'desktop') assert.equal(await page.evaluate(() => { const title = document.querySelector('#progress-title').getBoundingClientRect(); return title.top >= 0 && title.bottom <= innerHeight; }), true, '설정 진행 says 다운로드됨 in view');
+      await assertAccessibleInBothThemes(page, 'downloaded');
+      assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
+
+      const readme = (await assertStageOneZip(page, bytes, input)).get('README-workflow.md');
+      // The README of a Korean folder says Terminal too and promises no Ghostty window or Allow question.
+      assert.match(readme, /담당 창은 Terminal에서 열립니다\. 이 폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal에서 엽니다/);
+      assert.doesNotMatch(readme, /Ghostty 창|Allow/);
+
+      // Copy gives exactly the command.
+      await page.locator('#copy-command').click();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), './workflow');
+      assert.equal(await page.locator('#toast').textContent(), '명령을 복사했습니다.');
+
+      // The browser copy brings the fields back after a reload.
+      await page.reload();
+      await waitForRender(page);
+      assert.equal(await page.locator('#project-name').inputValue(), input.name);
+      assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
     });
 
-    test('back/forward with browser storage blocked: the page opens fresh, says it cannot save, and keeps no old choice', async t => {
-      await withPage(t, options, async ({page, observer}) => {
-        await page.addInitScript(() => { for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, {configurable:true, get() { throw new DOMException('blocked', 'SecurityError'); }}); });
-        await openGenerator(page);
-        assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다', 'said from the start, not after the first change');
-        await page.locator('#os-windows').check();
-        await page.locator('#mode-custom').check();
-        await page.locator('#count-3').check();
-        await page.locator('#cli-A').selectOption('codex');
-        await page.evaluate(() => { window.e2eSamePage = true; });
-        // Away and back through the history (about:blank: Chromium's own viewer for a text file would use an
-        // inline style that the site CSP reports).
-        await page.goto('about:blank');
-        await page.goBack();
-        await waitForRender(page);
-        await page.waitForLoadState('load');
-        const kept = await page.evaluate(() => window.e2eSamePage === true);
-        t.diagnostic(kept ? 'restored from the back/forward cache' : 'loaded again on back');
-        assert.deepEqual(await shownForm(page), kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'', C:''}, cards:['A', 'B', 'C']} : {os:[], count:[], clis:{A:'', B:'', C:''}, cards:[]});
-        assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다');
-        await clickUnavailable(page, '#download-zip');
-        const first = (await page.locator('#validation-errors li').allTextContents())[0];
-        if (kept) assert.notEqual(first, '개발 OS를 선택해주세요.');
-        else {
-          assert.equal(first, '개발 OS를 선택해주세요.');
-          assert.deepEqual((await shownForm(page)).os, [], 'no OS looks chosen while the list asks for one');
-        }
-        assertCleanRun(observer);
-      });
+    pageTest('a Windows ZIP: what was chosen, and its files in the preview dialog', options, async ({page}) => {
+      const input = {os:'windows', name:`win-app-${label}`, count:2, clis:['codex', 'claude']};
+      await fillCustom(page, input);
+      const {name, bytes} = await downloadZip(page);
+      assert.equal(name, `${input.name}.zip`);
+      const files = await assertStageOneZip(page, bytes, input);
+      // 내용 보기: a native dialog named 다운로드할 파일 with the ZIP's files; Escape returns focus to the button.
+      await page.locator('#preview-package').click();
+      const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
+      await preview.waitFor({state:'visible'});
+      assert.deepEqual(await page.locator('.preview-file').allTextContents(), [...files.keys()]);
+      assert.equal(await page.locator('.preview-file[aria-current="true"]').textContent(), 'AGENTS.md', 'the preview opens on the shared work table');
+      await page.locator('.preview-file', {hasText:/^\.workflow\/start\/launch\.ps1$/}).click();
+      assert.equal(await page.getByRole('region', {name:`${input.name}/.workflow/start/launch.ps1`}).count(), 1, 'the file text region is named after the file');
+      assert.equal(await page.locator('#preview-text').textContent(), files.get('.workflow/start/launch.ps1'));
+      assert.equal(await page.locator('.preview-content').getAttribute('tabindex'), '0');
+      await assertAccessibleInBothThemes(page, 'file preview dialog');
+      await page.keyboard.press('Escape');
+      await preview.waitFor({state:'hidden'});
+      assert.equal(await focusedId(page), 'preview-package');
     });
 
-    test('the tab keeps its settings on a reload; the address again in the same tab or a new tab opens blank', async t => {
-      await withPage(t, options, async ({page, context, observer}) => {
-        await openGenerator(page);
-        await page.locator('#project-name').fill('새 시작');
-        assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
-        await page.reload();
-        await waitForRender(page);
-        assert.equal(await page.locator('#project-name').inputValue(), '새 시작', 'a reload keeps this tab\'s settings');
-        // The address again in the same tab (a link or a bookmark would do the same) opens blank, and the tab's
-        // settings go.
-        await openGenerator(page);
-        assert.equal(await page.locator('#project-name').inputValue(), '');
-        assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
-        assert.equal(await page.evaluate(() => sessionStorage.length), 0);
-        // A new visit (another tab) opens blank.
-        const visit = await context.newPage();
-        await openGenerator(visit);
-        assert.equal(await visit.locator('#project-name').inputValue(), '');
-        assert.equal(await visit.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
-        await visit.close();
-        assertCleanRun(observer);
-      });
+    pageTest('a Linux ZIP: what was chosen', options, async ({page}) => {
+      const input = {os:'linux', name:`리눅스 ${label}`, context:'설명', count:2, clis:['claude', 'codex']};
+      await fillCustom(page, input);
+      await assertAccessibleInBothThemes(page, 'Linux chosen');
+      await assertNoHorizontalOverflow(page, 'Linux chosen');
+      const {name, bytes} = await downloadZip(page);
+      assert.equal(name, `${input.name}.zip`);
+      await assertStageOneZip(page, bytes, input);
+    });
+
+    pageTest('a wrong value is marked on its own field and said right under it, where the focus lands', options, async ({page}) => {
+      await fillCustom(page, {os:'macos', name:`잘못된 값 ${label}`, count:2, models:['', 'gpt 5']});
+      const model = page.locator('#model-B'), error = page.locator('#model-B-error');
+      const normalBorder = await page.locator('#model-A').evaluate(item => getComputedStyle(item).borderTopColor);
+      await clickUnavailable(page, '#download-zip');
+      assert.equal(await focusedId(page), 'model-B');
+      // At 390px the list is far below; the field the focus lands on says what is wrong, in view.
+      const box = await error.evaluate(item => { const rect = item.getBoundingClientRect(); return {top:rect.top, bottom:rect.bottom, height:innerHeight}; });
+      assert.ok(box.top >= 0 && box.bottom <= box.height, 'the inline error is in view with the focused field ' + JSON.stringify(box));
+      // Drawn as an error (the danger color), not like a focused or a normal field.
+      const colors = await model.evaluate(item => ({border:getComputedStyle(item).borderTopColor, danger:(() => { const probe = document.createElement('span'); probe.style.color = 'var(--danger)'; document.body.append(probe); const value = getComputedStyle(probe).color; probe.remove(); return value; })()}));
+      assert.equal(colors.border, colors.danger);
+      assert.notEqual(colors.border, normalBorder);
+      // Read with the field: the description has the help text and the error.
+      const node = await chromeAccessibility(page, '#model-B');
+      assert.equal(node.name, 'B 담당 모델 ID');
+      assert.match(node.description, /B 담당 모델 ID가 올바르지 않습니다/);
+      assert.equal(await model.getAttribute('aria-invalid'), 'true');
+      await assertAccessibleInBothThemes(page, 'wrong model value');
+      await assertNoHorizontalOverflow(page, 'wrong model value');
+    });
+
+    pageTest('back/forward after work in a new tab: the new tab opens blank, and the radios and CLI selects show the settings the ZIP uses', options, async ({page, context, t}) => {
+      await fillCustom(page, {os:'windows', name:`앞뒤 ${label}`, count:3, clis:['codex', 'claude', 'codex']});
+      const before = await storedState(page);
+      // A new tab starts blank and keeps its settings to itself.
+      const other = await context.newPage();
+      await openGenerator(other);
+      assert.equal(await other.locator('#builder-workspace input[type="radio"]:checked').count(), 0, 'a new tab opens blank');
+      assert.equal(await other.locator('#project-name').inputValue(), '');
+      await other.locator('#os-macos').check();
+      await other.locator('#mode-custom').check();
+      await other.locator('#count-1').check();
+      await other.locator('#cli-A').selectOption('claude');
+      await other.close();
+      assert.equal(await storedState(page), before, 'the other tab does not touch this tab');
+      await page.locator('#role-name-A').fill('이 탭에서 바꾼 이름');
+      assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
+      assert.equal(JSON.parse(await storedState(page)).agents.A.roleName, '이 탭에서 바꾼 이름');
+      // Other settings in this tab's storage than the form shows: a page loaded again must show them, not the
+      // old form the browser may restore.
+      await page.evaluate(key => {
+        const stored = JSON.parse(sessionStorage.getItem(key));
+        sessionStorage.setItem(key, JSON.stringify({...stored, os:'macos', agentCount:1, agents:{...stored.agents, A:{...stored.agents.A, cli:'claude'}}}));
+      }, KEY);
+      const kept = await leaveAndComeBack(page, t);
+      const shown = await shownForm(page);
+      // Loaded again (a back/forward visit reads the tab's storage), the page shows the saved settings and
+      // nothing the browser kept from the old form; from the back/forward cache it is the same page with its own
+      // (consistent) settings.
+      assert.deepEqual(shown, kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'claude', C:'codex'}, cards:['A', 'B', 'C']} : {os:['macos'], count:[1], clis:{A:'claude', B:'claude', C:'codex'}, cards:['A']});
+      assert.match(await page.locator('#next-steps-os').textContent(), new RegExp('^' + (kept ? 'Windows' : 'macOS') + '에서'));
+      // The ZIP is what the screen shows.
+      const {bytes} = await downloadZip(page);
+      const files = await assertStageOneZip(page, bytes), file = name => files.get(name);
+      assert.match(file('README-workflow.md'), new RegExp(`\\(${shown.os[0] === 'windows' ? 'Windows' : 'macOS'}\\)\n`));
+      const table = [...file('AGENTS.md').matchAll(/^\| ([A-C]) \| .* \| (Claude Code|Codex) \|$/gm)].map(match => [match[1], match[2] === 'Codex' ? 'codex' : 'claude']);
+      assert.deepEqual(table, shown.cards.map(id => [id, shown.clis[id]]));
+      assert.equal(files.has('.workflow/start/launch.ps1'), shown.os[0] === 'windows');
+    });
+
+    pageTest('back/forward with browser storage blocked: the page opens fresh, says it cannot save, and keeps no old choice', {...options, prepare:blockStorage('localStorage', 'sessionStorage')}, async ({page, t}) => {
+      assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다', 'said from the start, not after the first change');
+      await page.locator('#os-windows').check();
+      await page.locator('#mode-custom').check();
+      await page.locator('#count-3').check();
+      await page.locator('#cli-A').selectOption('codex');
+      const kept = await leaveAndComeBack(page, t);
+      assert.deepEqual(await shownForm(page), kept ? {os:['windows'], count:[3], clis:{A:'codex', B:'', C:''}, cards:['A', 'B', 'C']} : {os:[], count:[], clis:{A:'', B:'', C:''}, cards:[]});
+      assert.equal(await page.locator('#save-state').textContent(), '이 브라우저에서는 저장할 수 없습니다');
+      await clickUnavailable(page, '#download-zip');
+      const first = (await page.locator('#validation-errors li').allTextContents())[0];
+      if (kept) assert.notEqual(first, '개발 OS를 선택해주세요.');
+      else {
+        assert.equal(first, '개발 OS를 선택해주세요.');
+        assert.deepEqual((await shownForm(page)).os, [], 'no OS looks chosen while the list asks for one');
+      }
+    });
+
+    pageTest('the tab keeps its settings on a reload; the address again in the same tab or a new tab opens blank', options, async ({page, context}) => {
+      await page.locator('#project-name').fill('새 시작');
+      assert.equal(await page.locator('#save-state').textContent(), '이 탭에 저장됨');
+      await page.reload();
+      await waitForRender(page);
+      assert.equal(await page.locator('#project-name').inputValue(), '새 시작', 'a reload keeps this tab\'s settings');
+      // The address again in the same tab (a link or a bookmark would do the same) opens blank, and the tab's
+      // settings go.
+      await openGenerator(page);
+      assert.equal(await page.locator('#project-name').inputValue(), '');
+      assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
+      assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+      // A new visit (another tab) opens blank.
+      const visit = await context.newPage();
+      await openGenerator(visit);
+      assert.equal(await visit.locator('#project-name').inputValue(), '');
+      assert.equal(await visit.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
+      await visit.close();
     });
   });
 }
