@@ -89,7 +89,7 @@ const terminalOf=(s,options={})=>{
 };
 const all=kind=>Object.fromEntries(FALLBACK.map(name=>[name,kind]));
 
-test('the Linux script: a valid Linux spec only, POSIX sh, no absolute path but /bin/sh and /proc, nothing of macOS',{skip},()=>{
+test('the Linux script: POSIX sh, no absolute path but /bin/sh and /proc, nothing of macOS',{skip},()=>{
   for(const count of [1,2,3,4]){
     const spec=buildStage1Spec(resolveStage1(stage1State({os:'linux',count,clis:['codex','claude','codex','claude']}))),script=posixLauncher(spec);
     assert.ok(script.startsWith('#!/bin/sh\n'));
@@ -101,7 +101,6 @@ test('the Linux script: a valid Linux spec only, POSIX sh, no absolute path but 
       const result=spawnSync(shell,['-n'],{input:script,encoding:'utf8'});
       assert.equal(result.status,0,shell+': '+result.stderr);
     }
-    assert.throws(()=>posixLauncher({...spec,os:'windows'}),/Invalid stage-1 launcher spec/);
   }
 });
 

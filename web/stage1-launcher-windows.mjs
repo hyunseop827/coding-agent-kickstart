@@ -1,5 +1,4 @@
-import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,CONTEXT_MARKER,MODEL_PATTERN,OS_LABELS} from './stage1-config.mjs';
-import {isSafePrompt,IDENTITY_FLAGS,CODEX_IDENTITY_KEY} from './stage1-prompts.mjs';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT,OS_LABELS} from './stage1-config.mjs';
 
 /** Stage-1 Windows scripts (docs/STAGE1_DESIGN.md 7): workflow.cmd starts .workflow/start/launch.ps1
  * with Windows PowerShell 5.1. The scripts hold validated spec tokens and fixed text only; paths
@@ -75,7 +74,6 @@ export function windowsEntryCmd(){
 
 /** workflow.cmd in the macOS and Linux ZIPs: the Korean notice is an encoded command, so the .cmd stays ASCII. */
 export function windowsStubCmd(os){
-  if(!['macos','linux'].includes(os))throw new Error('Invalid stub OS.');
   const label=OS_LABELS[os];
   return lines([
     '@echo off',
@@ -107,44 +105,25 @@ export const WINDOW_CHILD_SCRIPT=[
 ].join('\n')+'\n';
 export const WINDOW_CHILD_COMMAND=encodePowerShellCommand(WINDOW_CHILD_SCRIPT);
 
-const AGENT_IDS=['A','B','C','D'];
-const DOCUMENT=/^(?:agents\/)?[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/;
-const invalid=()=>{throw new Error('Invalid Windows launcher spec.');};
-const documents=list=>Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOCUMENT.test(item));
-const prompt=(text,expected)=>expected?isSafePrompt(text):text===null;
-// The CLI's own instructions flag and its value (stage1-prompts.mjs identityArgs).
-const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
-/** Defense in depth: only the shape buildStage1Spec makes is accepted. */
-function checkSpec(spec){
-  if(spec?.os!=='windows'||spec.contextMarker!==CONTEXT_MARKER||!Array.isArray(spec.agents)||spec.agents.length<1||spec.agents.length>4)invalid();
-  const multi=spec.agents.length>1;
-  if(spec.hasMenu!==multi)invalid();
-  spec.agents.forEach((agent,index)=>{
-    if(agent?.id!==AGENT_IDS[index]||!['claude','codex'].includes(agent.cli)||agent.model!==null&&!(typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model)))invalid();
-    if(!identity(agent.cli,agent.identityArgs)||!prompt(agent.windowPrompt,true)||!prompt(agent.fallbackWindowPrompt,true)||!prompt(agent.setupPrompt,multi)||!prompt(agent.fallbackSetupPrompt,multi))invalid();
-    if(!documents(agent.documents))invalid();
-  });
-  return multi;
-}
 // Every value is validated ASCII without quotes, so a single-quoted literal is exact.
 const literal=value=>{
   if(value===null)return '$null';
   if(typeof value==='boolean')return value?'$true':'$false';
-  if(typeof value!=='string'||!/^[\x20-\x7e]*$/.test(value)||value.includes("'"))invalid();
+  if(typeof value!=='string'||!/^[\x20-\x7e]*$/.test(value)||value.includes("'"))throw new Error('Invalid Windows launcher spec.');
   return "'"+value+"'";
 };
 const list=values=>'@('+values.map(literal).join(', ')+')';
 
-function dataBlock(spec,multi){
+function dataBlock(spec){
   const agents=spec.agents.map(agent=>'  @{ '+[
     ['Id',literal(agent.id)],['Cli',literal(agent.cli)],['Model',literal(agent.model)],['Snapshot',literal(agent.cli==='codex')],
     ['IdFlag',literal(agent.identityArgs[0])],['IdText',literal(agent.identityArgs[1])],
     ['WindowPrompt',literal(agent.windowPrompt)],['FallbackWindowPrompt',literal(agent.fallbackWindowPrompt)],
     ['SetupPrompt',literal(agent.setupPrompt)],['FallbackSetupPrompt',literal(agent.fallbackSetupPrompt)],
-    ['WindowDocuments',list(agent.documents)],['SetupDocuments',multi?list(agent.documents):'$null'],
+    ['WindowDocuments',list(agent.documents)],['SetupDocuments',spec.hasMenu?list(agent.documents):'$null'],
   ].map(([key,value])=>key+' = '+value).join('; ')+' }');
   const required=['AGENTS.md',...new Set(spec.agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item))];
-  if(multi)required.push('.workflow/start/menu.txt');
+  if(spec.hasMenu)required.push('.workflow/start/menu.txt');
   return [
     '$Marker = '+literal(spec.contextMarker),
     '$Agents = @(',
@@ -152,7 +131,7 @@ function dataBlock(spec,multi){
     ')',
     '$Clis = '+list([...new Set(spec.agents.map(agent=>agent.cli))]),
     '$RequiredFiles = '+list(required),
-    '$HasMenu = '+literal(multi),
+    '$HasMenu = '+literal(spec.hasMenu),
     '$ChildCommand = '+literal(WINDOW_CHILD_COMMAND),
   ].join('\n');
 }
@@ -540,6 +519,5 @@ exit 0
 
 /** .workflow/start/launch.ps1 (UTF-8 with BOM: 5.1 reads a file without one as ANSI; CRLF). */
 export function windowsLauncherPs1(spec){
-  const multi=checkSpec(spec);
-  return '\uFEFF'+crlf(HEADER+dataBlock(spec,multi)+'\n'+BODY);
+  return '\uFEFF'+crlf(HEADER+dataBlock(spec)+'\n'+BODY);
 }

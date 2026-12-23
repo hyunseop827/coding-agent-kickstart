@@ -74,7 +74,7 @@ function insideGit(dir){
 const gitSkip=skip||(insideGit(realpathSync(os.tmpdir()))&&'the temp directory is inside a Git repository');
 const ttyGitSkip=ttySkip||gitSkip;
 
-test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh with LF and call commands by name',()=>{
+test('both scripts are POSIX sh with LF and call commands by name',()=>{
   const spec=buildStage1Spec(resolveStage1(stage1State({count:3,models:['claude-opus-4[1m]','','gpt-5.1:high']})));
   const solo=buildStage1Spec(resolveStage1(stage1State({count:1})));
   for(const script of [posixLauncher(spec),posixLauncher(solo),posixWindowsStub()]){
@@ -84,15 +84,6 @@ test('posixLauncher takes only a valid macOS spec; both scripts are POSIX sh wit
     const absolute=new Set([...script.matchAll(/(?<![\w.$-])\/(?:usr|bin|sbin|opt|Library)\/[\w./-]*/g)].map(match=>match[0]));
     assert.ok([...absolute].every(item=>['/bin/sh','/usr/bin/git'].includes(item)),[...absolute].join(' '));
   }
-  const edit=(index,change)=>({...spec,agents:spec.agents.map((agent,position)=>position===index?{...agent,...change}:agent)});
-  for(const broken of [{...spec,os:'windows'},{...spec,hasMenu:false},{...spec,contextMarker:'<!-- x -->'},{...spec,agents:[]},{...spec,agents:[...spec.agents,{...spec.agents[0],id:'D'},{...spec.agents[0],id:'E'}]},
-    edit(1,{model:"x' ; touch pwned ; '"}),edit(0,{windowPrompt:'Read $(touch pwned)'}),edit(0,{setupPrompt:null}),edit(0,{id:'B'}),edit(0,{cli:'sh'}),
-    edit(0,{documents:['../outside.md']}),edit(0,{documents:['a b.md']}),
-    // The identity arguments: the CLI's own flag, safe text, and for Codex the developer_instructions key.
-    edit(0,{identityArgs:null}),edit(0,{identityArgs:['-c',spec.agents[0].identityArgs[1]]}),edit(0,{identityArgs:[spec.agents[0].identityArgs[0],"You are A' ; touch pwned ; '"]}),
-    edit(1,{identityArgs:['-c','model=x']}),edit(1,{identityArgs:[...spec.agents[1].identityArgs,'extra']}),
-    {...solo,hasMenu:true},{...solo,agents:[{...solo.agents[0],setupPrompt:PROMPT.codexSetup("A")}]},null,undefined])
-    assert.throws(()=>posixLauncher(broken),/Invalid stage-1 launcher spec/);
 });
 
 test('the scripts pass sh -n and, where installed, dash -n',{skip},()=>{

@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files,buildStage1Spec} from '../web/stage1-package.mjs';
-import {windowsEntryCmd,windowsLauncherPs1,windowsStubCmd,encodePowerShellCommand,WINDOW_CHILD_SCRIPT,WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
+import {windowsEntryCmd,windowsStubCmd,encodePowerShellCommand,WINDOW_CHILD_SCRIPT,WINDOW_CHILD_COMMAND} from '../web/stage1-launcher-windows.mjs';
 import {windowsState,fileOf,writeProject,snapshotJson,snapshotLines,expectedSnapshot,parsePlan,decodePowerShellCommand,findPwsh,powerShellCode,listTree,CONTEXT_CASES} from './stage1-windows-helpers.mjs';
 
 // Format and source checks run everywhere. The behavior checks run launch.ps1 with PowerShell 7
@@ -81,7 +81,6 @@ test('the workflow.cmd of a macOS or Linux ZIP says so in Korean through an enco
     assert.equal(cmd.match(/^exit \/b 1$/gm).length,2,'every path exits with 1');
     assert.equal(fileOf(buildStage1Files(windowsState({os})),'workflow.cmd').content,cmd);
   }
-  for(const os of ['windows','freebsd',undefined])assert.throws(()=>windowsStubCmd(os));
   assert.equal(fileOf(buildStage1Files(windowsState()),'workflow.cmd').content,windowsEntryCmd());
 });
 
@@ -173,18 +172,6 @@ test('launch.ps1 embeds the validated spec only, and the same tokens give the sa
   assert.ok(solo.includes("$HasMenu = $false"));
   assert.ok(powerShellCode(ps1).match(/\$HasMenu\b/g).length>1,'$HasMenu is read, not only set');
   assert.ok(solo.includes("\r\n$RequiredFiles = @('AGENTS.md', '.workflow/PROJECT_CONTEXT.md', '.workflow/agents/A.md')\r\n"),'no menu for one agent');
-  // Defense in depth: a spec that buildStage1Spec would not make is refused.
-  const good=spec,broken=[
-    {...good,os:'macos'},{...good,contextMarker:'x'},{...good,hasMenu:false},{...good,agents:[]},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,model:"x'y"})},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,windowPrompt:"Read it'; Remove-Item x"})},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,documents:['../x.md']})},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,setupPrompt:null})},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,identityArgs:['-c',agent.identityArgs[1]]})},
-    {...good,agents:good.agents.map((agent,index)=>index?agent:{...agent,identityArgs:[agent.identityArgs[0],"You are A'; Remove-Item x"]})},
-    {...good,agents:good.agents.map((agent,index)=>index!==1?agent:{...agent,identityArgs:['-c','model=x']})},
-  ];
-  for(const value of broken)assert.throws(()=>windowsLauncherPs1(value),/Invalid Windows launcher spec/);
 });
 
 test('the JS cross-check escapes as launch.ps1 does (JSON.stringify, then every code unit above 0x7F as \\uXXXX)',()=>{

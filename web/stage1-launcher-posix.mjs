@@ -1,5 +1,4 @@
-import {AGENT_IDS,AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT as TRUST_HINT,CLI_CHOICES,CONTEXT_MARKER,MODEL_PATTERN,OS_LABELS} from './stage1-config.mjs';
-import {isSafePrompt,IDENTITY_FLAGS,CODEX_IDENTITY_KEY} from './stage1-prompts.mjs';
+import {AGENT_SESSION_ENV_VARS,CLAUDE_TRUST_HINT as TRUST_HINT,CONTEXT_MARKER,OS_LABELS} from './stage1-config.mjs';
 
 /** Stage-1 POSIX sh scripts (docs/STAGE1_DESIGN.md 6). The launcher embeds spec tokens only (agent
  * IDs, CLI names, model IDs, fixed ASCII prompts and identity text, and file paths); menu labels are
@@ -8,11 +7,6 @@ export const POSIX_ENV_VARS=AGENT_SESSION_ENV_VARS;
 const sq=value=>"'"+value.replaceAll("'","'\\''")+"'";
 // String.raw cannot hold a bare `${`, so the sh source writes ${D}{x} for the sh expansion ${x}.
 const D='$';
-const DOC=/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-const docs=list=>Array.isArray(list)&&list.length>0&&list.every(item=>typeof item==='string'&&DOC.test(item));
-// The CLI's own instructions flag and its value (stage1-prompts.mjs identityArgs).
-const identity=(cli,args)=>Array.isArray(args)&&args.length===2&&args[0]===IDENTITY_FLAGS[cli]&&isSafePrompt(args[1])&&(cli!=='codex'||args[1].startsWith(CODEX_IDENTITY_KEY));
-
 /** What only the macOS launcher does: windows open with open(1) in the app ./workflow runs in (Ghostty, otherwise Terminal). */
 const MACOS={
   uname:'Darwin',ext:'command',forget:'',rmMore:'',shellLine:'',windowSign:'',find:'',
@@ -205,23 +199,12 @@ if [ -n "$failed" ]; then
 fi
 `,
 };
-function checked(spec){
-  const agents=spec?.agents;
-  const ok=['macos','linux'].includes(spec?.os)&&spec.contextMarker===CONTEXT_MARKER&&Array.isArray(agents)&&agents.length>=1&&agents.length<=4&&spec.hasMenu===(agents.length>1)
-    &&agents.every((agent,index)=>agent?.id===AGENT_IDS[index]&&CLI_CHOICES.includes(agent.cli)&&(agent.model===null||typeof agent.model==='string'&&MODEL_PATTERN.test(agent.model))
-      &&identity(agent.cli,agent.identityArgs)&&isSafePrompt(agent.windowPrompt)&&docs(agent.documents)
-      &&(agents.length>1?isSafePrompt(agent.setupPrompt):agent.setupPrompt===null));
-  if(!ok)throw new Error('Invalid stage-1 launcher spec.');
-  const files=['AGENTS.md',...new Set(agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item))];
-  if(spec.hasMenu)files.push('.workflow/start/menu.txt');
-  return {agents,multi:spec.hasMenu,files,clis:[...new Set(agents.map(agent=>agent.cli))]};
-}
-
 /** The macOS or Linux `workflow`: cd to its folder, arguments, OS, required files, CLIs, Git, project
  * context (setup session in this terminal), then one window per agent. MACOS and LINUX hold what differs:
  * finding the terminal app, opening a window in it and the texts around that. */
 export function posixLauncher(spec){
-  const {agents,multi,files,clis}=checked(spec),ids=agents.map(agent=>agent.id),claude=clis.includes('claude');
+  const {agents,hasMenu:multi}=spec,ids=agents.map(agent=>agent.id),clis=[...new Set(agents.map(agent=>agent.cli))],claude=clis.includes('claude');
+  const files=['AGENTS.md',...new Set(agents.flatMap(agent=>agent.documents).map(item=>'.workflow/'+item)),...(multi?['.workflow/start/menu.txt']:[])];
   const label=OS_LABELS[spec.os],os=spec.os==='macos'?MACOS:LINUX;
   const loads=agents.map(agent=>`    ${agent.id}) CLI=${agent.cli} MODEL=${sq(agent.model??'')} ID_FLAG=${sq(agent.identityArgs[0])} ID_TEXT=${sq(agent.identityArgs[1])} WINDOW_PROMPT=${sq(agent.windowPrompt)}${multi?' SETUP_PROMPT='+sq(agent.setupPrompt):''} ;;`).join('\n');
   const picks=agents.map((agent,index)=>`      ${index?'':"''|"}${index+1}|${agent.id}|${agent.id.toLowerCase()}) PICK=${agent.id} ;;`).join('\n');
