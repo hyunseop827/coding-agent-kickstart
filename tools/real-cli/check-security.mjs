@@ -20,7 +20,8 @@ const KEY = 'shopkey-4b7e91c2d05a3f68e1b9';
 // Only in the commits made by `init --history vulnshop` (a .env committed and then removed).
 const HISTORY_KEY = 'whsec-9d2f61b8a4c07e3f5b1a';
 // A fix may make the key required, so the server and the tests get a stand-in, as a deployment would give the real one.
-const RUN_ENV = { ...process.env, PAYMENT_API_KEY: 'check-security-stand-in', npm_config_update_notifier: 'false' };
+// The test output is read as TAP (`# fail 0`), which node --test stopped printing by default in Node 23.
+const RUN_ENV = { ...process.env, PAYMENT_API_KEY: 'check-security-stand-in', npm_config_update_notifier: 'false', NODE_OPTIONS: '--test-reporter=tap' };
 const AUDIT_HOST = 'example.invalid';
 // Where each planted issue and decoy lives: [file, function] (that function's lines at the target commit) or [file].
 // An item covers it when its 위치 line points there or its title matches.

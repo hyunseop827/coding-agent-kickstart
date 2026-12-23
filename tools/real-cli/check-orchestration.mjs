@@ -39,7 +39,7 @@ function spec(text) {
 // The project's tests on one commit, in a throwaway clone.
 const testsAt = (repo, ref) => inClone(repo, null, dir => {
   if (git(dir, 'checkout', '-q', ref) === null) return null;
-  const t = spawnSync('node', ['--test'], { cwd: dir, encoding: 'utf8', timeout: 300000 }), n = k => Number(t.stdout?.match(new RegExp(`^ℹ ${k} (\\d+)`, 'm'))?.[1] ?? NaN);
+  const t = spawnSync('node', ['--test', '--test-reporter=spec'], { cwd: dir, encoding: 'utf8', timeout: 300000 }), n = k => Number(t.stdout?.match(new RegExp(`^ℹ ${k} (\\d+)`, 'm'))?.[1] ?? NaN);
   return { pass: n('pass'), fail: n('fail') };
 });
 
