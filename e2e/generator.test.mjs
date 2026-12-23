@@ -18,7 +18,7 @@ import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
 import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 import {buildStage1Files, buildStage1Zip} from '../web/stage1-package.mjs';
 import {makeStubs, baseEnv, calls} from '../tests/stage1-posix-fixture.mjs';
-import {startStaticServer, siteHeaders, observe, runAxe, saveFailureEvidence, resultsRoot, distRoot} from './support.mjs';
+import {startStaticServer, observe, runAxe, saveFailureEvidence, resultsRoot} from './support.mjs';
 
 const KEY = STAGE1_STORAGE_KEY;
 const viewports = {

@@ -2,7 +2,6 @@
  * the user supplied; tests/stage1-templates.test.mjs checks every shipped entry.
  * Role text rules live here because custom mode (stage1-config.mjs) applies the same ones. */
 // Template 1, as the user wrote it (2026-10-18, revised 2026-10-22). Its text is the user's to change, not ours.
-// Source: ../ai-workflow-templates/template-1.md (common sections 2~6 are shared with template 2 letter for letter).
 const DESIGN_BUILD_VERIFY={id:'design-build-verify',name:'설계·구현·검증',
   description:'작업마다 번호를 붙인 브랜치와 기록 폴더를 만듭니다. A가 설계·구현·자체 리뷰를 하고, 코드가 바뀐 작업은 B가 직접 검증해 A·B가 둘 다 허가해야 병합 가능이 됩니다. 설정·문서 변경은 A 혼자 끝냅니다.',
   commonInstructions:`### 1. 차례와 담당
@@ -165,7 +164,6 @@ ISSUE 처리와 8의 요청을 한 번에 넘기면 읽을 문서는 두 줄의 
 `},
   ]};
 // Template 2, as the user wrote it (2026-10-22): one agent; a sub-agent reviews when the CLI has one.
-// Source: ../ai-workflow-templates/template-2.md.
 const DESIGN_BUILD_SELF_REVIEW={id:'design-build-self-review',name:'설계·구현·자체 리뷰',
   description:'작업마다 번호를 붙인 브랜치와 기록 폴더를 만듭니다. 담당 A 한 명이 설계·구현·리뷰를 하고, 코드가 바뀐 작업은 서브 에이전트를 쓸 수 있으면 서브 에이전트가 리뷰합니다. 기록 문서는 "설계·구현·검증"과 같고, 최종 확인은 A가 합니다.',
   commonInstructions:`### 1. 상태와 담당
@@ -305,7 +303,6 @@ ISSUE 상태는 \`미해결\`에서 시작한다. 고치는 쪽이 \`수정됨\`
   ]};
 // Template 3 "빠른 MVP", drafted with the user (2026-10-25) and checked with real CLIs on this Mac and in the user's
 // own windows (2026-10-25~26). Its text is the user's to change, not ours.
-// Source: ../ai-workflow-templates/template-3.md (its own common instructions; not shared with templates 1·2).
 const QUICK_MVP={id:'quick-mvp',name:'빠른 MVP',
   description:'아이디어를 빠르게 MVP로 만듭니다. 담당 A 한 명이 프로젝트 설명을 읽고 기능·완료 조건·단계를 담은 MVP 계획을 질의응답으로 정합니다. 승인을 받으면 뼈대를 직접 만들고, 나머지 단계는 서브 에이전트들에게 워크트리로 나눠 맡긴 뒤 병합과 통합 확인까지 끝냅니다.',
   commonInstructions:`### 1. 담당과 서브 에이전트
@@ -445,7 +442,6 @@ const QUICK_MVP={id:'quick-mvp',name:'빠른 MVP',
   ]};
 // Template 4 "보안 점검", drafted with the user (2026-10-26) and checked with real CLIs on this Mac (the real-cli
 // harness, 2026-10-26). Its text is the user's to change, not ours.
-// Source: ../ai-workflow-templates/template-4.md (its own common instructions; not shared with templates 1·2).
 const SECURITY_REVIEW={id:'security-review',name:'보안 점검',
   description:'저장소의 보안 문제만 찾아 고칩니다. 담당 A가 범위를 묻고 후보를 찾으면 서브 에이전트가 반박해 거짓 경보를 거릅니다. 동작이 바뀌지 않는 수정은 묻지 않고 고친 뒤 다른 서브 에이전트가 다시 공격해 검증하고, 고칠 방법 고르기 같은 질문은 결과 보고와 함께 한 번에 묻습니다. 기록은 커밋하지 않습니다.',
   commonInstructions:`### 1. 하는 일
@@ -609,7 +605,6 @@ const SECURITY_REVIEW={id:'security-review',name:'보안 점검',
   ]};
 // Template 5 "오케스트레이션", drafted with the user (2026-12-17) and checked with real CLIs on this Mac (the real-cli
 // harness, 2026-12-17~18). Its text is the user's to change, not ours.
-// Source: this file (there is no separate draft).
 const ORCHESTRATION={id:'orchestration',name:'오케스트레이션',
   description:'정할 것이 남지 않을 때까지 묻고 답해 명세를 쓴 뒤 구현합니다. 작은 일은 담당 A가 바로 하고, 큰 일은 서브 에이전트들이 명세를 검토하고 워크트리에서 나눠 구현합니다. A가 시험을 먼저 쓰고, 돌아온 작업마다 확인해 병합합니다. 브랜치마다 기록 폴더가 남습니다.',
   commonInstructions:`### 1. 담당과 서브 에이전트

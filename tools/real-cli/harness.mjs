@@ -3,8 +3,8 @@
 // the way the site does, starts each agent's CLI with the launcher's identity flag, model and first prompt
 // (stage1-package.mjs buildStage1Spec), and continues the same conversation turn by turn with
 // `claude -p --resume` / `codex exec resume`, logging every exchange to RUN/log.md with what the turn took and the
-// repository's state after it. Real CLIs and models run; npm test never runs this (it tests resume-chain.mjs,
-// draft-web.mjs and usage.mjs only). Usage: tools/real-cli/README.md.
+// repository's state after it. Real CLIs and models run; npm test never runs this (it tests resume-chain.mjs
+// and usage.mjs only). Usage: tools/real-cli/README.md.
 //
 //   node harness.mjs init   --run DIR --web WEB_DIR --template ID --agents "A=claude:sonnet,B=codex:" --fixture NAME|DIR
 //                           [--name shop] [--no-commit] [--no-subagents] [--history NAME|FILE] [--allow "PREFIX,..."]

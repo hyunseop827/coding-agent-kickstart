@@ -9,10 +9,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {SITE_HEADERS} from '../scripts/site-headers.mjs';
 
-export const distRoot = fileURLToPath(new URL('../dist', import.meta.url));
+const distRoot = fileURLToPath(new URL('../dist', import.meta.url));
 export const resultsRoot = fileURLToPath(new URL('./test-results/', import.meta.url));
 
-export const siteHeaders = Object.fromEntries(SITE_HEADERS);
+const siteHeaders = Object.fromEntries(SITE_HEADERS);
 const contentTypes = {'.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.woff2':'font/woff2'};
 
 /** Serves the files of dist/ the way the static host does on a random loopback port: `/` is index.html, any other path

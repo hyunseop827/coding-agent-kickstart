@@ -1,11 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { repairResumeChain } from '../tools/real-cli/resume-chain.mjs';
-import { parseTemplateDraft, addTemplateToSource, templateErrors } from '../tools/real-cli/draft-web.mjs';
 import { turnUsage, usageLine } from '../tools/real-cli/usage.mjs';
 
 const line = (type, uuid, parentUuid) => JSON.stringify({ type, uuid, parentUuid });
@@ -41,46 +36,6 @@ test('resume chain: cyclic input and a two-way split after the reply are left un
   assert.deepEqual(repairResumeChain(cyclic), { lines: cyclic, result: 'unpatched' });
   const split = [line('user', 'u1', null), line('assistant', 'r', 'u1'), line('attachment', 'x1', 'u1'), line('attachment', 'x2', 'u1')];
   assert.deepEqual(repairResumeChain(split), { lines: split, result: 'unpatched' });
-});
-
-const DRAFT = [
-  '# 템플릿 9 (초안)', '', '템플릿 id: `draft-nine`', '템플릿 이름: 초안 아홉', '한 줄 설명: 시험용 초안입니다.', '공통 지침:', '',
-  '````markdown', '### 1. 공통', '', '- 하나', '', '````', '',
-  '담당 A — 역할 이름: 설계', '담당 A — 역할 문서:', '', '````markdown', 'A는 설계한다.', '', '```text', '고정 글', '```', '````', '',
-  '담당 B — 역할 이름: 검증', '담당 B — 역할 문서:', '', '```markdown', 'B는 검증한다.', '```', '',
-].join('\n');
-
-test('draft template: fields, fenced blocks of three or more backticks (inner fences kept) and one final newline', () => {
-  assert.deepEqual(parseTemplateDraft(DRAFT), {
-    id: 'draft-nine', name: '초안 아홉', description: '시험용 초안입니다.', commonInstructions: '### 1. 공통\n\n- 하나\n',
-    agents: [{ id: 'A', roleName: '설계', roleDocument: 'A는 설계한다.\n\n```text\n고정 글\n```\n' }, { id: 'B', roleName: '검증', roleDocument: 'B는 검증한다.\n' }],
-  });
-  assert.equal(parseTemplateDraft(DRAFT.replace(/\n/g, '\r\n'), { id: 'other' }).id, 'other');
-  assert.throws(() => parseTemplateDraft(DRAFT.replace('```markdown\nB는', '```text\nB는')), /2 role names but 2 markdown blocks/);
-  assert.throws(() => parseTemplateDraft(DRAFT.replace('템플릿 이름: 초안 아홉\n', '')), /no name/);
-});
-
-test('draft template: appended to a copy of the site templates, which still validate', async () => {
-  const web = path.join(import.meta.dirname, '..', 'web');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'draft-web-'));
-  try {
-    for (const f of fs.readdirSync(web).filter(f => f.endsWith('.mjs'))) fs.copyFileSync(path.join(web, f), path.join(tmp, f));
-    const file = path.join(tmp, 'stage1-templates.mjs');
-    fs.writeFileSync(file, addTemplateToSource(fs.readFileSync(file, 'utf8'), parseTemplateDraft(DRAFT)));
-    const site = await import('../web/stage1-templates.mjs');
-    const copy = await import(pathToFileURL(file).href);
-    assert.deepEqual(copy.STAGE1_TEMPLATES.map(t => t.id), [...site.STAGE1_TEMPLATES.map(t => t.id), 'draft-nine']);
-    assert.deepEqual(templateErrors(copy.STAGE1_TEMPLATES, copy), []);
-    assert.throws(() => addTemplateToSource('export const OTHER=1;', parseTemplateDraft(DRAFT)), /STAGE1_TEMPLATES line not found/);
-    // A draft with a shipped id takes that template's place, keeping the order.
-    const revised = path.join(tmp, 'revised.mjs');
-    const first = site.STAGE1_TEMPLATES[0].id;
-    fs.writeFileSync(revised, addTemplateToSource(fs.readFileSync(path.join(web, 'stage1-templates.mjs'), 'utf8'), parseTemplateDraft(DRAFT, { id: first })));
-    const swapped = await import(pathToFileURL(revised).href);
-    assert.deepEqual(swapped.STAGE1_TEMPLATES.map(t => t.id), site.STAGE1_TEMPLATES.map(t => t.id));
-    assert.equal(swapped.STAGE1_TEMPLATES[0].name, '초안 아홉');
-    assert.deepEqual(templateErrors(swapped.STAGE1_TEMPLATES, swapped), []);
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('turn usage: Claude Code counts every model of its result object, Codex the turns it completed, cached input apart', () => {
