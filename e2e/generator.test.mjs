@@ -277,6 +277,7 @@ for (const [label, options] of Object.entries(viewports)) {
       await assertAccessibleInBothThemes(page, 'first view');
       await assertNoHorizontalOverflow(page, 'first view');
       if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
+      assert.equal(await page.locator('.phone-note').isVisible(), label === 'mobile', 'a phone cannot use the ZIP');
 
       // OS: arrow keys move through the three choices and around.
       await page.keyboard.press('Tab');
@@ -329,6 +330,13 @@ for (const [label, options] of Object.entries(viewports)) {
       await dialog.waitFor({state:'visible'});
       await dialog.locator('[data-close-dialog="guide-dialog"]').click();
       await dialog.waitFor({state:'hidden'});
+
+      // The brand goes to the top: the page is not loaded again, so what was typed stays, and the address does not get its #top.
+      await page.locator('#project-name').fill('그대로');
+      const address = page.url();
+      await page.evaluate(() => { window.e2eSamePage = true; scrollTo(0, document.body.scrollHeight); });
+      await page.evaluate(() => document.querySelector('#brand').click());
+      assert.deepEqual(await page.evaluate(() => [window.e2eSamePage, scrollY, location.href, document.querySelector('#project-name').value]), [true, 0, address, '그대로']);
     });
 
     if (label === 'desktop') pageTest('the columns: 설정 진행 is pinned in a column of its own and nothing passes under it, so ZIP 다운로드 is never covered; the rest flows with the page and is never cut, focus stops clear of the top bar, and a click on blank space draws no frame', options, async ({page}) => {
@@ -676,6 +684,14 @@ for (const [label, options] of Object.entries(viewports)) {
       await assertNoHorizontalOverflow(page, 'four agents');
       if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
       await assertAccessibleInBothThemes(page, 'four agents');
+      // The browser's own Undo in the field takes a file back, and the saved settings follow.
+      const [again] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
+      await again.setFiles({name:'other.md', mimeType:'text/markdown', buffer:Buffer.from('다른 문서\n둘째 줄\n')});
+      await page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('other.md'));
+      const roleB = async () => [await page.locator('#role-doc-B').inputValue(), JSON.parse(await storedState(page)).agents.B.roleDocument];
+      assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.deepEqual(await roleB(), Array(2).fill('# B 역할\n\n파일에서 불러온 문서\n'));
     });
 
     pageTest('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', options, async ({page}) => {
@@ -722,6 +738,10 @@ for (const [label, options] of Object.entries(viewports)) {
       await fillCustom(page, input);
       await page.locator('#common-instructions').fill('공통 지침입니다.');
       await assertNoHorizontalOverflow(page, 'filled form');
+      // The line under 04 brings ZIP 다운로드 into view and focuses it, with no #name left in the address.
+      await page.locator('#go-download').click();
+      await page.mouse.move(0, 0); // off the button, whose colour is compared below
+      assert.deepEqual(await page.evaluate(() => { const box = document.querySelector('#download-zip').getBoundingClientRect(); return [document.activeElement.id, box.top >= 0 && box.bottom <= innerHeight, location.hash]; }), ['download-zip', true, '']);
       // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
       // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
       if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {

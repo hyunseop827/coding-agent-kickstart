@@ -11,6 +11,8 @@ const COMMAND='./workflow';
 const $=id=>document.getElementById(id);
 const templates=STAGE1_TEMPLATES;
 const MAX_IMPORT_BYTES=1024*1024;
+// Chromium inserts line by line (measured 2026-12-23): 500 lines take about half a second, 2,000 more than five.
+const MAX_UNDOABLE_LINES=500;
 // Every text control and where its text is in the state; the path joined with dots is its validateStage1 field.
 const TEXTS={'project-name':['project','name'],'project-context':['project','context'],'common-instructions':['commonInstructions'],
   ...Object.fromEntries(AGENT_IDS.flatMap(id=>[['role-name-','roleName'],['role-doc-','roleDocument'],['model-','model']].map(([control,key])=>[control+id,['agents',id,key]])))};
@@ -70,7 +72,7 @@ function notify(visual,spoken=visual){
   const box=$('toast');
   box.textContent=visual;box.hidden=false;
   clearTimeout(toastTimer);
-  toastTimer=setTimeout(()=>{box.hidden=true;},4000);
+  toastTimer=setTimeout(()=>{box.hidden=true;},6000);
   $('announcer').replaceChildren(element('span','',spoken));
 }
 
@@ -269,6 +271,8 @@ function renderProgress(errors,downloaded){
   // Downloaded is 4/4 by definition (the settings are those of a ZIP that was made).
   setText($('progress-title'),downloaded?'다운로드됨':count===4?'다운로드 준비 완료':`${4-count}단계 남음`);
   setText($('progress-note'),downloaded?'다음: 시작 안내대로 압축을 풀고 ./workflow를 실행하세요.':count===4?'ZIP 다운로드를 누르면 받습니다.':'01~04를 모두 고르면 ZIP을 받을 수 있습니다.');
+  // Under 04: the way to ZIP 다운로드, which is off the screen in almost every window when the last choice is made.
+  $('agents-done').hidden=count<4;
   // Still pressable while incomplete: a press lists what is missing and moves to it.
   const button=$('download-zip');
   if(count===4)button.removeAttribute('aria-disabled');else button.setAttribute('aria-disabled','true');
@@ -306,7 +310,7 @@ function renderNextSteps(downloaded){
   $('next-steps-badge').hidden=!downloaded;
   setText($('next-steps-os'),os?OS_LABELS[os]+'에서 이렇게 시작합니다.':'개발 OS를 고르면 그 OS에 맞는 방법이 보입니다.');
   setParts($('step-unzip'),windows?['받은 ',{code:folder+'.zip'},'을 탐색기에서 "압축 풀기"로 풉니다.']
-    :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다.']
+    :mac?['받은 ',{code:folder+'.zip'},'을 Finder에서 더블클릭해 압축을 풉니다. Safari로 받았으면 이미 풀려 있을 수 있습니다.']
     :linux?['받은 ',{code:folder+'.zip'},'을 파일 관리자에서 오른쪽 클릭해 압축을 풉니다.']:['받은 ',{code:folder+'.zip'},'의 압축을 풉니다.']);
   // "터미널에서 열기" comes with Windows Terminal (Windows 11); the address bar works on Windows 10 too.
   setParts($('step-open'),windows?['압축을 풀면 생긴 ',{code:folder},' 폴더(',{code:'workflow.cmd'},'가 들어 있는 안쪽 폴더)를 탐색기에서 열고, 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나 주소 표시줄에 ',{code:'powershell'},'을 입력하고 Enter를 누릅니다.']
@@ -324,7 +328,9 @@ function renderNextSteps(downloaded){
   // Linux opens them in the terminal ./workflow runs in and prints the command of a window it could not open.
   const app=linux?'(./workflow를 실행한 터미널 앱의 창. 열지 못한 창이 있으면 대신 실행할 명령을 보여 줍니다)':!mac?'':nonAsciiFolder()?'(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창)'
     :'(Ghostty에서 실행하면 Ghostty 창이나 탭. 창마다 실행해도 되는지 물으면 Allow. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창)';
-  setText($('step-windows'),`새 ${mac?'Terminal ':os?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 시작합니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
+  setText($('step-windows'),`새 ${mac?'Terminal ':os?'터미널 ':''}창이 ${count} 열리고${app}, 각 담당이 설정한 CLI로 자기 문서를 읽고 요청을 기다립니다. CLI가 폴더 신뢰나 로그인을 물으면 그 창에서 답하세요. Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요.`);
+  // The first request: every template begins with A; the page's own roles have no such rule.
+  setText($('step-ask'),`${ids.length===1||state.mode==='template'?'A 담당':'맡길 담당'}의 창에 할 일을 적으면 시작합니다.`+(ids.length===1?'':' 담당끼리는 이어져 있지 않으니, 넘길 말은 복사해 받을 담당의 창에 붙여 넣으세요.'));
 }
 
 function render(){
@@ -338,6 +344,7 @@ function render(){
   renderNextSteps(downloaded);
 }
 function changed(){save();render();}
+function moveTo(control){control.focus();control.scrollIntoView?.({block:'center'});}
 
 /** Shows the list of what is missing, announces its size once and moves to the first control.
  * Returns true when something is missing. */
@@ -348,8 +355,7 @@ function showMissing(){
   // Some are wrong values rather than missing ones, so the count is of items to check.
   $('validation-alert').replaceChildren(element('span','',`확인이 필요한 항목이 ${errors.length}개 있습니다.`));
   alertCount=errors.length;
-  const control=controlFor(errors[0].field);
-  control.focus();control.scrollIntoView?.({block:'center'});
+  moveTo(controlFor(errors[0].field));
   return true;
 }
 
@@ -403,14 +409,24 @@ async function importFile(input){
   if(!file||!TEXTS[target])return;
   if(file.size>MAX_IMPORT_BYTES){notify('파일은 1MB 이하로 골라 주세요.');return;}
   let text;
-  try{text=await file.text();}catch{notify('파일을 읽지 못했습니다.');return;}
+  // Fatal: a file in another encoding (an old Korean .txt, UTF-16) is refused instead of filling the field with broken letters.
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
+  catch(error){notify(error instanceof TypeError?'UTF-8 파일이 아니라 글자가 깨집니다. UTF-8로 다시 저장해 골라 주세요.':'파일을 읽지 못했습니다.');return;}
   // As a textarea keeps it (its value turns CRLF and CR into LF), so the state, the screen and the ZIP agree.
   text=text.replace(/\r\n?/g,'\n');
+  const control=$(target),before=control.value;
+  // As if typed over the selected text, so that Undo brings the old text back: execCommand is deprecated, but nothing else
+  // reaches a field's undo history. Where it cannot be used the old text would be lost, so that is asked first.
+  control.focus();control.select();
+  const undoable=text.split('\n').length<=MAX_UNDOABLE_LINES&&document.execCommand(text?'insertText':'delete',false,text)&&control.value===text;
+  if(!undoable){
+    if(before&&!confirm(`지금 적힌 글을 ${file.name} 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.`)){control.value=before;return;}
+    control.value=text;
+  }
+  control.scrollTop=0;
   write(TEXTS[target],text);
-  $(target).value=text;
   changed();
-  notify(`${file.name} 내용을 불러왔습니다.`);
-  $(target).focus();
+  notify(`${file.name} 내용을 불러왔습니다.`+(before&&undoable?' 실행 취소하면 전에 적은 글로 돌아갑니다.':''));
 }
 
 function onInput(event){
@@ -440,6 +456,14 @@ function onChange({target}){
   changed();
 }
 function onClick(event){
+  // The two links inside the page move there without leaving a #name in the address, which people copy to share the page.
+  // With a modifier key they open as links do: 맨 위로 in a new tab is a blank page.
+  const link=event.target?.closest?.('a')?.id;
+  if((link==='brand'||link==='go-download')&&!(event.metaKey||event.ctrlKey||event.shiftKey)){
+    event.preventDefault();
+    if(link==='brand')window.scrollTo(0,0);else moveTo($('download-zip'));
+    return;
+  }
   const button=event.target?.closest?.('button');
   if(!button)return;
   if(button.dataset.closeDialog)$(button.dataset.closeDialog).close();

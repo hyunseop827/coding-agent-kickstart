@@ -131,6 +131,9 @@ main{max-width:calc(var(--page) + 32px);margin:0 auto;padding:22px 16px 0}
 .intro h1::before{content:"╰─❯ ";content:"╰─❯ "/"";color:var(--green);font-weight:400}
 .intro p:not(.prompt-line){color:var(--muted);margin-bottom:0}
 .intro p:not(.prompt-line)::before{content:"# ";content:"# "/"";color:var(--subtle)}
+/* Phones: the ZIP is for a computer. Only where the screen is narrow and pressed with a finger. */
+.phone-note{display:none}
+@media(max-width:760px) and (pointer:coarse){.intro p.phone-note{display:block;margin-top:8px;color:var(--yellow)}}
 
 /* Layout. Two columns: the four steps; on the right 설정 진행 over the files, ZIP 다운로드 and the start guide, all moving
    with the page. Wide screens (below) give 설정 진행 a column of its own and narrow ones have one column. The document
@@ -248,6 +251,12 @@ label:has(#os-linux)::after{background:linear-gradient(var(--tux-body) 0 0) 40px
 /* 모델: a select per CLI (CLI 기본값, the Claude Code aliases, 직접 입력…); 직접 입력… shows the model ID field under it. */
 .model-custom{display:block}
 .field select:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}
+/* All four steps done: the way to ZIP 다운로드, at the end of 04. */
+.agents-done{margin:4px 0 0;font-size:12px}
+.agents-done::before{content:"\f00c  ";content:"\f00c  "/"";color:var(--green)}
+/* Links in running text are underlined, so color is not their only mark. */
+.text-link{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.text-link:hover{color:var(--accent-dark)}
 
 /* The right column: ZIP 미리보기 (the whole tree, never cut), ZIP 다운로드 with the save line, and 시작 안내 flow with the
    page, without a scroll box or faded edges. */
@@ -317,7 +326,8 @@ label:has(#os-linux)::after{background:linear-gradient(var(--tux-body) 0 0) 40px
 .next-steps{padding:30px 22px 18px}
 #next-steps-heading::before{content:"\f135";content:"\f135"/"";color:var(--orange);font-weight:400}
 .next-steps-done{color:var(--green);font-size:12px;overflow-wrap:anywhere}
-.next-steps-os{color:var(--muted);font-size:11px;margin-bottom:12px}
+.next-steps-os,.next-steps-ready{color:var(--muted);font-size:11px;margin-bottom:12px}
+.ready-links{display:block}
 @counter-style shell{system:extends decimal;prefix:"[";suffix:"] "}
 .next-steps-list{list-style:shell;padding-left:34px;margin:0 0 12px;font-size:12px}
 .next-steps-list>li{margin-bottom:12px;overflow-wrap:anywhere}
@@ -330,8 +340,8 @@ label:has(#os-linux)::after{background:linear-gradient(var(--tux-body) 0 0) 40px
 .command button::before{content:"\f0c5  ";content:"\f0c5  "/"";color:var(--blue)}
 .step-note{display:block;color:var(--muted);font-size:11px;margin:8px 0 0}
 
-/* Bottom bar: the two sentences on a pill. */
-.bottom-bar{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;margin:34px 0 18px;padding:8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted);font-size:11px}
+/* Bottom bar: three short notes on a pill (its corners also fit two or three lines). */
+.bottom-bar{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;margin:34px 0 18px;padding:8px 18px;border-radius:18px;background:var(--surface);border:1px solid var(--line);color:var(--muted);font-size:11px}
 
 /* Toast, dialogs and the file preview. */
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:100;border:2px solid var(--accent);border-radius:12px;background:var(--card);padding:12px 18px;width:max-content;max-width:min(90vw,560px);font-size:12px;box-shadow:0 10px 30px var(--shadow);overflow-wrap:anywhere;pointer-events:none}
@@ -350,6 +360,10 @@ dialog::backdrop{background:var(--overlay)}
 .guide-steps li::marker{color:var(--cyan);font-weight:700}
 .guide-steps p{font-size:12px;color:var(--muted);margin:8px 0}
 .guide-steps pre{background:var(--input);border-radius:8px;padding:12px;color:var(--green);font-size:12px}
+.guide-notes{padding-left:22px;margin:0 0 24px;font-size:12px;color:var(--muted)}
+.guide-notes:last-child{margin-bottom:0}
+.guide-notes li{padding-left:4px;margin-bottom:6px}
+.guide-notes li::marker{color:var(--cyan)}
 .preview-dialog{width:min(94vw,1080px);padding:24px}
 .preview-layout{display:grid;grid-template-columns:minmax(180px,30%) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;height:65vh}
 #preview-files{padding:8px;overflow:auto;scroll-padding:8px 0;border-right:1px solid var(--line)}
@@ -369,7 +383,7 @@ dialog::backdrop{background:var(--overlay)}
 @media(max-width:980px){.workspace{grid-template-columns:minmax(0,1fr) 300px;column-gap:20px}.pl-git,.pl-sep-git{display:none}.pl-sep-name{background:transparent;margin-right:8px}.os-cards{gap:10px}.panel:not(.intro){padding:30px 18px 20px}.command{gap:5px;padding:10px}}
 @media(min-width:761px) and (max-width:980px){.workspace .progress-panel{padding:26px 18px 18px}.export-column .export-panel{padding:30px 18px 4px}.export-column .next-steps{padding:30px 18px 18px}}
 /* Narrow: one column, and the top bar scrolls with the page too. */
-@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"steps" "progress" "files"}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}.bottom-bar{border-radius:16px}}
+@media(max-width:760px){:root{--bar-space:16px}.topbar{position:static;flex-wrap:wrap;padding:12px 16px 4px}.topbar::before{display:none}.bar-island{flex:1 1 100%;justify-content:space-between}.workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"steps" "progress" "files"}main{padding-top:20px}.intro{padding:20px 18px}.intro p:not(.prompt-line){font-size:12px}.toast{top:16px;bottom:auto}.preview-layout{grid-template-columns:minmax(0,1fr);height:auto}#preview-files{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}.preview-content{max-height:45vh}}
 /* Low screens (phones in landscape, desktop zoom): nothing sticks, like the narrow layout, because the top bar would
    cover much of the screen and 설정 진행 (about 370px high) might not fit under it. */
 @media(min-width:761px) and (max-height:600px){:root{--bar-space:16px}.topbar{position:static}.topbar::before{display:none}.progress-panel{position:relative;top:auto}}

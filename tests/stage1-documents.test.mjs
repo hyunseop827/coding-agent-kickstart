@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
 import {stage1State} from './stage1-project.mjs';
-import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
+import {CLI_SETUP,REPOSITORY_URL,SITE_URL,USE_TERMS,readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
 
 const resolved=({templates,templateId,...options}={})=>resolveStage1({...stage1State({name:'내 프로젝트',roles:AGENT_IDS.map((id,index)=>id+' 역할 '+'|'.repeat(index)),documents:AGENT_IDS.map(id=>`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`),...options}),...(templateId&&{mode:'template',templateId})},{templates});
 const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(agent))];
@@ -116,6 +116,40 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   // helper still guards a configuration built another way).
   const config=resolved({os:'windows'});
   assert.match(readmeDocument({...config,folderName:'a`b',project:{...config.project,name:'a`b'}}),/는 a`b\\a`b처럼/);
+});
+
+test('README for people new to it: what to prepare, how to merge a new ZIP without losing work, the usual stops, and who made it on what terms',()=>{
+  const section=(readme,title)=>readme.slice(readme.indexOf('\n## '+title+'\n')+1).split('\n## ')[0];
+  const templates=[{id:'pair',name:'짝 작업',description:'설명',agents:[{id:'A',roleName:'구현',roleDocument:'# A'},{id:'B',roleName:'검토',roleDocument:'# B'}],commonInstructions:''}];
+  const setup={claude:`- **Claude Code:** 터미널에서 쓰는 \`claude\`를 설치하고 로그인해 두세요(데스크톱 앱이 아닙니다). ${CLI_SETUP.claude.account} 설치 안내: <${CLI_SETUP.claude.guide}>\n`,
+    codex:`- **Codex:** 터미널에서 쓰는 \`codex\`를 설치하고 로그인해 두세요(데스크톱 앱이 아닙니다). ${CLI_SETUP.codex.account} 설치 안내: <${CLI_SETUP.codex.guide}>\n`};
+  const git={macos:'`xcode-select --install`',linux:'`sudo apt install git`',windows:'Git for Windows'};
+  for(const os of OS_CHOICES){
+    // Only the CLIs of this ZIP; Git is needed by templates only.
+    for(const clis of [['claude'],['codex','codex'],['claude','codex']])assert.equal(section(readmeDocument(resolved({os,count:clis.length,clis})),'미리 준비할 것'),'## 미리 준비할 것\n\n'+[...new Set(clis)].map(cli=>setup[cli]).join(''),`${os} ${clis}`);
+    const own=readmeDocument(resolved({os})),template=readmeDocument(resolved({os,templates,templateId:'pair'}));
+    assert.ok(section(template,'미리 준비할 것').includes('\n- **Git:** 이 작업 방식(템플릿)은 Git 저장소에서 일합니다. Git이 없으면 ')&&section(template,'미리 준비할 것').includes(git[os]),os);
+    assert.match(template,/`를 묻습니다\. 이 작업 방식에는 Git 저장소가 필요하니 Enter를 누르세요\. 거절하면/);assert.match(own,/`를 묻습니다\. 거절하면/);
+    assert.match(section(own,'Git'),/Git 저장소로 만들지 않아도 담당들은 일할 수 있습니다/);assert.ok(section(own,'Git').includes(git[os]));
+    assert.doesNotMatch(template,/만들지 않아도/,'not true for a template');
+    assert.match(template,/직접 요청하세요\. 새 일은 A 담당에게 먼저 맡깁니다\./);assert.doesNotMatch(own,/A 담당에게 먼저/);
+    // A new ZIP brings an empty PROJECT_CONTEXT.md, and none of the project's code.
+    const merge=section(own,'설정 바꾸기');
+    assert.match(merge,/1\. 열린 담당 창을 모두 닫고 새 ZIP을 \*\*다른 곳에\*\* 풉니다\./);
+    if(os==='windows')assert.match(merge,/`PROJECT_CONTEXT\.md`를 다른 곳에 복사해 둡니다\. .*복사해 둔 `PROJECT_CONTEXT\.md`를 `\.workflow`에 되돌려 놓습니다\./);
+    else assert.ok(merge.includes(`\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   ${os==='macos'?'ditto':'cp -rT'} <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n`));
+    assert.equal(/`대치`를 누르지 마세요\. 이 폴더가 코드까지 통째로 지워집니다\./.test(merge),os==='macos','Finder replaces a folder; the other file managers merge');
+    const about=section(own,'만든 곳과 사용 조건');
+    for(const text of [SITE_URL,REPOSITORY_URL,USE_TERMS,'개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다'])assert.ok(about.includes(text),text);
+    assert.match(about,/\n- \*\*확인한 환경:\*\* .*\(20\d\d-\d\d-\d\d\)/);
+    assert.match(own,/CLI가 승인을 여러 번 물을 수 있으니/);
+  }
+  const [mac,windows,linux]=['macos','windows','linux'].map(os=>readmeDocument(resolved({os})));
+  assert.match(mac,/만든 회사의 서비스로 보냅니다\(Claude Code는 Anthropic, Codex는 OpenAI\)/);assert.match(readmeDocument(resolved({count:1})),/보냅니다\(Claude Code는 Anthropic\)/);
+  assert.match(mac,/\*\*Terminal이 붙여넣기를 막을 때:\*\* .*`멀웨어로 추정되어 붙여넣기가 차단됨`.*`\.\/workflow`를 직접 입력하세요\./);assert.doesNotMatch(windows+linux,/붙여넣기를 막을 때/);
+  assert.match(windows,/\*\*`workflow\.cmd`를 두 번 눌러 열었을 때:\*\*/);
+  assert.ok(windows.includes('- **담당 창에 `PS C:\\…>`만 남았을 때:** 그 창의 CLI가 끝난 것입니다'));
+  assert.match(windows,/ZIP을 새로 받으세요\(WSL 안에서 쓰려면 Linux\)\./);
 });
 
 test('AGENTS.md: the shared table, who the agent is, what to read and when to read again, startup, empty context, common instructions and the exchange rule',()=>{

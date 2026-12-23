@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {STAGE1_STORAGE_KEY,CONTEXT_MARKER,AGENT_IDS,CLAUDE_MODEL_ALIASES,createStage1Defaults,createStage1Blank,validateStage1,resolveStage1} from '../web/stage1-config.mjs';
 import {buildStage1Files} from '../web/stage1-package.mjs';
+import {CLI_SETUP,REPOSITORY_URL,USE_TERMS} from '../web/stage1-documents.mjs';
 import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 
 // The stage-1 page (web/index.html + web/stage1-app.mjs, docs/STAGE1_DESIGN.md 8): static checks on the
@@ -113,7 +114,6 @@ test('the decorations are hidden from screen readers, every drawn mark has empty
   // The workspaces are the four steps, not links or buttons: nothing in the top bar but the brand and the two buttons is focusable.
   assert.match(html,/<ol class="workspaces" aria-hidden="true"><li class="ws" id="ws-os">01<\/li><li class="ws" id="ws-project">02<\/li><li class="ws" id="ws-workflow">03<\/li><li class="ws" id="ws-agents">04<\/li><\/ol>/);
   assert.equal((html.match(/<span class="optional">선택<\/span>/g)??[]).length,6,'프로젝트 설명, 공통 지침 and four models');
-  assert.match(html,/<footer class="bottom-bar"><span>Workflow Studio는 가제입니다\.<\/span><span>설정은 브라우저에, 파일은 프로젝트에\.<\/span><\/footer>/);
   // The skip link is the first focusable element of the body, before the top bar.
   const firstFocusable=/<(?:a|button|input|select|textarea|summary)\b[^>]*>/.exec(html.slice(html.indexOf('<body')))?.[0];
   assert.equal(firstFocusable,'<a class="skip-link" href="#builder-workspace">','the skip link is the first focusable element');
@@ -229,6 +229,34 @@ test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside th
   assert.match(guide,/Claude Code는 신뢰 화면의 기본 선택이 No, exit이니 화살표로 Yes, I trust this folder를 고르세요\./);
 });
 
+test('what is needed first, where the text goes, who made this, the terms and where to ask: the same facts as the ZIP README',()=>{
+  const link=url=>`<a class="text-link" href="${url}" target="_blank" rel="noopener">`,part=(from,to)=>html.slice(html.indexOf(from),html.indexOf(to,html.indexOf(from)));
+  const steps=part('id="next-steps"','</section>'),guide=part('<dialog id="guide-dialog"','</dialog>'),footer=part('<footer class="bottom-bar">','</footer>');
+  // The two install guides stand in 시작 안내 and 사용법, the repository in 사용법 and the bottom bar; no other link leaves the site.
+  for(const {guide:url} of Object.values(CLI_SETUP))for(const place of [steps,guide])assert.ok(place.includes(link(url)),url);
+  for(const place of [guide,footer])assert.ok(place.includes(link(REPOSITORY_URL)));
+  assert.deepEqual(new Set([...html.matchAll(/href="(https?:[^"]*)"/g)].map(match=>match[1])),new Set([CLI_SETUP.claude.guide,CLI_SETUP.codex.guide,REPOSITORY_URL]));
+  for(const {account} of Object.values(CLI_SETUP))assert.ok(guide.includes(account),account);
+  assert.ok(guide.includes(USE_TERMS));
+  for(const place of [steps,guide])assert.match(place,/데스크톱 앱이 아니라 터미널/);
+  assert.match(steps,/템플릿에는 Git도 필요합니다/);assert.match(guide,/템플릿을 고르면 Git도 있어야 합니다/);
+  assert.match(guide,/그 CLI는 프로젝트 파일을 읽어 자기 회사의 서비스로 보냅니다/);
+  assert.match(footer,/적은 글은 브라우저 밖으로 보내지 않습니다\./);
+  for(const place of [guide,footer])assert.match(place,/개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다\./);
+  // Where a phone cannot use the ZIP is said on phones only.
+  assert.match(css,/^\.phone-note\{display:none\}$/m);assert.match(css,/@media\(max-width:760px\) and \(pointer:coarse\)\{\.intro p\.phone-note\{display:block;/);
+});
+
+test('every brace of style.css is closed: one missing would drop the rules after it without an error',()=>{
+  let depth=0;
+  for(const [index,line] of css.replace(/\/\*[\s\S]*?\*\//g,comment=>comment.replace(/[^\n]/g,'')).replace(/"[^"\n]*"/g,'').split('\n').entries()){
+    for(const brace of line.replace(/[^{}]/g,''))depth+=brace==='{'?1:-1;
+    // Each line of the file holds whole rules, or opens or closes one @ block.
+    assert.ok(depth===0||depth===1,`line ${index+1}: depth ${depth}`);
+  }
+  assert.equal(depth,0);
+});
+
 class FakeElement{
   constructor(page,tag,attributes={}){
     Object.assign(this,{page,tagName:tag.toUpperCase(),children:[],parentElement:null,dataset:{},attributes:{},ownText:'',value:'',checked:false,open:false,className:''});
@@ -247,6 +275,7 @@ class FakeElement{
   removeAttribute(name){delete this.attributes[name];}
   closest(selector){for(let node=this;node;node=node.parentElement)if(node.tagName===selector.toUpperCase())return node;return null;}
   focus(){this.page.document.activeElement=this;}
+  select(){}
   click(){this.page.clicks.push(this);}
   scrollIntoView(){}
   showModal(){this.open=true;}
@@ -267,10 +296,12 @@ let scenario=0;
 /** Opens stage1-app.mjs on a fake page. `storage` is a Map of this tab's sessionStorage (`stored`: what a
  * reload of the tab finds) and `writes` lists the writes to it. `failing` names keys whose setItem throws;
  * `blocked` makes the accessor throw, `readFails` getItem. `navigation` is how the page was reached
- * (performance navigation type): a reload when the tab already holds something, else a new visit. */
-async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
+ * (performance navigation type): a reload when the tab already holds something, else a new visit.
+ * `page.edits` lists what the browser's Undo could bring back ([field, its text before], none with `undo` false) and
+ * `page.asked` the questions of confirm(), answered with `page.answer`. */
+async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,undo=true,
   navigation=Object.keys(stored).length?'reload':'navigate'}={}){
-  const page={clicks:[],downloads:[],writes:[],clipboard:[],listeners:{},windowListeners:{}};
+  const page={clicks:[],downloads:[],writes:[],clipboard:[],listeners:{},windowListeners:{},edits:[],asked:[],answer:true,scrolls:[]};
   const storage=new Map(Object.entries(stored)),elements=pageElements(page);
   const sessionStorage={
     getItem:key=>{if(readFails)throw new Error('SecurityError');return storage.has(key)?storage.get(key):null;},
@@ -283,16 +314,18 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
     createElement:tag=>new FakeElement(page,tag),
     createTextNode:text=>({textContent:String(text)}),
     addEventListener:(type,listener)=>{(page.listeners[type]??=[]).push(listener);},
+    execCommand:(command,ui,text)=>{const field=page.document.activeElement;if(undo){page.edits.push([field.id,field.value]);field.value=command==='delete'?'':text;}return undo;},
   };
-  const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);}};
+  const window={addEventListener:(type,listener)=>{(page.windowListeners[type]??=[]).push(listener);},scrollTo:(...to)=>{page.scrolls.push(to);}};
   Object.defineProperty(window,'sessionStorage',{get(){if(blocked)throw new Error('SecurityError');return sessionStorage;}});
   let localReads=0; // counted, because the controller catches whatever a storage accessor throws
   Object.defineProperty(window,'localStorage',{get(){localReads++;throw new Error('SecurityError');}});
-  const originals=Object.fromEntries(['document','window','navigator','setTimeout','performance'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  const originals=Object.fromEntries(['document','window','navigator','setTimeout','performance','confirm'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   const createObjectURL=URL.createObjectURL,revokeObjectURL=URL.revokeObjectURL,nativeTimeout=globalThis.setTimeout;
   const define=(name,value)=>Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});
   define('document',page.document);define('window',window);
   define('navigator',{clipboard:{writeText:async text=>{page.clipboard.push(text);}}});
+  define('confirm',message=>{page.asked.push(message);return page.answer;});
   define('performance',{getEntriesByType:type=>type==='navigation'?[{type:navigation}]:[]});
   define('setTimeout',(callback,ms,...args)=>{const timer=nativeTimeout(callback,ms,...args);timer.unref?.();return timer;});
   URL.createObjectURL=blob=>{page.downloads.push(blob);return 'blob:fixture-'+page.downloads.length;};
@@ -304,22 +337,25 @@ async function openPage(t,{stored={},failing=[],blocked=false,readFails=false,
   });
   await import(`../web/stage1-app.mjs?page=${++scenario}`);
   const $=id=>page.document.getElementById(id);
-  const fire=async(type,target)=>{for(const listener of page.listeners[type]??[])await listener({target});for(let i=0;i<5;i++)await Promise.resolve();};
+  const fire=async(type,target,event)=>{for(const listener of page.listeners[type]??[])await listener({target,...event});for(let i=0;i<5;i++)await Promise.resolve();};
   const type=(id,value)=>{$(id).value=value;return fire('input',$(id));};
   const choose=id=>{$(id).checked=true;return fire('change',$(id));};
   const select=(id,value)=>{$(id).value=value;return fire('change',$(id));};
   const click=id=>fire('click',$(id));
+  // A click on a link; true when the page moved there itself instead of following the href.
+  const follow=async(id,keys)=>{let kept=false;await fire('click',$(id),{...keys,preventDefault:()=>{kept=true;}});return kept;};
   // The browser's pageshow (after load, and on a back/forward visit).
   const pageshow=persisted=>{for(const listener of page.windowListeners.pageshow??[])listener({persisted});};
-  // 파일 불러오기 for `target` with a file whose text is `text`.
+  // 파일 불러오기 for `target` with a file that holds `text` (as UTF-8) or these bytes.
   const importText=async(target,text,name='file.md')=>{
     const button=new FakeElement(page,'button');button.dataset.importTarget=target;
     await fire('click',button);
-    $('text-file').files=[{name,size:text.length,text:async()=>text}];
+    const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
+    $('text-file').files=[{name,size:bytes.length,arrayBuffer:async()=>bytes.buffer}];
     await fire('change',$('text-file'));
     for(let i=0;i<20;i++)await Promise.resolve();
   };
-  return {...page,storage,$,fire,type,choose,select,click,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))};
+  return Object.assign(page,{storage,$,fire,type,choose,select,click,follow,pageshow,importText,saved:()=>JSON.parse(storage.get(KEY))});
 }
 /** The option values of an agent's model select. */
 const modelOptions=(page,id)=>page.$('model-choice-'+id).children.map(option=>option.value);
@@ -787,6 +823,54 @@ test('an imported file with CRLF or CR line ends is kept as the field shows it (
   assert.equal(page.$('next-steps-done').hidden,false,'no hidden CR made the settings differ');
   const files=buildStage1Files(page.saved());
   assert.doesNotMatch(files.find(item=>item.path==='앱/.workflow/agents/A.md').content,/\r/);
+});
+
+test('an imported file replaces the text as an edit that Undo takes back, or only after a question; a file that is not UTF-8 changes nothing',async t=>{
+  const page=await openPage(t),field=page.$('project-context'),toast=()=>page.$('toast').textContent;
+  await page.type('project-context','적은 글');
+  await page.importText('project-context','새 글','new.md');
+  assert.deepEqual([field.value,page.saved().project.context,page.edits,page.asked],['새 글','새 글',[['project-context','적은 글']],[]]);
+  assert.equal(toast(),'new.md 내용을 불러왔습니다. 실행 취소하면 전에 적은 글로 돌아갑니다.');
+  // EUC-KR 한글, and UTF-16 with its mark: read as UTF-8 they would fill the field with broken letters.
+  for(const bytes of [[0xc7,0xd1,0xb1,0xdb],[0xff,0xfe,0x5c,0xd5,0x00,0xae]]){
+    await page.importText('project-context',new Uint8Array(bytes),'old.txt');
+    assert.equal(toast(),'UTF-8 파일이 아니라 글자가 깨집니다. UTF-8로 다시 저장해 골라 주세요.');
+    assert.deepEqual([field.value,page.edits.length],['새 글',1]);
+  }
+  // Over 500 lines the browser would take seconds to insert them, so the text is set at once, after a question.
+  const long='- 줄\n'.repeat(500);
+  page.answer=false;await page.importText('project-context',long,'long.md');
+  assert.deepEqual([field.value,page.saved().project.context,page.edits.length],['새 글','새 글',1]);
+  assert.deepEqual(page.asked,['지금 적힌 글을 long.md 내용으로 바꿀까요? 실행 취소로 되돌릴 수 없습니다.']);
+  page.answer=true;await page.importText('project-context',long,'long.md');
+  assert.deepEqual([field.value,page.saved().project.context,page.edits.length,page.asked.length],[long,long,1,2]);
+  assert.equal(toast(),'long.md 내용을 불러왔습니다.');
+  // An empty field has nothing to lose, and an empty file empties the field.
+  await page.importText('role-doc-A',long);assert.deepEqual([page.asked.length,page.saved().agents.A.roleDocument],[2,long]);
+  await page.importText('project-context','');assert.deepEqual([field.value,page.saved().project.context,page.edits.at(-1)],['','',['project-context',long]]);
+  // A browser without that edit: asked for short files too.
+  const plain=await openPage(t,{undo:false});
+  await plain.importText('project-context','하나');assert.deepEqual([plain.saved().project.context,plain.asked.length],['하나',0]);
+  plain.answer=false;await plain.importText('project-context','둘');assert.deepEqual([plain.saved().project.context,plain.$('project-context').value,plain.asked.length],['하나','하나',1]);
+});
+
+test('the brand goes to the top and the line under 04 to ZIP 다운로드, both without leaving the page or a #name in the address',async t=>{
+  const page=await openPage(t);
+  assert.match(html,/<a class="brand" id="brand" href="#top" aria-label="Workflow Studio \(가제\), 맨 위로">/);
+  assert.equal(await page.follow('brand'),true);assert.deepEqual(page.scrolls,[[0,0]]);
+  assert.equal(await page.follow('brand',{metaKey:true}),false,'with a modifier key it opens as a link does');
+  await page.choose('os-macos');await page.type('project-name','my-app');await page.choose('mode-custom');await page.choose('count-1');await page.type('role-name-A','A');await page.type('role-doc-A','문서');
+  assert.equal(page.$('step-ask').textContent,'A 담당의 창에 할 일을 적으면 시작합니다.','one agent has nobody to pass text to');
+  assert.equal(page.$('agents-done').hidden,true);
+  await page.select('cli-A','claude');
+  assert.equal(page.$('agents-done').hidden,false,'all four steps are done');
+  assert.equal(await page.follow('go-download'),true);assert.equal(page.document.activeElement,page.$('download-zip'));
+  await page.type('project-name','');assert.equal(page.$('agents-done').hidden,true);
+  const rest=' 담당끼리는 이어져 있지 않으니, 넘길 말은 복사해 받을 담당의 창에 붙여 넣으세요.';
+  await page.choose('count-2');assert.equal(page.$('step-ask').textContent,'맡길 담당의 창에 할 일을 적으면 시작합니다.'+rest);
+  // Every template begins with A.
+  await page.choose('mode-template');const radio=(function find(node){return node.id==='template-1'?node:(node.children??[]).map(find).find(Boolean);})(page.$('template-options'));
+  radio.checked=true;await page.fire('change',radio);assert.equal(page.$('step-ask').textContent,'A 담당의 창에 할 일을 적으면 시작합니다.'+rest);
 });
 
 test('a Claude Code alias left under Codex is said under the model field; the Windows guide also names the address bar',async t=>{
