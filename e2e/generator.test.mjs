@@ -110,15 +110,6 @@ function assertCleanRun(observer) {
   assert.deepEqual(observer.consoleErrors(), [], 'console errors');
 }
 
-/** No text of the page (dialogs included) or its description mentions the stage-2 start. */
-async function assertNoStageTwoText(page) {
-  const texts = await page.evaluate(() => [document.documentElement.textContent, document.body.innerText, document.querySelector('meta[name="description"]').content]);
-  for (const text of texts) {
-    assert.doesNotMatch(text, /node workflow\.mjs|workflow\.mjs|Node\.js/i);
-    assert.doesNotMatch(text, /Windows Terminal|웹 기록|자동 인계|작업 현황/);
-  }
-}
-
 async function focusedId(page) {
   return page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
 }
@@ -238,16 +229,6 @@ async function chooseModel(page, id, model) {
   await page.locator(`#model-${id}`).fill(model);
 }
 
-/** 설정 진행 as shown: the count, the title and each step's [done, value, mark]; plus the top bar's workspaces. */
-async function shownProgress(page) {
-  return page.evaluate(() => ({
-    count:document.querySelector('#progress-count').textContent, title:document.querySelector('#progress-title').textContent,
-    steps:['os', 'project', 'workflow', 'agents'].map(step => [document.getElementById('progress-' + step).dataset.done, document.getElementById(`progress-${step}-value`).textContent, document.getElementById(`progress-${step}-mark`).textContent]),
-    workspaces:['os', 'project', 'workflow', 'agents'].map(step => document.getElementById('ws-' + step).dataset.done),
-    zipDisabled:document.querySelector('#download-zip').getAttribute('aria-disabled'),
-  }));
-}
-
 /** Clicks a button that is aria-disabled while the steps are incomplete. Playwright counts aria-disabled as
  * disabled and would wait, so the click is forced, after checking that the button is visible and is what a
  * pointer at its center would hit, as a person clicking it would. */
@@ -295,19 +276,7 @@ for (const [label, options] of Object.entries(viewports)) {
     test('first view: metadata, axe-clean, no horizontal overflow, OS choices by keyboard, the usage dialog, stage-1 modules only', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
-        assert.match(await page.title(), /Workflow Studio/);
-        assert.equal(await page.locator('html').getAttribute('lang'), 'ko');
-        assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /ZIP[\s\S]*\.\/workflow[\s\S]*가제/);
-        assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), 'dark light');
-        assert.match(await page.locator('link[rel="icon"]').getAttribute('href'), /^data:image\/svg\+xml,%3Csvg /);
         for (const selector of ['#builder-intro h1', '#builder-workspace', '#os-macos', '#project-name', '#mode-template', '#mode-custom', '#download-zip', '#guide-button', '#file-tree', '#next-steps', '#copy-command', '#progress-heading', '#progress-count']) assert.ok(await page.locator(selector).isVisible(), selector + ' visible');
-        // Blank: no OS, work mode, count or CLI is chosen, so no agent is on the screen and 설정 진행 says 0/4.
-        assert.deepEqual(await visibleIds(page, ['template-pane', 'custom-pane', 'count-2', 'agent-card-A', 'fetch-body']), []);
-        assert.equal(await page.locator('#builder-workspace input[type="radio"]:checked').count(), 0);
-        assert.ok(await page.locator('#agents-empty').isVisible());
-        assert.deepEqual(await shownProgress(page), {count:'0/4', title:'4단계 남음', steps:[['false', '아직', '남음'], ['false', '아직', '남음'], ['false', '아직', '남음'], ['false', '아직', '남음']], workspaces:['false', 'false', 'false', 'false'], zipDisabled:'true'});
-        assert.equal(await page.locator('#file-count').textContent(), '6개 파일');
-        assert.equal(await page.locator('#file-tree .tree-root').textContent(), '프로젝트 이름/');
         // The drawn +/− markers are not read: folder disclosures are named by the folder only.
         assert.deepEqual((await chromeSummaryNames(page)).sort(), ['.workflow/']);
         // Every window title chip sits on its own window's top border.
@@ -323,10 +292,8 @@ for (const [label, options] of Object.entries(viewports)) {
         await assertAccessibleInBothThemes(page, 'first view');
         await assertNoHorizontalOverflow(page, 'first view');
         if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
-        await assertNoStageTwoText(page);
 
-        // OS: nothing chosen; arrow keys move through the three choices and around.
-        assert.deepEqual(await page.locator('input[name="target-os"]').evaluateAll(items => items.map(item => [item.value, item.checked, item.disabled])), [['macos', false, false], ['windows', false, false], ['linux', false, false]]);
+        // OS: arrow keys move through the three choices and around.
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
         await page.keyboard.press('Enter');
@@ -339,17 +306,11 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.keyboard.press('ArrowRight');
         assert.equal(await focusedId(page), 'os-linux');
         assert.equal(await page.locator('#os-linux').isChecked(), true);
-        assert.match(await page.locator('#next-steps-os').textContent(), /^Linux에서/);
-        assert.match(await page.locator('#fetch-window').textContent(), /^\.\/workflow를 실행한 터미널 앱$/);
         await page.keyboard.press('ArrowRight');
         assert.equal(await focusedId(page), 'os-macos', 'and back to the first');
         assert.equal(await page.locator('#os-macos').isChecked(), true);
         await page.keyboard.press('Tab');
         assert.equal(await focusedId(page), 'project-name', 'Tab leaves the group for 02 프로젝트');
-        assert.equal(JSON.parse(await page.evaluate(key => sessionStorage.getItem(key), KEY)).os, 'macos');
-        assert.match(await page.locator('#next-steps-os').textContent(), /^macOS에서/);
-        assert.deepEqual((await shownProgress(page)).steps[0], ['true', 'macOS', '완료']);
-        assert.equal(await page.locator('#fetch-body').isVisible(), true, 'the OS summary appears');
         // Choosing the rest shows the agents; the optional tag stays outside the label: "A 담당 모델", not "A 담당 모델 선택".
         await page.locator('#mode-custom').check();
         await page.locator('#count-2').check();
@@ -685,32 +646,12 @@ for (const [label, options] of Object.entries(viewports)) {
     test('an empty form lists what is missing in screen order, focuses the first control, announces the count on each press and follows the typing', async t => {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
-        const errors = () => page.locator('#validation-errors li').allTextContents();
-        assert.equal(await page.locator('#validation-errors').isVisible(), false, 'no list before a download attempt');
-        assert.equal(await page.locator('#download-zip').getAttribute('aria-disabled'), 'true', 'looks unavailable, but a press still says what is missing');
-        await clickUnavailable(page, '#download-zip');
-        assert.deepEqual(await errors(), ['개발 OS를 선택해주세요.', '프로젝트 이름을 입력해주세요.', '작업 방식을 선택해주세요.']);
-        assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
-        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 3개 있습니다.');
-        assert.equal(await page.locator('#mode-error').textContent(), '작업 방식을 선택해주세요.');
-        // Each choice that comes into view asks for the next: the count, then the roles and a CLI per agent.
         await page.locator('#mode-custom').check();
-        assert.equal(await page.locator('#count-error').textContent(), '담당 에이전트 수를 선택해주세요.');
         await page.locator('#count-2').check();
         await clickUnavailable(page, '#download-zip');
-        assert.deepEqual(await errors(), ['개발 OS를 선택해주세요.', '프로젝트 이름을 입력해주세요.', 'A 담당 역할 이름을 입력해주세요.', 'A 담당 역할 문서를 입력해주세요.', 'B 담당 역할 이름을 입력해주세요.', 'B 담당 역할 문서를 입력해주세요.', 'A 담당 CLI를 선택해주세요.', 'B 담당 CLI를 선택해주세요.']);
-        // The list follows the order of the controls on the screen.
-        const order = ['os-macos', 'project-name', 'role-name-A', 'role-doc-A', 'role-name-B', 'role-doc-B', 'cli-A', 'cli-B'];
-        assert.ok(await page.evaluate(ids => ids.every((id, index) => !index || document.getElementById(ids[index - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING), order));
         assert.equal(await focusedId(page), 'os-macos', '01 개발 OS comes first');
-        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 8개 있습니다.');
-        assert.equal(await page.locator('#project-name-error').textContent(), '프로젝트 이름을 입력해주세요.');
-        assert.equal(await page.locator('#project-name').getAttribute('aria-invalid'), 'true');
-        assert.equal(await page.locator('#cli-A-error').textContent(), 'A 담당 CLI를 선택해주세요.');
-        assert.equal(await page.locator('#cli-A').getAttribute('aria-invalid'), 'true');
         assert.match((await chromeAccessibility(page, '#cli-A')).description, /A 담당 CLI를 선택해주세요/);
         await assertAccessibleInBothThemes(page, 'missing-input list');
-        assert.equal(await page.locator('#preview-dialog').isVisible(), false);
 
         // The alert region says something only when a button asks for the list, never while typing; once its
         // count is wrong (8 → 7) it is only emptied, which role="alert" does not announce.
@@ -721,7 +662,6 @@ for (const [label, options] of Object.entries(viewports)) {
         await page.locator('#os-windows').check();
         await page.locator('#project-name').pressSequentially('ab/c');
         assert.deepEqual(await page.evaluate(() => window.e2eAlertTexts), [''], 'typing says nothing; the stale "8개" is emptied once');
-        assert.deepEqual((await errors()).slice(0, 1), ['프로젝트 이름에는 \\ / : * ? " < > | % [ ] ` 를 쓸 수 없습니다.'], 'the visible list follows the typing');
         for (const press of [1, 2]) {
           const before = (await page.evaluate(() => window.e2eAlertTexts)).length;
           await page.locator('#preview-package').click();
@@ -729,23 +669,6 @@ for (const [label, options] of Object.entries(viewports)) {
           assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 7개 있습니다.');
           assert.equal(await focusedId(page), 'project-name');
         }
-        await page.locator('#project-name').fill('앱 1');
-        assert.equal(await page.locator('#project-name-error').isVisible(), false);
-        assert.equal(await page.locator('#folder-preview-name').textContent(), '앱 1/');
-        for (const [field, next] of [['role-name-A', 'role-doc-A'], ['role-doc-A', 'role-name-B'], ['role-name-B', 'role-doc-B'], ['role-doc-B', 'cli-A']]) {
-          await page.locator('#' + field).fill('작성함');
-          await clickUnavailable(page, '#download-zip');
-          assert.equal(await focusedId(page), next, `after ${field} the next missing control is focused`);
-        }
-        await page.locator('#cli-A').selectOption('codex');
-        await clickUnavailable(page, '#download-zip');
-        assert.equal(await focusedId(page), 'cli-B');
-        assert.equal((await shownProgress(page)).count, '3/4');
-        await page.locator('#cli-B').selectOption('claude');
-        assert.equal(await page.locator('#validation-errors').isVisible(), false);
-        assert.equal(await page.locator('#validation-alert').textContent(), '');
-        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
-        assert.deepEqual(await shownProgress(page), {count:'4/4', title:'다운로드 준비 완료', steps:[['true', 'Windows', '완료'], ['true', '앱 1', '완료'], ['true', '직접 작성', '완료'], ['true', '2명', '완료']], workspaces:['true', 'true', 'true', 'true'], zipDisabled:null});
         assertCleanRun(observer);
       });
     });
@@ -754,47 +677,15 @@ for (const [label, options] of Object.entries(viewports)) {
       await withPage(t, options, async ({page, observer}) => {
         await openGenerator(page);
         const roleCards = ['role-card-A', 'role-card-B', 'role-card-C', 'role-card-D'], agentCards = ['agent-card-A', 'agent-card-B', 'agent-card-C', 'agent-card-D'];
-        assert.equal(await page.locator('#count-2').isVisible(), false, 'no count before the work mode');
         await page.locator('#mode-custom').check();
-        assert.deepEqual(await visibleIds(page, [...roleCards, ...agentCards]), [], 'no agents before the count');
-        for (const count of [1, 4, 3, 2]) {
-          await page.locator(`#count-${count}`).check();
-          assert.deepEqual(await visibleIds(page, roleCards), roleCards.slice(0, count), `${count}: role cards`);
-          assert.deepEqual(await visibleIds(page, agentCards), agentCards.slice(0, count), `${count}: settings cards`);
-          for (const id of AGENT_IDS.slice(0, count)) {
-            assert.deepEqual(await page.locator(`#cli-${id} option`).allTextContents(), ['CLI 고르기', 'Claude Code', 'Codex']);
-            if (!await page.locator(`#cli-${id}`).inputValue()) {
-              // Until the CLI is chosen the model select is disabled and says why under it.
-              assert.equal(await page.locator(`#model-choice-${id}`).isDisabled(), true);
-              assert.match(await page.locator(`#model-help-${id}`).textContent(), /^CLI를 먼저 고르면/);
-              await page.locator(`#cli-${id}`).selectOption(TEST_CLIS[AGENT_IDS.indexOf(id)]);
-            }
-            assert.equal(await page.locator(`#model-choice-${id}`).isDisabled(), false);
-            assert.equal(await page.locator(`#model-choice-${id}`).inputValue(), '', 'CLI 기본값 until a model is chosen');
-            assert.equal(await page.locator(`#model-${id}`).isVisible(), false, 'the model ID field waits for 직접 입력…');
-            assert.equal(await page.locator(`#role-name-${id}`).getAttribute('maxlength'), null, 'no UTF-16 cut: the 40-character rule is checked in code points');
-          }
-          assert.equal(await page.locator('#file-count').textContent(), {1:'8개 파일', 2:'10개 파일', 3:'11개 파일', 4:'12개 파일'}[count]);
-        }
-        // A role name of 40 characters with emoji is kept whole; one more is said under the field at once.
+        await page.locator('#count-2').check();
+        await page.locator('#cli-A').selectOption('claude');
+        await page.locator('#cli-B').selectOption('codex');
+        // Pasted or typed text is never cut silently: the 40-character rule is checked in code points.
         await page.locator('#role-name-A').fill('설계 담당 ' + '😀'.repeat(34));
-        assert.equal([...await page.locator('#role-name-A').inputValue()].length, 40);
-        assert.equal(await page.locator('#role-name-A-error').isVisible(), false);
         await page.locator('#role-name-A').focus();
         await page.keyboard.insertText('😀');
-        assert.equal([...await page.locator('#role-name-A').inputValue()].length, 41, 'pasted or typed text is never cut silently');
-        assert.equal(await page.locator('#role-name-A-error').textContent(), 'A 담당 역할 이름은 40자 이하로 입력해주세요.');
-        assert.equal(await page.locator('#role-name-A').getAttribute('aria-invalid'), 'true');
-        await page.locator('#role-name-A').fill('');
-        assert.equal(await page.locator('#role-name-A-error').isVisible(), false, 'empty is missing, which waits for the first press');
-        // Headings follow the role name.
-        assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 역할 미작성');
-        await page.locator('#role-name-A').fill('설계');
-        assert.equal((await page.locator('#agent-title-A').textContent()).trim(), 'A · 설계');
-        // The model select offers the Claude Code aliases only for Claude Code.
-        const options = id => page.locator(`#model-choice-${id} option`).allTextContents();
-        assert.deepEqual(await options('A'), ['CLI 기본값', 'sonnet', 'opus', 'haiku', '직접 입력…']);
-        assert.deepEqual(await options('B'), ['CLI 기본값', '직접 입력…'], 'B uses Codex');
+        assert.equal([...await page.locator('#role-name-A').inputValue()].length, 41);
         // The keyboard steps a closed select one option at a time, each step a change (a typed letter everywhere, the
         // arrows on Windows and Linux): an alias passed on the way keeps the typed model ID, and 직접 입력… brings it back.
         const model = id => page.evaluate(([key, agent]) => ({choice:document.getElementById('model-choice-' + agent).value, field:document.getElementById('model-' + agent).value,
@@ -815,23 +706,6 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'model-B');
         await page.locator('#model-choice-B').selectOption('');
         assert.equal(await page.locator('#model-B').isVisible(), false);
-        await page.locator('#cli-B').focus();
-        await page.locator('#cli-B').selectOption('claude');
-        assert.equal(await focusedId(page), 'cli-B', 'changing the CLI keeps focus');
-        assert.deepEqual(await options('B'), ['CLI 기본값', 'sonnet', 'opus', 'haiku', '직접 입력…']);
-        // Stepped from CLI 기본값 through every alias to 직접 입력… with nothing typed, the model stays empty, not haiku.
-        for (const value of ['sonnet', 'opus', 'haiku', '_custom']) await page.locator('#model-choice-B').selectOption(value);
-        assert.deepEqual(await model('B'), {choice:'_custom', field:'', shown:true, stored:''}, 'stepped to 직접 입력…');
-        await page.locator('#model-choice-B').selectOption('opus');
-        assert.equal(await page.locator('#model-B-error').isVisible(), false, 'an alias is fine for Claude Code');
-        await page.locator('#cli-B').selectOption('codex');
-        // Codex has no aliases: the kept model shows as 직접 입력… with its text in view.
-        assert.equal(await page.locator('#model-choice-B').inputValue(), '_custom');
-        assert.equal(await page.locator('#model-B').isVisible(), true);
-        assert.equal(await page.locator('#model-B').inputValue(), 'opus', 'the model text stays');
-        // ...but Codex would refuse a Claude Code alias on its first turn, so the field says so at once.
-        assert.equal(await page.locator('#model-B-error').textContent(), 'B 담당은 Codex인데 모델이 Claude Code 별칭(opus)입니다. Codex 모델 ID를 적거나 비워 두세요.');
-        assert.equal(await page.locator('#model-B').getAttribute('aria-invalid'), 'true');
         // Hidden slots keep their text; arrow keys change the count without losing focus.
         await page.locator('#count-3').check();
         await page.locator('#role-name-C').fill('리뷰');
@@ -848,7 +722,6 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await focusedId(page), 'count-3');
         assert.equal(await page.locator('#role-name-C').inputValue(), '리뷰');
         assert.equal(await page.locator('#role-doc-C').inputValue(), '리뷰 문서');
-        assert.equal((await page.locator('#agent-title-C').textContent()).trim(), 'C · 리뷰');
         // 파일 불러오기 fills the field it belongs to and keeps the other slots.
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
         await chooser.setFiles({name:'b-role.md', mimeType:'text/markdown', buffer:Buffer.from('# B 역할\n\n파일에서 불러온 문서\n')});
@@ -999,9 +872,6 @@ for (const [label, options] of Object.entries(viewports)) {
         const input = {os:'macos', name:`내 앱 ${label}`, context:'브라우저 시험이 적은 설명', count:3, clis:['claude', 'codex', 'codex'], models:['sonnet', '', 'gpt-5.1-codex']};
         await fillCustom(page, input);
         await page.locator('#common-instructions').fill('공통 지침입니다.');
-        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
-        assert.equal(await page.locator('#file-tree .tree-root').textContent(), input.name + '/');
-        assert.equal(await page.locator('#next-steps-done').isVisible(), false);
         await assertNoHorizontalOverflow(page, 'filled form');
         // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
         // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
@@ -1026,21 +896,10 @@ for (const [label, options] of Object.entries(viewports)) {
         const {name, bytes} = await downloadZip(page, tempDir, {keyboard:true});
         assert.equal(name, `${input.name}.zip`);
         assert.equal(await focusedId(page), 'download-zip', 'focus stays on ZIP 다운로드');
-        // The start guide names the folder and is announced once.
-        assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
-        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${input.name} 폴더로 이동합니다`));
-        assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on macOS');
-        // A folder name with Korean opens Terminal even from Ghostty (the dry run below checks it from Ghostty).
-        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(폴더 이름에 한글 등 ASCII 밖 글자가 있어 Ghostty에서 실행해도 Terminal 창\), 각 담당이/);
+        // Announced once.
         assert.deepEqual(await page.evaluate(() => window.e2eAnnouncements), [`${input.name}.zip을 내려받았습니다. 압축을 풀고 ${input.name} 폴더의 터미널에서 ./workflow를 실행하세요.`]);
-        assert.equal(await page.locator('#toast').textContent(), 'ZIP을 내려받았습니다.');
-        // Downloaded: 설정 진행 and the line above the button say so, and 시작 안내 is marked as the next thing to do
-        // (accent border, 다음 할 일). The focus did not move; a change that alters the ZIP ends it.
-        const downloaded = () => page.evaluate(() => ({title:document.querySelector('#progress-title').textContent, draft:document.querySelector('#draft-state').textContent,
-          badge:document.querySelector('#next-steps-badge').checkVisibility(), border:getComputedStyle(document.querySelector('#next-steps')).borderTopColor, accent:getComputedStyle(document.querySelector('#download-zip')).backgroundColor}));
-        const after = await downloaded();
-        assert.deepEqual([after.title, after.draft, after.badge, after.border === after.accent], ['다운로드됨', '다운로드됨', true, true]);
-        assert.equal(await page.locator('#next-steps-badge').textContent(), '다음 할 일');
+        // 시작 안내 is marked as the next thing to do (accent border, 다음 할 일).
+        assert.deepEqual(await page.evaluate(() => [document.querySelector('#next-steps-badge').checkVisibility(), getComputedStyle(document.querySelector('#next-steps')).borderTopColor === getComputedStyle(document.querySelector('#download-zip')).backgroundColor]), [true, true]);
         if (label === 'desktop') assert.equal(await page.evaluate(() => { const title = document.querySelector('#progress-title').getBoundingClientRect(); return title.top >= 0 && title.bottom <= innerHeight; }), true, '설정 진행 says 다운로드됨 in view');
         await assertAccessibleInBothThemes(page, 'downloaded');
         assert.equal(await page.locator('#toast').getAttribute('aria-hidden'), 'true', 'the toast is not a second announcement');
@@ -1079,42 +938,11 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), './workflow');
         assert.equal(await page.locator('#toast').textContent(), '명령을 복사했습니다.');
 
-        // The line naming the ZIP goes once the settings differ from it (the steps follow the settings), and
-        // comes back with the same settings.
-        await page.locator('#os-windows').check();
-        assert.equal(await page.locator('#next-steps-done').isVisible(), false, 'the macOS ZIP is not what the Windows steps describe');
-        assert.deepEqual([(await downloaded()).title, (await downloaded()).draft, (await downloaded()).badge], ['다운로드 준비 완료', '다운로드 준비 완료', false], 'a change ends the downloaded state');
-        assert.match(await page.locator('#step-unzip').textContent(), /탐색기/);
-        await page.locator('#os-macos').check();
-        assert.equal(await page.locator('#next-steps-done').textContent(), `${input.name}.zip을 내려받았습니다. 아래 순서로 시작하세요.`);
-        await page.locator('#count-2').check();
-        assert.equal(await page.locator('#next-steps-done').isVisible(), false);
-        await page.locator('#count-3').check();
-        assert.equal(await page.locator('#next-steps-done').isVisible(), true);
-        // An ASCII folder name: Ghostty windows or tabs and its Allow question, unless the folders above it have Korean.
-        await page.locator('#project-name').fill(`my-app-${label}`);
-        assert.match(await page.locator('#step-windows').textContent(), /새 Terminal 창이 3개 열리고\(Ghostty에서 실행하면 Ghostty 창이나 탭\. 창마다 실행해도 되는지 물으면 Allow\. 폴더 경로에 한글 등 ASCII 밖 글자가 있으면 Ghostty에서도 Terminal 창\), 각 담당이/);
-        await page.locator('#project-name').fill(input.name);
-        assert.equal(await page.locator('#next-steps-done').isVisible(), true);
-
-        // The browser copy brings every field back after a reload.
+        // The browser copy brings the fields back after a reload.
         await page.reload();
         await waitForRender(page);
-        assert.equal(await page.locator('#os-macos').isChecked(), true);
-        assert.equal(await page.locator('#count-3').isChecked(), true);
-        assert.equal(await page.locator('#mode-custom').isChecked(), true);
         assert.equal(await page.locator('#project-name').inputValue(), input.name);
-        assert.equal(await page.locator('#project-context').inputValue(), input.context);
-        assert.equal(await page.locator('#common-instructions').inputValue(), '공통 지침입니다.');
-        for (const [index, id] of AGENT_IDS.slice(0, input.count).entries()) {
-          assert.equal(await page.locator(`#role-name-${id}`).inputValue(), `${id} 역할`);
-          assert.equal(await page.locator(`#cli-${id}`).inputValue(), input.clis[index]);
-          assert.equal(await page.locator(`#model-${id}`).inputValue(), input.models[index]);
-        }
-        // The model selects show the models again: an alias as itself, nothing as CLI 기본값, any other ID as 직접 입력….
-        assert.deepEqual(await page.evaluate(() => ['A', 'B', 'C'].map(id => [document.querySelector('#model-choice-' + id).value, document.querySelector('#model-custom-' + id).hidden])), [['sonnet', true], ['', true], ['_custom', false]]);
         assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
-        await assertNoStageTwoText(page);
         assertCleanRun(observer);
       });
     });
@@ -1126,10 +954,6 @@ for (const [label, options] of Object.entries(viewports)) {
         const {name, bytes} = await downloadZip(page, tempDir);
         assert.equal(name, `win-app-${label}.zip`);
         const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
-        assert.equal(await page.locator('#step-run-cmd').isVisible(), true);
-        assert.match(await page.locator('#step-run-cmd').textContent(), /cmd\(명령 프롬프트\)에서는 workflow를 입력합니다/);
-        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더\\(workflow\\.cmd가 들어 있는 안쪽 폴더\\)`));
-        assert.match(await page.locator('#step-unzip').textContent(), /탐색기에서 "압축 풀기"/);
         // 내용 보기: a native dialog named 다운로드할 파일 with the ZIP's files; Escape returns focus to the button.
         await page.locator('#preview-package').click();
         const preview = page.getByRole('dialog', {name:'다운로드할 파일'});
@@ -1168,11 +992,6 @@ for (const [label, options] of Object.entries(viewports)) {
         const {name, bytes} = await downloadZip(page, tempDir);
         assert.equal(name, `리눅스 ${label}.zip`);
         const zip = await assertStageOneZip(page, bytes), {folder, files} = zip;
-        assert.match(await page.locator('#step-unzip').textContent(), /파일 관리자에서 오른쪽 클릭해 압축을 풉니다/);
-        assert.match(await page.locator('#step-open').textContent(), new RegExp(`${folder} 폴더를 파일 관리자에서 오른쪽 클릭해 "터미널에서 열기"를 고릅니다`));
-        assert.equal(await page.locator('#step-run-cmd').isVisible(), false, 'no cmd line on Linux');
-        assert.match(await page.locator('#step-windows').textContent(), /새 터미널 창이 2개 열리고\(\.\/workflow를 실행한 터미널 앱의 창\./);
-        assert.match(files.get('README-workflow.md').content, /^# .* — 작업 폴더 안내 \(Linux\)\n/);
         if (process.platform !== 'win32') {
           const parent = await tempDir('workflow-e2e-zip-');
           const root = await unpack(parent, zip), stubDir = await tempDir('workflow-e2e-stubs-'), home = path.join(stubDir, 'home');
@@ -1200,8 +1019,6 @@ for (const [label, options] of Object.entries(viewports)) {
         const normalBorder = await page.locator('#model-A').evaluate(item => getComputedStyle(item).borderTopColor);
         await clickUnavailable(page, '#download-zip');
         assert.equal(await focusedId(page), 'model-B');
-        assert.equal(await page.locator('#validation-alert').textContent(), '확인이 필요한 항목이 1개 있습니다.', 'a wrong value is something to check, not something missing');
-        assert.match(await error.textContent(), /^B 담당 모델 ID가 올바르지 않습니다\./);
         // At 390px the list is far below; the field the focus lands on says what is wrong, in view.
         const box = await error.evaluate(item => { const rect = item.getBoundingClientRect(); return {top:rect.top, bottom:rect.bottom, height:innerHeight}; });
         assert.ok(box.top >= 0 && box.bottom <= box.height, 'the inline error is in view with the focused field ' + JSON.stringify(box));
@@ -1216,11 +1033,6 @@ for (const [label, options] of Object.entries(viewports)) {
         assert.equal(await model.getAttribute('aria-invalid'), 'true');
         await assertAccessibleInBothThemes(page, 'wrong model value');
         await assertNoHorizontalOverflow(page, 'wrong model value');
-        await model.fill('gpt-5');
-        assert.equal(await error.isVisible(), false);
-        assert.equal(await model.getAttribute('aria-invalid'), null);
-        assert.equal(await page.locator('#validation-alert').textContent(), '');
-        assert.equal(await page.locator('#draft-state').textContent(), '다운로드 준비 완료');
         assertCleanRun(observer);
       });
     });

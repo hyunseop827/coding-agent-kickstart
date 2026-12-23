@@ -234,6 +234,7 @@ test('the page loads only theme.js, its stylesheet and stage1-app.mjs, inside th
   }
   assert.match(description,/\.\/workflow/);
   assert.match(description,/가제/);
+  assert.match(html,/<title>[^<]*Workflow Studio[^<]*<\/title>/);assert.ok(html.includes('<meta name="color-scheme" content="dark light">'));
   const guide=/<dialog id="guide-dialog"[\s\S]*?<\/dialog>/.exec(html)[0];
   assert.match(guide,/<pre>\.\/workflow<\/pre>/);
   assert.match(guide,/cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/);
@@ -370,6 +371,7 @@ test('a first visit opens blank without writing: nothing is chosen, 설정 진�
   assert.equal(page.$('agents-empty').textContent,'작업 방식을 고르면 담당이 표시됩니다.');
   assert.match(page.$('step-windows').textContent,/^새 창이 담당 에이전트 수만큼 열리고, /,'no agent yet: the start guide counts by 담당 에이전트 수');
   assert.equal(page.$('file-count').textContent,'6개 파일','no agent yet: no agent documents, menu or CLAUDE.md');
+  assert.equal(page.$('file-tree').children[0].textContent,'프로젝트 이름/');
   assert.equal(page.$('draft-state').textContent,'작성 중');
   assert.equal(page.$('validation-errors').hidden,true,'the list waits for the first download attempt');
   assert.deepEqual(progress(page),{count:'0/4',title:'4단계 남음',donut:'0',panel:'0',zipDisabled:'true',
