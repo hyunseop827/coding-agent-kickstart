@@ -176,6 +176,8 @@ details[open]>summary::before{content:"\f078";content:"\f078"/"";color:var(--acc
 .os-card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:120px auto;gap:10px 9px;align-items:center;padding:9px 12px 11px;border:2px solid var(--line);border-radius:12px;background:var(--card);font-size:14px;font-weight:600;line-height:1.4;cursor:pointer;min-width:0}
 .os-card::before{content:"";grid-column:1/-1;align-self:stretch;margin:0 -3px;border-radius:8px;background:radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--glow) 22%,transparent),transparent 62%),var(--tile)}
 .os-card::after{content:"";position:absolute;width:var(--art-w);height:var(--art-h);left:calc(50% - var(--art-w) / 2);top:calc(69px - var(--art-h) / 2)}
+/* The pictures are backgrounds, which a browser leaves out when printing unless told otherwise. */
+.os-card::after,.brand-logo::before{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .os-card:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 label:has(#os-macos){--glow:var(--pixel-mauve);--art-w:75px;--art-h:80px}
 label:has(#os-windows){--glow:var(--pixel-blue);--art-w:75px;--art-h:75px}
