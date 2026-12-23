@@ -44,7 +44,7 @@ function claudeAgentCalls(sessions) {
       let meta = null; try { meta = JSON.parse(fs.readFileSync(path.join(dir, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')); } catch {}
       if (meta && !calls.has(meta.toolUseId)) continue; // a sub-agent's own sub-agent, not one A started
       sub.count++;
-      if (meta ? meta.requestShape === 'background' : calls.get(meta?.toolUseId)?.run_in_background) background++;
+      if (meta?.requestShape === 'background') background++;
       const uses = new Map(); let commits = 0;
       for (const j of jsonl(path.join(dir, f))) {
         for (const c of Array.isArray(j.message?.content) ? j.message.content : []) {
