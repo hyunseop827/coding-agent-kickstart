@@ -57,7 +57,7 @@ function stubRunner(){
   }
   return runner;
 }
-export function writeScript(file,body){writeFileSync(file+'.stub',body+'\n');linkSync(stubRunner(),file);}
+function writeScript(file,body){writeFileSync(file+'.stub',body+'\n');linkSync(stubRunner(),file);}
 /** The stub `from` under another name or in another folder; its calls still go to the same log. */
 export function copyStub(from,to){copyFileSync(from+'.stub',to+'.stub');linkSync(from,to);}
 

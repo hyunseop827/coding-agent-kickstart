@@ -783,7 +783,7 @@ const ORCHESTRATION={id:'orchestration',name:'오케스트레이션',
   ]};
 export const STAGE1_TEMPLATES=Object.freeze([DESIGN_BUILD_VERIFY,DESIGN_BUILD_SELF_REVIEW,QUICK_MVP,SECURITY_REVIEW,ORCHESTRATION]);
 
-export const ROLE_NAME_MAX=40;
+const ROLE_NAME_MAX=40;
 export const TEXT_MAX=100000;
 // Common instructions live in the ZIP's AGENTS.md, which Codex reads only up to 32 KiB in all (larger is cut
 // silently) and every CLI session loads; 5,000 characters keep it under 24 KiB (tests/stage1-documents.test.mjs).

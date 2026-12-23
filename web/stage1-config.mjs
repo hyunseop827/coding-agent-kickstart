@@ -2,7 +2,7 @@ import {STAGE1_TEMPLATES,roleNameError,roleDocumentError,hasControlCharacter,has
 
 /** Stage-1 page state and its resolved download form (docs/STAGE1_DESIGN.md 3.3). */
 export const STAGE1_FORMAT='workflow-studio.stage1';
-export const STAGE1_VERSION=1;
+const STAGE1_VERSION=1;
 export const STAGE1_STORAGE_KEY='workflow-studio.stage1.v1';
 export const AGENT_IDS=Object.freeze(['A','B','C','D']);
 export const OS_CHOICES=Object.freeze(['macos','windows','linux']);

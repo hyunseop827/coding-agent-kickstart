@@ -9,7 +9,6 @@ import {after, before, describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {readFile, rm} from 'node:fs/promises';
-import path from 'node:path';
 import {chromium} from 'playwright';
 import {STAGE1_STORAGE_KEY, AGENT_IDS} from '../web/stage1-config.mjs';
 import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';

@@ -25,7 +25,7 @@ export const CONTENT_SECURITY_POLICY = [
 // Powerful features the page never uses, switched off for this page and any frame. Only names
 // that Chromium recognises: it logs a console warning for an unknown name (Chromium 141 does so
 // for 'bluetooth'), and the browser E2E fails on that warning.
-export const PERMISSIONS_POLICY = [
+const PERMISSIONS_POLICY = [
   'accelerometer', 'camera', 'display-capture', 'geolocation', 'gyroscope', 'hid',
   'magnetometer', 'microphone', 'midi', 'payment', 'serial', 'usb',
 ].map(feature => feature + '=()').join(', ');
