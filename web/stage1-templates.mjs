@@ -788,6 +788,8 @@ export const TEXT_MAX=100000;
 // Common instructions live in the ZIP's AGENTS.md, which Codex reads only up to 32 KiB in all (larger is cut
 // silently) and every CLI session loads; 5,000 characters keep it under 24 KiB (tests/stage1-documents.test.mjs).
 export const COMMON_MAX=5000;
+/** The line end that closes a text is not counted: its document gets one anyway, and so does an imported file. */
+export const tooLong=(text,max)=>text.replace(/\n$/,'').length>max;
 // C0/C1 controls, lone surrogates, line/paragraph separators and bidi controls: menu.txt prints role names verbatim.
 const CONTROL=/[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 const LINE_BREAK=/[\r\n\u2028\u2029]/;
@@ -811,7 +813,7 @@ export function roleNameError(name,label='역할 이름'){
 /** null when valid; otherwise a Korean message about `label` (a noun ending in 문서). */
 export function roleDocumentError(text,label='역할 문서'){
   if(typeof text!=='string'||!text.trim())return `${label}를 입력해주세요.`;
-  if(text.length>TEXT_MAX)return `${label}는 100,000자 이하로 입력해주세요.`;
+  if(tooLong(text,TEXT_MAX))return `${label}는 100,000자 이하로 입력해주세요.`;
   if(hasBrokenCharacter(text))return `${label}에 ${BROKEN_NOTE}가 있습니다. 그 문자를 지워주세요.`;
   return null;
 }

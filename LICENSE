@@ -1,0 +1,32 @@
+사용 조건
+
+Copyright (c) 2026 hyunseop827 (https://github.com/hyunseop827)
+
+이 글은 이 저장소의 코드·문서·템플릿, 그것으로 만든 사이트,
+그 사이트가 만들어 준 ZIP의 파일에 적용됩니다. ZIP에 든 글 가운데
+사용자가 적은 것(프로젝트 설명, 직접 쓴 역할과 지침)은 그 사용자의 것입니다.
+
+회사 일을 포함해 어떤 프로젝트에든 쓰고 고쳐도 됩니다.
+이 사이트나 템플릿 자체를 팔거나 유료 서비스로 내놓는 것은 안 됩니다.
+보증은 없습니다.
+
+남이 만든 것에는 이 글이 아니라 각자의 라이선스가 적용됩니다.
+- 글꼴(web/fonts/의 .woff2 파일): SIL Open Font License 1.1, web/fonts/OFL.txt
+- 글꼴에 든 아이콘과 기호, 화면 색, 펭귄 그림: web/fonts/SOURCES.txt
+
+---
+
+Terms of use (English translation; the Korean text above applies)
+
+These terms cover the code, documents and templates in this repository, the
+site built from them, and the files in the ZIPs that site makes. Text in a ZIP
+that its user typed (project description, own roles and instructions) stays
+that user's own.
+
+You may use and change them in any project, including work for a company.
+You may not sell this site or its templates themselves or offer them as a
+paid service. There is no warranty.
+
+Parts made by others are under their own licenses, not under these terms:
+- Fonts (the .woff2 files in web/fonts/): SIL Open Font License 1.1, web/fonts/OFL.txt
+- Icons and symbols in the fonts, the colours and the penguin: web/fonts/SOURCES.txt

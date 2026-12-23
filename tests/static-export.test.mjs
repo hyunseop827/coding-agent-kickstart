@@ -50,7 +50,8 @@ test('the generated _headers sends the site security headers to every path withi
 test('the page stays inside that policy: no inline script, style or handler, no other origin, one data: icon that loads nothing',async()=>{
   const html=await readFile(path.join(project,'web/index.html'),'utf8'),css=await readFile(path.join(project,'web/style.css'),'utf8');
   for(const [,body] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))assert.equal(body.trim(),'','no inline script');
-  assert.doesNotMatch(html,/<style\b|\sstyle=|\son[a-z]+=|\b(?:src|href)="(?:https?:)?\/\//i);
+  // Links are the only way out: each opens a new tab, so the page and what was typed stay.
+  assert.doesNotMatch(html.replace(/<a class="text-link" href="https:\/\/[^"]+" target="_blank" rel="noopener">/g,''),/<style\b|\sstyle=|\son[a-z]+=|\b(?:src|href)="(?:https?:)?\/\//i);
   const [icon,...others]=[...html.matchAll(/data:[^"]*/g)].map(match=>match[0]);
   assert.deepEqual(others,[],'one data: URL');
   assert.doesNotMatch(decodeURIComponent(icon).replace("xmlns='http://www.w3.org/2000/svg'",''),/https?:|\/\/|href|url\(|@import/i,'the icon loads nothing');

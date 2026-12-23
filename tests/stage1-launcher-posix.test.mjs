@@ -272,7 +272,7 @@ test('windows: one fresh .command per agent opened with open -a Terminal; each r
   const result=runLauncher(s.root,{env:{...s.env,...DIRTY}});
   assert.equal(result.status,0,result.stderr);
   assert.equal(result.stderr,'');
-  assert.match(result.stdout,/^Workflow Studio \(macOS\) — 담당 3명: A, B, C\n- CLI claude: .+\n- CLI codex: .+\n/);
+  assert.match(result.stdout,/^Coding Agent Kickstart \(macOS\) — 담당 3명: A, B, C\n- CLI claude: .+\n- CLI codex: .+\n/);
   assert.match(result.stdout,/\n담당 창을 열었습니다: A B C\n각 창에서 담당이 자기 문서를 읽고 이해한 역할을 짧게 요약한 뒤 요청을 기다립니다\.\n담당끼리 넘길 내용은 받을 담당의 창에 직접 옮겨 주세요\.\n/);
   assert.deepEqual(of(s.log,'open').map(({args,cwd})=>[args,cwd]),['A','B','C'].map(id=>[['-a','Terminal',commandPath(s.real,id)],s.real]));
   // A Terminal that is not running yet starts with the environment of open, and its later windows inherit

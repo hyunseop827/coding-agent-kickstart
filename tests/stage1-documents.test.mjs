@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveStage1,AGENT_IDS,CONTEXT_MARKER,OS_CHOICES} from '../web/stage1-config.mjs';
 import {stage1State} from './stage1-project.mjs';
-import {readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
+import {CLI_SETUP,REPOSITORY_URL,SITE_URL,USE_TERMS,readmeDocument,agentsDocument,claudeDocument,agentDocument,projectContextDocument,agentDocuments} from '../web/stage1-documents.mjs';
 
 const resolved=({templates,templateId,...options}={})=>resolveStage1({...stage1State({name:'내 프로젝트',roles:AGENT_IDS.map((id,index)=>id+' 역할 '+'|'.repeat(index)),documents:AGENT_IDS.map(id=>`## ${id} 지침\n\n원문 그대로 *유지* \`code\`\n`),...options}),...(templateId&&{mode:'template',templateId})},{templates});
 const all=config=>[readmeDocument(config),agentsDocument(config),projectContextDocument(config),...config.agents.map(agent=>agentDocument(agent))];
@@ -74,14 +74,15 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(mac,/로그인한 뒤 새 터미널 창에서 다시 `\.\/workflow`를 실행하세요/);
   assert.doesNotMatch(mac,/Terminal 창으로|Terminal 창에서/);
   assert.match(mac,/셸 별칭\(alias\)으로만 등록된 경우입니다\. 실행기는 별칭을 보지 않고 PATH에서만 찾으므로\(Claude Code는 `~\/\.local\/bin\/claude`, `~\/\.claude\/local\/claude`도 봅니다\)/);
-  assert.doesNotMatch(mac,/workflow\.cmd`가 들어 있는|PowerShell|탐색기/);
+  assert.doesNotMatch(mac,/안쪽 `내 프로젝트` 폴더|PowerShell|탐색기/);
   assert.match(windows,/\(Windows\)/);assert.match(windows,/cmd\(명령 프롬프트\)에서는 `workflow`/);
   // Launcher-started Codex runs embedded (its -c override), so no README note about Codex's shared server (docs/STAGE1_DESIGN.md 4).
   for(const os of OS_CHOICES)for(const clis of [['claude','codex'],['codex','codex','codex','codex'],['codex']])assert.doesNotMatch(readmeDocument(resolved({os,count:clis.length,clis})),/app-server|백그라운드 서버|공용 서버/,`${os} ${clis}`);
   assert.match(windows,/cmd\(명령 프롬프트\)에서 `claude --version` 또는 `codex --version`으로 설치를 확인할 수 있습니다\(PowerShell에서는/);
   assert.match(windows,/PowerShell에서 `\.\/workflow`가 실행되지 않을 때:\*\* `\.\\workflow\.cmd`를 실행하세요/);
   assert.match(windows,/폴더 경로에 `%`가 들어 있으면 PowerShell에서는 둘 다 실행되지 않을 수 있으니 cmd\(명령 프롬프트\)에서 `workflow`를 실행하세요/);
-  assert.match(windows,/탐색기의 "압축 풀기"는 `내 프로젝트\\내 프로젝트`처럼 바깥 폴더를 하나 더 만들 수 있습니다\. 그때는 `workflow\.cmd`가 들어 있는 안쪽 `내 프로젝트` 폴더에서 실행하세요/);
+  assert.match(windows,/탐색기의 "압축 풀기"는 `내 프로젝트\\내 프로젝트`처럼 바깥 폴더를 하나 더 만들 수 있습니다\. 그때는 `README-workflow` 파일이 보이는 안쪽 `내 프로젝트` 폴더에서 실행하세요/,'Explorer hides .cmd');
+  assert.ok(windows.includes('\n1. 이 폴더에서 PowerShell을 엽니다. 탐색기에서 이 폴더를 열고 빈 곳을 오른쪽 클릭해 "터미널에서 열기"를 고르거나, 주소 표시줄에 `powershell`을 입력하고 Enter를 누르면 됩니다.\n'));
   assert.doesNotMatch(windows,/chmod|Terminal 앱|xcode-select|Ghostty/);
   assert.equal(windows.split('새 창(Windows 기본 터미널)').length-1,2,'Windows: the system default terminal');
   // Linux: the windows open one after another in the terminal ./workflow runs in, whatever the folder name; a window that
@@ -103,9 +104,16 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   assert.match(solo,/설정한 CLI\(Claude Code\)/);
   assert.doesNotMatch(solo,/menu\.txt|어느 담당인지 먼저 묻습니다/);assert.match(solo,/이 폴더에서 CLI를 직접 켜도 담당은 A로 일합니다\./);
   // CLAUDE.md is listed only when a Claude Code agent exists.
-  assert.doesNotMatch(readmeDocument(resolved({clis:['codex','codex']})),/`CLAUDE\.md`/);
+  assert.doesNotMatch(readmeDocument(resolved({clis:['codex','codex']})),/^- `CLAUDE\.md` — /m);assert.match(solo,/^- `CLAUDE\.md` — /m);
   // The CLI's own trust, login and approval questions come before it reads anything.
-  for(const readme of [mac,windows,solo])assert.match(readme,/CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다\. 그 창\(정리 단계에서는 지금 터미널\)에서 답하면 담당이 문서를 읽기 시작합니다\./);
+  const asks=(where,rest)=>' 처음 여는 폴더라면 CLI가 먼저 폴더를 신뢰할지, 로그인할지, 명령을 실행해도 되는지 물을 수 있습니다. 그 창'+where+'에서 답하면 담당이 문서를 읽기 시작합니다.'+rest+'\n';
+  const trust=' Claude Code의 폴더 신뢰 화면은 기본 선택이 `No, exit`이라 Enter만 누르면 종료됩니다. 화살표로 `Yes, I trust this folder`를 고른 뒤 Enter를 누르세요.';
+  // Codex on Windows also asks about its sandbox, in English and with an administrator prompt behind the first choice.
+  const sandbox=' Codex는 처음 한 번 샌드박스(명령이 닿는 범위를 막는 장치)를 어떻게 둘지도 물을 수 있습니다. 첫 번째를 고르면 Windows가 관리자 권한을 묻고, `Use non-admin sandbox`는 관리자 권한 없이 되지만 보호가 더 약합니다.';
+  for(const os of OS_CHOICES)for(const clis of [['claude'],['codex'],['claude','codex'],['codex','codex']]){
+    const text=asks(clis.length>1?'(정리 단계에서는 지금 터미널)':'',(clis.includes('claude')?trust:'')+(os==='windows'&&clis.includes('codex')?sandbox:''));
+    assert.ok(readmeDocument(resolved({os,count:clis.length,clis})).includes(text),`${os} ${clis}`);
+  }
   // workflow.cmd stops on [ ] in the path; README says why and what to do.
   assert.match(windows,/\*\*폴더 경로에 `\[` 또는 `\]`가 있다고 멈출 때:\*\* Windows PowerShell 5\.1은 실행기 경로의 `\[ \]`를 와일드카드로 읽어 .*바깥 폴더까지 포함한 경로에 `\[ \]`가 없는 곳으로 이 폴더를 옮긴 뒤 다시 실행하세요\./);
   assert.doesNotMatch(mac,/와일드카드/);
@@ -116,6 +124,49 @@ test('README per OS: one ./workflow command, the pre-checks, manual exchange, /m
   // helper still guards a configuration built another way).
   const config=resolved({os:'windows'});
   assert.match(readmeDocument({...config,folderName:'a`b',project:{...config.project,name:'a`b'}}),/는 a`b\\a`b처럼/);
+});
+
+test('README for people new to it: what to prepare, how to merge a new ZIP without losing work, the usual stops, and who made it on what terms',()=>{
+  const section=(readme,title)=>readme.slice(readme.indexOf('\n## '+title+'\n')+1).split('\n## ')[0];
+  const templates=[{id:'pair',name:'짝 작업',description:'설명',agents:[{id:'A',roleName:'구현',roleDocument:'# A'},{id:'B',roleName:'검토',roleDocument:'# B'}],commonInstructions:''}];
+  const setup={claude:`- **Claude Code:** 터미널에서 쓰는 \`claude\`를 설치하고 로그인해 두세요(데스크톱 앱이 아닙니다). ${CLI_SETUP.claude.account} 설치 안내: <${CLI_SETUP.claude.guide}>\n`,
+    codex:`- **Codex:** 터미널에서 쓰는 \`codex\`를 설치하고 로그인해 두세요(데스크톱 앱이 아닙니다). ${CLI_SETUP.codex.account} 설치 안내: <${CLI_SETUP.codex.guide}>\n`};
+  const git={macos:'`xcode-select --install`',linux:'`sudo apt install git`',windows:'Git for Windows(<https://git-scm.com/install/windows>)를 설치하고 PowerShell 창을 새로 여세요.'};
+  for(const os of OS_CHOICES){
+    // Only the CLIs of this ZIP; Git is needed by templates only.
+    for(const clis of [['claude'],['codex','codex'],['claude','codex']])assert.equal(section(readmeDocument(resolved({os,count:clis.length,clis})),'미리 준비할 것'),'## 미리 준비할 것\n\n'+[...new Set(clis)].map(cli=>setup[cli]).join(''),`${os} ${clis}`);
+    const own=readmeDocument(resolved({os})),template=readmeDocument(resolved({os,templates,templateId:'pair'}));
+    assert.ok(section(template,'미리 준비할 것').includes('\n- **Git:** 이 작업 방식(템플릿)은 Git 저장소에서 일합니다. Git이 없으면 ')&&section(template,'미리 준비할 것').includes(git[os]),os);
+    // A new Git on Windows or Linux refuses the first commit without them, and a template begins with one.
+    assert.ok(section(template,'미리 준비할 것').endsWith(' Git을 처음 쓰면 커밋에 적힐 이름과 메일도 한 번 정해 두세요: `git config --global user.name "이름"`, `git config --global user.email "메일 주소"`.\n'));
+    assert.ok(section(template,'Git').includes(`설치했으면 이 폴더에서 ${os==='windows'?'PowerShell을 새로 열고 ':''}\`git init\`을 실행하세요.`));
+    assert.match(template,/`를 묻습니다\. 이 작업 방식에는 Git 저장소가 필요하니 Enter를 누르세요\. 거절하면/);assert.match(own,/`를 묻습니다\. 거절하면/);
+    assert.match(section(own,'Git'),/Git 저장소로 만들지 않아도 담당들은 일할 수 있습니다/);assert.ok(section(own,'Git').includes(git[os]));
+    assert.doesNotMatch(template,/만들지 않아도/,'not true for a template');
+    assert.match(template,/직접 요청하세요\. 새 일은 A 담당에게 먼저 맡깁니다\./);assert.doesNotMatch(own,/A 담당에게 먼저/);
+    // A new ZIP brings an empty PROJECT_CONTEXT.md, none of the project's code, and replaces the documents people edit: said
+    // before they are gone. Windows: the copy comes before unpacking, and the folder to move from is the inner one.
+    const merge=section(own,'설정 바꾸기');
+    const steps=os==='windows'?'\n1. 열린 담당 창을 모두 닫고, 이 폴더의 `.workflow`에 있는 `PROJECT_CONTEXT.md`를 다른 곳에 복사해 둡니다(웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 건너뜁니다). `AGENTS.md`·`CLAUDE.md`와 역할 문서도 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 함께 복사해 둡니다.\n2. 새 ZIP을 **다른 곳에** 풀고, `README-workflow` 파일이 보이는 안쪽 폴더를 엽니다. 그 안의 것을 모두 골라 이 폴더로 옮기며 같은 이름의 파일을 덮어쓰고, 복사해 둔 `PROJECT_CONTEXT.md`를 `.workflow`에 되돌려 놓습니다.\n'
+      :'\n1. 열린 담당 창을 모두 닫고 새 ZIP을 **다른 곳에** 풉니다. `AGENTS.md`·`CLAUDE.md`와 역할 문서는 새 ZIP의 것으로 바뀌니, 직접 고친 것이 있으면 먼저 다른 곳에 복사해 둡니다.\n2. 이 폴더의 터미널에서 차례로 실행합니다. `<새 폴더>` 자리에 새 폴더를 끌어다 놓으면 경로가 적힙니다. 이 폴더의 `PROJECT_CONTEXT.md`에 웹에서 적은 설명도, 정리하거나 더한 것도 아직 없으면 가운데 줄만 실행합니다.\n\n   ```sh\n   cp .workflow/PROJECT_CONTEXT.md context.bak\n   '+(os==='macos'?'ditto':'cp -rT')+' <새 폴더> .\n   mv context.bak .workflow/PROJECT_CONTEXT.md\n   ```\n';
+    assert.ok(merge.includes(steps),os);
+    assert.ok(merge.endsWith('\n3. 복사해 둔 문서가 있으면 직접 고쳤던 내용을 새 문서에 옮겨 적고, `./workflow`를 다시 실행합니다.\n'));
+    // A ZIP without Claude Code has no CLAUDE.md, but the next one can bring it over one the user wrote.
+    const codex=readmeDocument(resolved({os,count:1,clis:['codex']})),brings='`AGENTS.md`와 역할 문서(새 ZIP에 Claude Code 담당이 있으면 `CLAUDE.md`도)'+(os==='windows'?'도':'는')+' 새 ZIP의 것으로 바뀌니,';
+    assert.ok(section(codex,'설정 바꾸기').includes(brings),os);assert.doesNotMatch(codex.replace(brings,''),/CLAUDE\.md/);
+    assert.equal(/`대치`를 누르지 마세요\. 이 폴더가 코드까지 통째로 지워집니다\./.test(merge),os==='macos','Finder replaces a folder; the other file managers merge');
+    const about=section(own,'만든 곳과 사용 조건');
+    for(const text of ['Coding Agent Kickstart <'+SITE_URL+'>',REPOSITORY_URL,USE_TERMS,'개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다'])assert.ok(about.includes(text),text);
+    assert.match(about,/\n- \*\*확인한 환경:\*\* .*\(20\d\d-\d\d-\d\d\)/);
+    assert.match(own,/CLI가 승인을 여러 번 물을 수 있으니/);
+  }
+  const [mac,windows,linux]=['macos','windows','linux'].map(os=>readmeDocument(resolved({os})));
+  assert.match(mac,/만든 회사의 서비스로 보냅니다\(Claude Code는 Anthropic, Codex는 OpenAI\)/);assert.match(readmeDocument(resolved({count:1})),/보냅니다\(Claude Code는 Anthropic\)/);
+  assert.match(mac,/\*\*Terminal이 붙여넣기를 막을 때:\*\* .*`붙여넣기가 차단됨`.*`\.\/workflow`를 직접 입력하세요\./);assert.doesNotMatch(windows+linux,/붙여넣기를 막을 때/);
+  assert.ok(windows.includes('\n- **`workflow.cmd`(탐색기에는 `workflow`로 보일 수 있음)를 두 번 눌러 열었을 때:** 끝나거나 멈추면 그 창이 바로 닫혀 안내를 읽을 수 없습니다. 위 "시작하기"처럼 PowerShell에서 `./workflow`를 실행하세요.\n'));
+  assert.ok(windows.includes('\n- **담당 창에 `PS C:\\…>`만 남았을 때:** 그 창의 CLI가 끝난 것입니다(예: Claude Code 폴더 신뢰 화면에서 Enter만 눌러 `No, exit`). 열린 담당 창을 모두 닫고 `./workflow`를 다시 실행하세요. 그 창에서 `claude`나 `codex`만 입력하면 담당 ID·웹에서 고른 모델·첫 지시 없이 시작합니다.\n'));
+  assert.ok(windows.includes('\n- **압축 파일 안에서 바로 실행했을 때:** ZIP을 연 상태로는 실행되지 않습니다. 먼저 "압축 풀기"로 푼 뒤 그 폴더에서 실행하세요.\n'));
+  assert.match(windows,/ZIP을 새로 받으세요\(WSL 안에서 쓰려면 Linux\)\./);
 });
 
 test('AGENTS.md: the shared table, who the agent is, what to read and when to read again, startup, empty context, common instructions and the exchange rule',()=>{

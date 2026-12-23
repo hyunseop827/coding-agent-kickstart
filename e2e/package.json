@@ -1,5 +1,5 @@
 {
-  "name": "workflow-studio-e2e",
+  "name": "coding-agent-kickstart-e2e",
   "version": "0.0.0",
   "private": true,
   "description": "Browser end-to-end tests for the static generator in ../dist. Kept apart so the root package stays dependency-free for Cloudflare Workers Builds.",

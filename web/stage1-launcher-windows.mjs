@@ -33,7 +33,7 @@ export function windowsEntryCmd(){
   return lines([
     '@echo off',
     'setlocal DisableDelayedExpansion',
-    'rem Workflow Studio: runs .workflow\\start\\launch.ps1 with Windows PowerShell 5.1 and returns its exit code.',
+    'rem Coding Agent Kickstart: runs .workflow\\start\\launch.ps1 with Windows PowerShell 5.1 and returns its exit code.',
     'rem From PowerShell 7, PSModulePath starts with modules for PowerShell 7. Unset, 5.1 builds its own default.',
     'set "PSModulePath="',
     'rem The folder the caller was in: PowerShell 5.1 may have resolved ./workflow in a [ ] folder to a similar sibling.',
@@ -66,7 +66,7 @@ export function windowsStubCmd(os){
   return lines([
     '@echo off',
     'setlocal DisableDelayedExpansion',
-    `rem Workflow Studio: this ZIP is for ${label}.`,
+    `rem Coding Agent Kickstart: this ZIP is for ${label}.`,
     ...note('english',`Write-Host '이 ZIP은 ${label}용입니다. 웹에서 Windows를 골라 다시 받으세요.'\nexit 0\n`,`This ZIP is for ${label}. On the website, choose Windows and download the ZIP again.`),
   ]);
 }
@@ -83,7 +83,7 @@ export const WINDOW_CHILD_SCRIPT=[
   "foreach ($n in @('CLI', 'MODEL', 'PROMPT', 'ID_FLAG', 'ID_TEXT', 'TITLE', 'ROOT')) { Remove-Item -LiteralPath ('Env:WORKFLOW_STUDIO_' + $n) -ErrorAction SilentlyContinue }",
   'if ($t) { try { $Host.UI.RawUI.WindowTitle = $t } catch {} }',
   "if ($r) { try { Set-Location -LiteralPath $r -ErrorAction Stop } catch { $c = $null } }",
-  "if ($c -and $p -and $f -and $i) { if ($m) { & $c $f $i --model $m $p } else { & $c $f $i $p } } else { Write-Host 'Workflow Studio: the start values are missing. Run ./workflow again in the project folder.' }",
+  "if ($c -and $p -and $f -and $i) { if ($m) { & $c $f $i --model $m $p } else { & $c $f $i $p } } else { Write-Host 'Coding Agent Kickstart: the start values are missing. Run ./workflow again in the project folder.' }",
 ].join('\n')+'\n';
 export const WINDOW_CHILD_COMMAND=encodePowerShellCommand(WINDOW_CHILD_SCRIPT);
 
@@ -118,7 +118,7 @@ function dataBlock(spec){
 
 // PowerShell source below: no backticks (the PowerShell escape character), no double-quoted
 // strings and no .NET static calls, so it parses the same in 5.1 and runs in Constrained Language Mode.
-const HEADER=String.raw`# Workflow Studio launcher for Windows PowerShell 5.1 (generated with the ZIP; do not edit).
+const HEADER=String.raw`# Coding Agent Kickstart launcher for Windows PowerShell 5.1 (generated with the ZIP; do not edit).
 # Cmdlets and basic operators only: no .NET static calls, ::new, Add-Type or ConvertTo-Json, so it
 # also runs in Constrained Language Mode. No path or user-written text is part of this source;
 # each agent window gets its values through WORKFLOW_STUDIO_* environment variables.
@@ -351,7 +351,7 @@ if ($DryRun) {
   foreach ($agent in $Agents) { Write-Host ('cli.' + $agent.Id + '=' + $agent.Cli); Write-Host ('model.' + $agent.Id + '=' + [string]$agent.Model) }
   foreach ($cli in $Clis) { Write-Host ('path.' + $cli + '=' + [string]$CliPaths[$cli]) }
 } else {
-  Write-Host ('Workflow Studio (Windows) - 담당 ' + $Agents.Count + '명: ' + ($Ids -join ', '))
+  Write-Host ('Coding Agent Kickstart (Windows) - 담당 ' + $Agents.Count + '명: ' + ($Ids -join ', '))
   foreach ($cli in $Clis) { if ($CliPaths[$cli]) { Write-Host ('- CLI ' + $cli + ': ' + $CliPaths[$cli]) } }
 }
 $Absent = @($Clis | Where-Object { -not $CliPaths[$_] })

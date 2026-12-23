@@ -277,6 +277,9 @@ for (const [label, options] of Object.entries(viewports)) {
       await assertAccessibleInBothThemes(page, 'first view');
       await assertNoHorizontalOverflow(page, 'first view');
       if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'first view at 320px'));
+      const phoneNote = async () => assert.equal(await page.locator('.phone-note').isVisible(), label === 'mobile', 'a phone cannot use the ZIP');
+      await phoneNote();
+      await atSize(page, 844, 390, phoneNote);
 
       // OS: arrow keys move through the three choices and around.
       await page.keyboard.press('Tab');
@@ -329,6 +332,13 @@ for (const [label, options] of Object.entries(viewports)) {
       await dialog.waitFor({state:'visible'});
       await dialog.locator('[data-close-dialog="guide-dialog"]').click();
       await dialog.waitFor({state:'hidden'});
+
+      // The brand goes to the top: the page is not loaded again, so what was typed stays, and the address does not get its #top.
+      await page.locator('#project-name').fill('그대로');
+      const address = page.url();
+      await page.evaluate(() => { window.e2eSamePage = true; scrollTo(0, document.body.scrollHeight); });
+      await page.evaluate(() => document.querySelector('#brand').click());
+      assert.deepEqual(await page.evaluate(() => [window.e2eSamePage, scrollY, location.href, document.querySelector('#project-name').value]), [true, 0, address, '그대로']);
     });
 
     if (label === 'desktop') pageTest('the columns: 설정 진행 is pinned in a column of its own and nothing passes under it, so ZIP 다운로드 is never covered; the rest flows with the page and is never cut, focus stops clear of the top bar, and a click on blank space draws no frame', options, async ({page}) => {
@@ -676,6 +686,26 @@ for (const [label, options] of Object.entries(viewports)) {
       await assertNoHorizontalOverflow(page, 'four agents');
       if (label === 'mobile') await atWidth(page, 320, () => assertNoHorizontalOverflow(page, 'four agents at 320px'));
       await assertAccessibleInBothThemes(page, 'four agents');
+      // The browser's own Undo and Redo in the field take a file back and bring it again, and the saved settings follow.
+      const [again] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
+      await again.setFiles({name:'other.md', mimeType:'text/markdown', buffer:Buffer.from('다른 문서\n둘째 줄\n')});
+      await page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('other.md'));
+      const roleB = async () => [await page.locator('#role-doc-B').inputValue(), JSON.parse(await storedState(page)).agents.B.roleDocument];
+      assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.deepEqual(await roleB(), Array(2).fill('# B 역할\n\n파일에서 불러온 문서\n'));
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
+      // What is typed right after an import goes below the file's text, and Undo takes only that back first.
+      const [third] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-import-target="role-doc-B"]').click()]);
+      await third.setFiles({name:'third.md', mimeType:'text/markdown', buffer:Buffer.from('셋째 문서\n끝 줄')});
+      await page.waitForFunction(() => document.querySelector('#toast').textContent.startsWith('third.md'));
+      await page.keyboard.type('more');
+      assert.deepEqual(await roleB(), Array(2).fill('셋째 문서\n끝 줄\nmore'));
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.deepEqual(await roleB(), Array(2).fill('셋째 문서\n끝 줄\n'));
+      await page.keyboard.press('ControlOrMeta+z');
+      assert.deepEqual(await roleB(), Array(2).fill('다른 문서\n둘째 줄\n'));
     });
 
     pageTest('the shipped template 1 (설계·구현·검증): two agents with read-only roles; its ZIP carries the text as written', options, async ({page}) => {
@@ -722,12 +752,17 @@ for (const [label, options] of Object.entries(viewports)) {
       await fillCustom(page, input);
       await page.locator('#common-instructions').fill('공통 지침입니다.');
       await assertNoHorizontalOverflow(page, 'filled form');
-      // With every step done the workspaces carry a check glyph; just above the width that drops it they still fit their island,
-      // and so do they at 360px, the narrowest width that shows them (beside the brand with its logo tile).
-      if (label === 'mobile') for (const width of [360, 421, 441]) await atWidth(page, width, async () => assert.equal(await page.evaluate(() => {
-        const island = document.querySelector('.bar-left').getBoundingClientRect();
-        return [...document.querySelectorAll('.ws')].every(item => { const box = item.getBoundingClientRect(); return box.left >= island.left && box.right <= island.right; });
-      }), true, `the workspaces fit their island at ${width}px`));
+      // The line under 04 brings ZIP 다운로드 into view and focuses it, with no #name left in the address.
+      await page.locator('#go-download').click();
+      await page.mouse.move(0, 0); // off the button, whose colour is compared below
+      assert.deepEqual(await page.evaluate(() => { const box = document.querySelector('#download-zip').getBoundingClientRect(); return [document.activeElement.id, box.top >= 0 && box.bottom <= innerHeight, location.hash]; }), ['download-zip', true, '']);
+      // With every step done the workspaces carry a check glyph. At the narrowest widths that show them (one island a row,
+      // then both in one) and on small phones, which leave them out, nothing sticks out of the brand's island.
+      if (label === 'mobile') for (const [width, workspaces] of [[320, 0], [561, 4], [761, 4]]) await atWidth(page, width, async () => assert.deepEqual(await page.evaluate(() => {
+        const box = item => item.getBoundingClientRect(), island = box(document.querySelector('.bar-left')), actions = box(document.querySelector('.top-actions'));
+        const shown = [...document.querySelectorAll('.pl-name, .ws')].filter(item => item.getClientRects().length);
+        return [shown.length - 1, shown.every(item => box(item).left >= island.left && box(item).right <= island.right), island.right <= actions.left || island.bottom <= actions.top];
+      }), [workspaces, true, true], `the top bar at ${width}px`));
       // Desktop: 설정 진행 is pinned in its own column, so while the last field has focus it (4/4) is in view and is
       // what a pointer there would hit.
       if (label === 'desktop') {
