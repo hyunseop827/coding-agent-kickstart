@@ -36,7 +36,9 @@ test('the page has the stage-1 sections in order and every control the controlle
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-windows" value="windows">Windows<\/label>/);
   assert.match(html,/<input type="radio" autocomplete="off" name="target-os" id="os-linux" value="linux">Linux<\/label>/);
   assert.doesNotMatch(html,/\schecked[\s>=]/,'radios are checked from the saved state by the controller only');
+  assert.match(html,/id="step-run-cmd"[^>]*>cmd\(명령 프롬프트\)에서는 <code>workflow<\/code>/,'cmd cannot run ./workflow');
   for(const id of AGENT_IDS){
+    assert.ok(html.includes(`<h3 id="agent-title-${id}">${id} · <span id="agent-role-${id}">`),'card title '+id);
     // No maxlength: it counts UTF-16 units and would cut a valid name of 40 characters with emoji (roleNameError counts code points).
     assert.match(html,new RegExp(`<input id="role-name-${id}" autocomplete="off" placeholder="[^"]+" aria-describedby="role-name-${id}-error">`));
     // No CLI is chosen at first: the empty first option is what the select shows until the user picks one.

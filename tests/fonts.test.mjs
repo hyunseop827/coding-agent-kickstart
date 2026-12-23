@@ -7,7 +7,8 @@ import {usedIcons,woff2CodePoints} from '../tools/fonts/subset.mjs';
 const web=path=>new URL('../web/'+path,import.meta.url);
 
 test('both bundled fonts have the letters and every icon the page uses',()=>{
-  const files=[...readFileSync(web('style.css'),'utf8').matchAll(/url\("\.\/(fonts\/[^"]+)"\)/g)].map(match=>match[1]),icons=usedIcons();
+  const css=readFileSync(web('style.css'),'utf8'),icons=usedIcons(),family=/--font:("[^"]+")/.exec(css)[1];
+  const files=[...css.matchAll(/@font-face\{font-family:("[^"]+");src:url\("\.\/(fonts\/[^"]+)"\) format\("woff2"\)/g)].map(([,name,file])=>(assert.equal(name,family),file));
   assert.equal(files.length,2);
   assert.ok(icons.length>20,'icons found in web/');
   for(const file of files){

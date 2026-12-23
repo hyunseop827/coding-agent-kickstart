@@ -116,6 +116,8 @@ test('--dry-run: the plan with the terminal app and the window files; nothing is
   for(const shell of SHELLS){
     const result=run(s,{shell,args:['--dry-run']});
     assert.deepEqual([result.status,result.stderr],[0,''],shellName(shell));
+    assert.equal(result.stdout.trimEnd().split('\n').map(line=>line.split('=')[0]).join(' '),
+      'mode os root agents cli.A model.A cli.B model.B cli.C model.C path.codex path.claude git context setup terminal window.A window.B window.C',shellName(shell));
     const lines=plan(result.stdout);
     assert.deepEqual(['mode','os','root','agents','cli.B','model.B','path.codex','context','setup','terminal','window.A','window.C'].map(key=>lines[key]),
       ['dry-run','linux',s.real,'A B C','claude','opus',path.join(s.bin,'codex'),'empty','skip','xterm','.workflow/runtime/start/A.sh','.workflow/runtime/start/C.sh'],shellName(shell));

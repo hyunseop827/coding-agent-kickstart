@@ -3,7 +3,7 @@
 // Linux also setsid, sleep and terminal apps) as the whole PATH, and an optional terminal through script(1). Nothing
 // here opens a window or runs a real CLI.
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,linkSync,copyFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,chmodSync,readFileSync,existsSync,symlinkSync,linkSync,copyFileSync,rmSync,constants} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,7 +49,7 @@ function record(tool,log){
 // macOS checks every newly written executable on its first run (about 0.2 s each), and never again. So every stub is a link
 // to one small script that runs the text file next to it: the text is only read, never checked. (A copy where the build
 // machine's temporary folder takes no hard links: these tests decide whether the site is deployed.)
-const link=(from,to)=>{try{linkSync(from,to);}catch{copyFileSync(from,to);}};
+const link=(from,to)=>{try{linkSync(from,to);}catch{copyFileSync(from,to,constants.COPYFILE_EXCL);}};
 let runner;
 function stubRunner(){
   if(!runner){

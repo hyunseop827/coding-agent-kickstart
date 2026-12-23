@@ -45,8 +45,11 @@ test('file sets per OS, agent count and mode: one root folder, no Node.js runner
     const readme=file(files,'README-workflow.md').content;
     assert.match(readme,/\.\/workflow/);assert.doesNotMatch(readme,/node|workflow\.mjs/i);
     if(os==='windows')assert.match(readme,/\.\\workflow\.cmd/);
-    for(const id of AGENT_IDS.slice(0,count))assert.equal(file(files,`.workflow/agents/${id}.md`).content,
-      mode==='template'?`# ${id} 담당 — 템플릿 ${id}\n\n템플릿 문서 ${id}\n`:`# ${id} 담당 — ${id} 역할\n\n${id} 역할 문서\n`,label);
+    for(const id of AGENT_IDS.slice(0,count)){
+      const [role,text]=mode==='template'?['템플릿 '+id,'템플릿 문서 '+id]:[id+' 역할',id+' 역할 문서'];
+      assert.equal(file(files,`.workflow/agents/${id}.md`).content,`# ${id} 담당 — ${role}\n\n${text}\n`,label);
+      assert.ok(readme.includes(`\n| ${id} | ${role} | `),`${label}: ${id} in the README`);
+    }
   }
 });
 
