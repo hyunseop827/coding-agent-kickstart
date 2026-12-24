@@ -14,7 +14,7 @@ export const CLI_SETUP=Object.freeze({
   claude:{maker:'Anthropic',guide:'https://code.claude.com/docs/ko/quickstart',account:'유료 요금제(Pro 이상)나 Console 계정이 있어야 합니다.'},
   codex:{maker:'OpenAI',guide:'https://learn.chatgpt.com/ko-KR/docs/codex/cli',account:'ChatGPT Plus 이상이나 API 키가 있어야 합니다.'},
 });
-// The last check of each launcher (docs/MVP_STATUS.md). Change it with the next one: it also tells how old a ZIP is.
+// The last check of each launcher (docs/VERIFICATION.md). Change it with the next one: it also tells how old a ZIP is.
 const CHECKED={
   macos:'macOS 27.3에서 Claude Code 2.1.352와 Codex 0.179.0으로 확인했습니다(2026-12-24).',
   windows:'Windows용은 자동 시험으로 확인했고(2026-12-22), 실제 컴퓨터에서는 일부만 확인했습니다(2026-10-19). 막히면 알려 주세요.',

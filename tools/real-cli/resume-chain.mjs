@@ -1,7 +1,7 @@
 // Session-file repair used by harness.mjs before `claude -p --resume` (no side effects, unit-tested).
 // Claude Code 2.1.302 sometimes writes one of the last reply's ancestors (an attachment line) after the reply,
 // and `--resume` continues from the last line in the file, so the reply drops out of the conversation
-// (MVP_STATUS 실제 확인 notes). Move such ancestors back before the reply; only if the last line is on another
+// (docs/VERIFICATION.md). Move such ancestors back before the reply; only if the last line is on another
 // branch, hang it under the reply. Returns the lines unchanged unless the result is a chain through the reply.
 export function repairResumeChain(lines) {
   const parse = ls => ls.map(l => { try { return JSON.parse(l); } catch { return null; } });
