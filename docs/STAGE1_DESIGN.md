@@ -351,7 +351,7 @@
 
 ## 10. 실제 PC에서만 확인할 수 있는 것
 
-각 항목의 결과는 [MVP_STATUS](MVP_STATUS.md)에 적는다. 확인할 때는 CLI 버전(`--version`), 설치 방식, OS 버전을 함께 적고, ZIP README의 "확인한 환경"(`web/stage1-documents.mjs`의 `CHECKED`)도 고친다.
+각 항목의 결과는 [실제 확인 기록](VERIFICATION.md)에 적는다. 확인할 때는 CLI 버전(`--version`), 설치 방식, OS 버전을 함께 적고, ZIP README의 "확인한 환경"(`web/stage1-documents.mjs`의 `CHECKED`)도 고친다.
 
 **OS·터미널**
 1. Windows: 탐색기 "압축 풀기"가 한글 폴더 이름을 제대로 푼다.

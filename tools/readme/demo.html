@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>README 데모</title>
+<!-- README의 움직이는 데모. pictures.mjs가 frames()의 시각마다 show(ms)를 불러 한 장씩 찍는다. 색은 web/style.css의 토큰이다. -->
+<style>
+:root{--w:800px;--h:450px}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent}
+body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);-webkit-font-smoothing:antialiased;font-variant-ligatures:none}
+#stage{position:relative;width:var(--w);height:var(--h);background:var(--bg);border-radius:18px;overflow:hidden}
+#stage::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1.5px solid var(--line)}
+#steps{position:absolute;left:20px;right:20px;top:18px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.step{display:flex;align-items:center;gap:10px;height:36px;padding:0 14px 0 6px;border-radius:999px;background:var(--surface);color:var(--muted);font-weight:700;font-size:14px;white-space:nowrap}
+.step b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--track);color:var(--ink);font-size:13px}
+.step.on{background:var(--accent);color:var(--on-accent)}
+.step.on b{background:var(--on-accent);color:var(--accent)}
+.step.done{color:var(--ink)}
+.step.done b{background:var(--green);color:var(--seg-ink)}
+.tile{position:absolute;top:84px;height:346px;border:2px solid var(--line);border-radius:14px;background:var(--surface);padding:26px 20px 16px}
+.tile>h2{position:absolute;left:16px;top:-15px;display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0 14px 0 4px;border-radius:999px;border:1px solid var(--line);background:var(--input);font-size:14px;line-height:1;white-space:nowrap}
+.tile>h2.plain{padding-left:14px}
+.id{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;color:var(--seg-ink);font-size:12px;font-weight:700}
+.a{background:var(--green)}.b{background:var(--magenta)}
+.cli{position:absolute;right:16px;top:-15px;height:28px;line-height:26px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--input);color:var(--muted);font-size:13px}
+.row{display:grid;grid-template-columns:120px 1fr 24px;align-items:center;height:51px;font-size:16px;border-bottom:1px solid var(--line);color:var(--muted)}
+.row strong{color:var(--ink)}
+.ok{color:var(--green);font-weight:700;text-align:center;font-size:17px}
+.opts{display:flex;gap:8px}
+.opt{height:30px;line-height:28px;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--card)}
+.opt.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.who{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.who .id{width:22px;height:22px;font-size:13px}
+.who i{font-style:normal;color:var(--muted);margin-right:14px}
+.button{position:absolute;right:20px;bottom:16px;height:42px;line-height:42px;padding:0 24px;border-radius:12px;background:var(--track);color:var(--muted);font-weight:700}
+.button.on{background:var(--accent);color:var(--on-accent)}
+.button.press{background:var(--accent-dark)}
+.free{position:absolute;left:20px;bottom:24px;color:var(--muted);font-size:14px}
+.tree{margin:2px 0 0;font:inherit;font-size:16px;line-height:2;color:var(--muted)}
+.tree b{color:var(--ink)}
+.term{margin:0;font:inherit;font-size:16px;line-height:1.75;white-space:pre-wrap;color:var(--muted)}
+.term b,.chat b{color:var(--ink)}
+.p{color:var(--green);font-weight:700}
+.g{color:var(--green)}.m{color:var(--accent)}
+.caret{display:inline-block;width:9px;height:18px;vertical-align:-3px;background:var(--ink)}
+.chat{position:absolute;left:20px;right:16px;top:24px;font-size:16px;line-height:1.6}
+.chat p{margin:0 0 6px;white-space:nowrap}
+.me{color:var(--ink);background:var(--select-bg);border-radius:8px;padding:3px 10px;margin-left:-6px!important}
+.note{border-radius:10px;border:1px solid var(--yellow);background:var(--card);padding:7px 12px;font-size:14.5px;line-height:1.6;color:var(--ink);white-space:nowrap}
+.note em{font-style:normal;color:var(--yellow);font-weight:700}
+#fly{position:absolute;z-index:5}
+#fly span{position:absolute;right:14px;top:-15px;height:28px;line-height:28px;padding:0 13px;border-radius:999px;background:var(--yellow);color:var(--seg-ink);font-weight:700;font-size:14px}
+.merge{position:absolute;left:0;right:0;bottom:30px;width:max-content;margin:auto;z-index:6;height:46px;line-height:46px;padding:0 26px;border-radius:999px;background:var(--green);color:var(--seg-ink);font-weight:700;font-size:17px;white-space:nowrap;box-shadow:0 0 0 6px var(--bg)}
+#mouse{position:absolute;z-index:9;width:22px;height:22px}
+[hidden]{display:none!important}
+.off{visibility:hidden}
+</style>
+<body>
+<div id="stage">
+  <div id="steps"><div class="step"><b>1</b>사이트에서 고르기</div><div class="step"><b>2</b>ZIP 받아 풀기</div><div class="step"><b>3</b>./workflow</div><div class="step"><b>4</b>일 맡기기</div></div>
+
+  <section class="tile" id="site" style="left:60px;width:680px">
+    <h2 class="plain">Coding Agent Kickstart</h2>
+    <div class="row"><span>개발 OS</span><span class="opts"><span class="opt" data-at="700" id="mac">macOS</span><span class="opt">Windows</span><span class="opt">Linux</span></span><span class="ok" data-from="700">✓</span></div>
+    <div class="row"><span>프로젝트</span><strong><span id="name"></span><span class="caret" id="name-caret"></span></strong><span class="ok" data-from="1800">✓</span></div>
+    <div class="row"><span>작업 방식</span><strong id="way" data-from="2300">설계·구현·검증</strong><span class="ok" data-from="2300">✓</span></div>
+    <div class="row" style="border:0"><span>담당</span><span class="who" id="crew"><span class="who" data-from="2700"><span class="id a">A</span>설계·구현<i>Claude Code</i></span><span class="who" data-from="3000"><span class="id b">B</span>검증<i>Codex</i></span></span><span class="ok" data-from="3000">✓</span></div>
+    <div class="free">가입 없이, ZIP은 브라우저 안에서 만듭니다</div>
+    <div class="button" id="zip">ZIP 다운로드</div>
+  </section>
+
+  <section class="tile" id="folder" style="left:20px;width:318px">
+    <h2 class="plain">my-app.zip을 푼 폴더</h2>
+<pre class="tree"><b>my-app/</b>
+├ <b>AGENTS.md</b>  공통 규칙
+├ <b>.workflow/</b>
+│  ├ 프로젝트 설명
+│  ├ <span class="g">A의 역할 문서</span>
+│  └ <span class="m">B의 역할 문서</span>
+└ <b>workflow</b>  실행기</pre>
+  </section>
+  <section class="tile" id="term" style="left:358px;width:422px">
+    <h2 class="plain">터미널</h2>
+    <pre class="term"><span class="p">my-app $</span> <b id="cmd"></b><span class="caret" id="cmd-caret"></span><span id="out"></span></pre>
+  </section>
+
+  <section class="tile" id="wa" style="left:20px;width:374px"><h2><span class="id a">A</span>설계·구현</h2><span class="cli">Claude Code</span>
+    <div class="chat">
+      <p data-from="8200">저는 A 담당(설계·구현)입니다.</p>
+      <p data-from="8200">요청을 기다리겠습니다.</p>
+      <p class="me" id="ask" data-from="9300">&gt;</p>
+      <p data-from="10900"><span class="g">●</span> 설계 문서를 쓰고 구현했습니다</p>
+      <p data-from="11600"><span class="g">●</span> 자체 리뷰와 시험을 마쳤습니다</p>
+      <div class="note" id="note" data-from="12300"><em>넘길 말</em> 받는 쪽: B<br>작업: 001 feature/001-due-date<br>요청: 검증해 주세요.</div>
+    </div>
+  </section>
+  <section class="tile" id="wb" style="left:406px;width:374px"><h2><span class="id b">B</span>검증</h2><span class="cli">Codex</span>
+    <div class="chat">
+      <p data-from="8500">저는 B 담당(검증)입니다.</p>
+      <p data-from="8500">요청을 기다리겠습니다.</p>
+      <div class="note" id="pasted" data-from="14300" style="margin-bottom:8px"><em>넘길 말</em> 받는 쪽: B<br>작업: 001 feature/001-due-date<br>요청: 검증해 주세요.</div>
+      <p data-from="15100"><span class="m">●</span> 바뀐 코드를 모두 읽었습니다</p>
+      <p data-from="15800"><span class="m">●</span> 시험을 직접 돌려 통과했습니다</p>
+      <p data-from="16500"><span class="g">●</span> <b>상태: 병합 가능</b></p>
+    </div>
+  </section>
+  <div id="fly" class="note"><em>넘길 말</em> 받는 쪽: B<br>작업: 001 feature/001-due-date<br>요청: 검증해 주세요.<span>내가 옮겨 붙입니다</span></div>
+  <div class="merge" id="merge">A·B 모두 허가 → 이제 병합하면 끝</div>
+
+  <svg id="mouse" viewBox="0 0 22 22"><path d="M4 2l13 9.2-6 .9 3.6 6.6-2.7 1.4-3.5-6.7L4 17.8z" fill="var(--ink)" stroke="var(--bg)" stroke-width="1.6"/></svg>
+</div>
+<script>
+// Everything on the stage is a function of the time in ms, so that a picture can be taken at any moment: pictures.mjs asks
+// for the times with frames(), which also measures the page, and then calls show() for each.
+const $=id=>document.getElementById(id),END=20000;
+const NAME='my-app',COMMAND='./workflow',ASK='할 일에 마감일을 넣어 주세요';
+const OUT=[[6000,'\n<b>Coding Agent Kickstart (macOS)</b>\n담당 2명: A, B'],[6300,'\n- CLI claude <span class="g">✓</span>\n- CLI codex <span class="g">✓</span>'],[6600,'\n- Git <span class="g">✓</span>'],[7000,'\n\n<b>담당 창을 열었습니다: A B</b>']];
+const typed=(text,t,from,step)=>text.slice(0,Math.max(0,Math.floor((t-from)/step)+1));
+const ease=x=>x<0?0:x>1?1:x<.5?2*x*x:1-(2-2*x)**2/2;
+const along=(points,t)=>{let last=points[0];for(const p of points){if(t<p[0]){const k=ease((t-last[0])/(p[0]-last[0]));return [last[1]+(p[1]-last[1])*k,last[2]+(p[2]-last[2])*k];}last=p;}return [last[1],last[2]];};
+// Where things are: read from the page with everything shown for a moment, so that the pointer always meets its target.
+let mouse,fly;
+function measure(){
+  const hidden=document.querySelectorAll('[hidden]');for(const el of hidden)el.removeAttribute('hidden');
+  const box=id=>$(id).getBoundingClientRect(),spot=(id,x,y)=>{const r=box(id);return [r.left+r.width*x,r.top+r.height*y];};
+  const at=(from,to,p)=>[[from,...p],[to,...p]],note=box('note'),pasted=box('pasted'),grip=[note.width*.8,note.height*.6];
+  mouse=[...at(0,250,[430,350]),...at(650,1000,spot('mac',.6,.6)),...at(1250,1950,[330,spot('way',0,-.9)[1]]),...at(2250,2450,spot('way',.9,.6)),...at(2650,3200,spot('crew',.4,1)),...at(3700,4200,spot('zip',.55,.6)),
+    [12500,430,400],[13000,note.left+grip[0],note.top+grip[1]],[13300,note.left+grip[0],note.top+grip[1]],[14300,pasted.left+grip[0],pasted.top+grip[1]]];
+  fly=[[13300,note.left,note.top],[14300,pasted.left,pasted.top]];$('fly').style.width=note.width+'px';
+  for(const el of hidden)el.setAttribute('hidden','');
+}
+function show(t){
+  const at=(from,to=END+1)=>t>=from&&t<to,hide=(id,on)=>$(id).toggleAttribute('hidden',on),put=(id,[x,y])=>{$(id).style.left=x+'px';$(id).style.top=y+'px';};
+  for(const el of document.querySelectorAll('[data-from]'))el.classList.toggle('off',t<+el.dataset.from);
+  for(const el of document.querySelectorAll('[data-at]'))el.classList.toggle('on',t>=+el.dataset.at);
+  const step=t<4200?0:t<5200?1:t<9300?2:3,done=t>=17200;
+  document.querySelectorAll('.step').forEach((el,i)=>{const ok=i<step||done;el.classList.toggle('on',i===step&&!done);el.classList.toggle('done',ok);el.querySelector('b').textContent=ok?'✓':i+1;});
+  hide('site',!at(0,4200));for(const id of ['folder','term'])hide(id,!at(4200,7900));for(const id of ['wa','wb'])hide(id,!at(7900));
+  $('name').textContent=typed(NAME,t,1300,70);hide('name-caret',!at(1250,1900));
+  $('zip').classList.toggle('on',t>=3000);$('zip').classList.toggle('press',at(3800,4000));
+  $('cmd').textContent=typed(COMMAND,t,5200,70);hide('cmd-caret',!at(4200,5950));$('out').innerHTML=OUT.filter(o=>t>=o[0]).map(o=>o[1]).join('');
+  $('ask').textContent='> '+typed(ASK,t,9300,70);
+  hide('mouse',!(at(0,4200)||at(12500,14700)));put('mouse',along(mouse,t));hide('fly',!at(13300,14300));put('fly',along(fly,t));hide('merge',!done);
+}
+// The times at which the picture changes: every 50 ms while something moves, and the single changes between.
+function frames(){
+  const times=new Set([0]),span=(from,to,step)=>{for(let t=from;t<=to;t+=step)times.add(t);};
+  measure();
+  for(let i=1;i<mouse.length;i++)if(mouse[i][0]!==12500&&(mouse[i][1]!==mouse[i-1][1]||mouse[i][2]!==mouse[i-1][2]))span(mouse[i-1][0],mouse[i][0],50);
+  span(1300,1300+70*(NAME.length-1),70);span(5200,5200+70*(COMMAND.length-1),70);span(9300,9300+70*(ASK.length-1),70);
+  for(const t of [1250,1900,3000,3800,4000,4200,5200,5950,7900,12500,13300,14300,14700,17200,...OUT.map(o=>o[0])])times.add(t);
+  for(const el of document.querySelectorAll('[data-from],[data-at]'))times.add(+(el.dataset.from||el.dataset.at));
+  return [...times].sort((a,b)=>a-b).concat(END);
+}
+</script>
