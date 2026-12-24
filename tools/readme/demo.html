@@ -41,7 +41,7 @@ body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);-we
 .term{margin:0;font:inherit;font-size:16px;line-height:1.75;white-space:pre-wrap;color:var(--muted)}
 .term b,.chat b{color:var(--ink)}
 .p{color:var(--green);font-weight:700}
-.g{color:var(--green)}.y{color:var(--yellow)}.m{color:var(--accent)}
+.g{color:var(--green)}.m{color:var(--accent)}
 .caret{display:inline-block;width:9px;height:18px;vertical-align:-3px;background:var(--ink)}
 .chat{position:absolute;left:20px;right:16px;top:24px;font-size:16px;line-height:1.6}
 .chat p{margin:0 0 6px;white-space:nowrap}
@@ -88,7 +88,7 @@ body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);-we
     <div class="chat">
       <p data-from="8200">저는 A 담당(설계·구현)입니다.</p>
       <p data-from="8200">요청을 기다리겠습니다.</p>
-      <p class="me" id="ask" data-from="9300"></p>
+      <p class="me" id="ask" data-from="9300">&gt;</p>
       <p data-from="10900"><span class="g">●</span> 설계 문서를 쓰고 구현했습니다</p>
       <p data-from="11600"><span class="g">●</span> 자체 리뷰와 시험을 마쳤습니다</p>
       <div class="note" id="note" data-from="12300"><em>넘길 말</em> 받는 쪽: B<br>작업: 001 feature/001-due-date<br>요청: 검증해 주세요.</div>
@@ -110,7 +110,8 @@ body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);-we
   <svg id="mouse" viewBox="0 0 22 22"><path d="M4 2l13 9.2-6 .9 3.6 6.6-2.7 1.4-3.5-6.7L4 17.8z" fill="var(--ink)" stroke="var(--bg)" stroke-width="1.6"/></svg>
 </div>
 <script>
-// Everything on the stage is a function of the time in ms, so that a picture can be taken at any moment.
+// Everything on the stage is a function of the time in ms, so that a picture can be taken at any moment: pictures.mjs asks
+// for the times with frames(), which also measures the page, and then calls show() for each.
 const $=id=>document.getElementById(id),END=20000;
 const NAME='my-app',COMMAND='./workflow',ASK='할 일에 마감일을 넣어 주세요';
 const OUT=[[6000,'\n<b>Coding Agent Kickstart (macOS)</b>\n담당 2명: A, B'],[6300,'\n- CLI claude <span class="g">✓</span>\n- CLI codex <span class="g">✓</span>'],[6600,'\n- Git <span class="g">✓</span>'],[7000,'\n\n<b>담당 창을 열었습니다: A B</b>']];
@@ -129,7 +130,6 @@ function measure(){
   for(const el of hidden)el.setAttribute('hidden','');
 }
 function show(t){
-  if(!mouse)measure();
   const at=(from,to=END+1)=>t>=from&&t<to,hide=(id,on)=>$(id).toggleAttribute('hidden',on),put=(id,[x,y])=>{$(id).style.left=x+'px';$(id).style.top=y+'px';};
   for(const el of document.querySelectorAll('[data-from]'))el.classList.toggle('off',t<+el.dataset.from);
   for(const el of document.querySelectorAll('[data-at]'))el.classList.toggle('on',t>=+el.dataset.at);
@@ -152,5 +152,4 @@ function frames(){
   for(const el of document.querySelectorAll('[data-from],[data-at]'))times.add(+(el.dataset.from||el.dataset.at));
   return [...times].sort((a,b)=>a-b).concat(END);
 }
-document.fonts.ready.then(()=>show(+new URLSearchParams(location.search).get('t')||0));
 </script>

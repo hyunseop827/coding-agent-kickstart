@@ -93,7 +93,7 @@
 | `docs/VERIFICATION.md` | 실제 PC·실제 CLI로 확인한 결과(설계 10절 번호)와 조건, 알려진 시험 흔들림 |
 | `docs/UI_THEME.md` | 화면 색 토큰·장식·테마 전환·글꼴 규칙과 대비 값 |
 | `docs/DEPLOYMENT.md` | 배포 방법과 보안 헤더 |
-| `docs/images/` | README 그림. `tools/readme/pictures.mjs`가 만들므로 손으로 고치지 않고, 화면이나 템플릿이 바뀌면 다시 만든다 |
+| `docs/images/` | README 그림. `tools/readme/pictures.mjs`가 만들므로 손으로 고치지 않는다. 화면이 바뀌면 다시 만들고, 템플릿의 일하는 순서나 사용 조건이 바뀌면 `tools/readme/scenes.mjs`의 `TEMPLATES`·`TERMS`부터 고친 뒤 다시 만든다 |
 | `docs/mockups/` | UI 시안(참고용 HTML, 사이트에 들어가지 않음. 폴더마다 `index.html`에 날짜와 사용자 선택. 이름을 정하기 전의 그림이라 옛 가제가 보임) |
 
 - 한 사실은 한 문서에만 적고, 다른 문서에서는 링크만 건다. 예외(겹쳐도 되며, 바꿀 때 짝을 함께 고친다): `README.md`의 소개·주소·명령·문서 목록 ↔ 이 문서 1·5·7절, `README.md`의 템플릿·시나리오·지원 환경 ↔ `web/stage1-templates.mjs`·시나리오 문서·MVP_STATUS "현재 상태", 이 문서 8절 ↔ 설계 6·7절.

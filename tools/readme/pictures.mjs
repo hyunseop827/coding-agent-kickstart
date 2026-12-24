@@ -1,7 +1,8 @@
 // Makes the pictures of README.md in docs/images/, each in a dark and a light version, two pixels to a CSS pixel:
 //   npm run build && node tools/readme/pictures.mjs [name] …      (every picture without a name; "template" makes all template-*)
 // Needs the browser of the E2E tests (AGENTS.md 7) and a Mac: Hangul is drawn with the system's own font.
-// Colours, font, logo and screenshot are the site's own (web/, dist/), so run it again when the page or a template changes.
+// Colours, font, logo and screenshot are the site's own (web/, dist/): run it again when they change. What the cards of the
+// templates and the terms show is written in scenes.mjs: when that changes on the site, change it there first.
 import {createRequire} from 'node:module';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {startStaticServer} from '../../e2e/support.mjs';
@@ -32,7 +33,7 @@ const PICTURES=new Map(SCENES.map(([name,width,height,html])=>[name,['png',(brow
 PICTURES.set('site',['png',async(browser,theme)=>{
   const server=await startStaticServer();
   try{
-    const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:2,colorScheme:theme,locale:'ko-KR'});
+    const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:2,colorScheme:theme,reducedMotion:'reduce',locale:'ko-KR'});
     await page.goto(server.origin+'/');
     await page.check('#os-macos');await page.fill('#project-name','my-app');await page.check('#mode-template');await page.check('#template-1');
     await page.selectOption('#cli-A','claude');await page.selectOption('#cli-B','codex');

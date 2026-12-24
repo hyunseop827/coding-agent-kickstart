@@ -9,7 +9,7 @@ import {STAGE1_TEMPLATES} from '../web/stage1-templates.mjs';
 const ROOT=new URL('../',import.meta.url),read=file=>readFileSync(new URL(file,ROOT),'utf8'),readme=read('README.md');
 const targets=[...readme.matchAll(/(?:href|src|srcset)="([^"]+)"|\]\(([^)\s]+)\)/g)].map(match=>match[1]??match[2]).filter(target=>!/^https?:/.test(target));
 /** The names GitHub gives the headings of a document: small letters, a hyphen for each space, no other marks. */
-const anchors=file=>new Set([...read(file).matchAll(/^#+ (.+)$/gm)].map(([,title])=>title.trim().toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu,'').replaceAll(' ','-')));
+const anchors=file=>new Set([...read(file).replace(/^```[^]*?^```/gm,'').matchAll(/^#+ (.+)$/gm)].map(([,title])=>title.trim().toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu,'').replaceAll(' ','-')));
 
 test('every link inside README.md leads to a file and a heading that exist',()=>{
   assert.ok(targets.length>30);
@@ -27,10 +27,12 @@ test('every picture has a dark and a light version and a description, and docs/i
   assert.equal(readme.match(/<img src="docs\/images\//g).length,pictures.length);
 });
 
-test('README.md shows every template with its number of agents and its scenario, and what each CLI needs',()=>{
-  STAGE1_TEMPLATES.forEach(({name,agents},index)=>{
-    const card=new RegExp(`<b>${name}</b>[^\\n]*담당 ${agents.length}명[\\s\\S]{0,400}?docs/SCENARIOS\\.md#시나리오-${index+4}--`);
-    assert.match(readme,card,name);
-  });
+test('README.md shows every template on its own card, every scenario, and what each CLI needs',()=>{
+  // The card's link, picture, name and number of agents. Template 1 has scenario 4, and so on.
+  const cards=[...readme.matchAll(/^<a href="docs\/SCENARIOS\.md#시나리오-(\d+)--[^"]+"><picture>.*\/template-(\d+)-light\.png" [^>]*alt="([^,"]+), 담당 (\d+)명\. /gm)].map(match=>match.slice(1));
+  assert.deepEqual(cards,STAGE1_TEMPLATES.map(({name,agents},index)=>[index+4,index+1,name,agents.length].map(String)));
+  const counts=[...readme.replace(/(%[0-9A-F]{2})+/g,decodeURIComponent).matchAll(/템플릿[ -](\d+)개/g)].map(match=>Number(match[1]));
+  assert.ok(counts.length);assert.ok(counts.every(count=>count===STAGE1_TEMPLATES.length),String(counts));
+  assert.deepEqual([...readme.matchAll(/^\| \d+ \| \[[^\]]+\]\(docs\/SCENARIOS\.md#([^)]+)\) \|/gm)].map(match=>match[1]),[...anchors('docs/SCENARIOS.md')].filter(name=>/^시나리오-\d/.test(name)));
   for(const {guide,account} of Object.values(CLI_SETUP)){assert.ok(readme.includes(`](${guide})`),guide);assert.ok(readme.includes(account),account);}
 });

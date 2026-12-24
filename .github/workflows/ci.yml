@@ -31,8 +31,8 @@ jobs:
 
   # Whether this push or pull request changes anything besides documentation (docs/ and Markdown
   # files). The Windows and Linux terminal jobs below are skipped when it does not: what they check comes from web/ and
-  # temporary folders, and the two tests that read documents (the name and address, the terms) run in the test job every
-  # time. Anything unclear (a new branch, no previous commit, a failed diff) counts as a change. --no-renames lists both
+  # temporary folders, and the tests that read documents (the name and address, the terms, README.md) run in the test job
+  # every time. Anything unclear (a new branch, no previous commit, a failed diff) counts as a change. --no-renames lists both
   # paths of a move (a file moved from web/ into docs/ still counts), and the loop avoids pipes so a later pipefail cannot
   # turn a grep SIGPIPE into a false "docs only".
   changes:
