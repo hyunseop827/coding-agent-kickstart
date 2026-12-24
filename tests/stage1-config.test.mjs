@@ -12,9 +12,9 @@ const TEMPLATES=[
 ];
 
 test('constants and defaults: no OS, custom mode, two agents with A=claude B=codex C=claude D=codex',()=>{
-  assert.equal(STAGE1_FORMAT,'workflow-studio.stage1');
+  assert.equal(STAGE1_FORMAT,'coding-agent-kickstart.stage1');
   assert.deepEqual(AGENT_IDS,['A','B','C','D']);assert.deepEqual(OS_CHOICES,['macos','windows','linux']);assert.deepEqual(CLI_CHOICES,['claude','codex']);
-  assert.equal(CONTEXT_MARKER,'<!-- workflow-studio:context-empty -->');
+  assert.equal(CONTEXT_MARKER,'<!-- coding-agent-kickstart:context-empty -->');
   assert.equal(MODEL_PATTERN.source,String.raw`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$`,'the model rule');
   const defaults=createStage1Defaults();
   assert.deepEqual(defaults,{format:STAGE1_FORMAT,version:1,os:null,project:{name:'',context:''},mode:'custom',templateId:null,agentCount:2,commonInstructions:'',
@@ -72,7 +72,7 @@ test('normalization keeps drafts and hidden agent slots, drops unknown keys and 
 });
 
 test('other formats and versions are rejected with a Korean message',()=>{
-  for(const raw of [null,undefined,'text',[],{},{schemaVersion:2,workflows:[]},{format:'workflow-studio.stage2',version:1}])
+  for(const raw of [null,undefined,'text',[],{},{schemaVersion:2,workflows:[]},{format:'coding-agent-kickstart.stage2',version:1}])
     assert.throws(()=>normalizeStage1State(raw),/^Error: 1단계 구성 형식이 아닙니다\.$/);
   for(const version of [undefined,0,2,'1'])assert.throws(()=>normalizeStage1State({format:STAGE1_FORMAT,version}),/지원하지 않는 1단계 구성 버전입니다/);
   assert.throws(()=>resolveStage1({schemaVersion:2}),/1단계 구성 형식이 아닙니다/);
@@ -143,11 +143,11 @@ test('validation lists every problem in page order with the control it belongs t
 test('the project description is optional, bounded and may not contain the empty-context marker anywhere',()=>{
   const state=complete();
   const context=text=>validateStage1({...state,project:{...state.project,context:text}});
-  for(const text of ['','  \n',"설명 ’ $(x)",'<!-- workflow-studio:context -->','<!-- 메모 -->'])assert.deepEqual(context(text),[]);
+  for(const text of ['','  \n',"설명 ’ $(x)",'<!-- coding-agent-kickstart:context -->','<!-- 메모 -->'])assert.deepEqual(context(text),[]);
   // Both launchers count the marker anywhere in PROJECT_CONTEXT.md as an empty description, so the
   // page refuses it anywhere too, whatever whitespace (.NET Trim also strips U+0085) is around it.
   for(const text of [CONTEXT_MARKER,'첫 줄\n  '+CONTEXT_MARKER+'  \n끝','a\r\n'+CONTEXT_MARKER,'설명 '+CONTEXT_MARKER+' 안','검색 서비스입니다.\n\u0085'+CONTEXT_MARKER,'\uFEFF'+CONTEXT_MARKER,'x'+CONTEXT_MARKER+'y'])
-    assert.deepEqual(context(text),[{field:'project.context',message:'프로젝트 설명에 빈 설명 표식(<!-- workflow-studio:context-empty -->)을 넣을 수 없습니다.'}],JSON.stringify(text));
+    assert.deepEqual(context(text),[{field:'project.context',message:'프로젝트 설명에 빈 설명 표식(<!-- coding-agent-kickstart:context-empty -->)을 넣을 수 없습니다.'}],JSON.stringify(text));
   assert.deepEqual(context('x'.repeat(100000)),[]);
 });
 

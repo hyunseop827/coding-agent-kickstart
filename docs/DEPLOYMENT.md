@@ -45,7 +45,7 @@ E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`�
 
 ## 이름 바꾸기(Worker와 주소)
 
-주소 앞부분은 Worker 이름이다. Cloudflare에 있는 이름이 기준이고 push로는 바꿀 수 없다. 문서와 다른 프로젝트의 사례로 확인한 방법이고 이 계정에서는 아직 해 보지 않았다(2026-12-24).
+주소 앞부분은 Worker 이름이다. Cloudflare에 있는 이름이 기준이고 push로는 바꿀 수 없다. 2026-12-24에 사용자가 이 방법으로 바꿨고, 저장소 이름까지 바꾼 뒤의 push도 그대로 빌드·배포됐다.
 
 1. 새 이름으로 고친 커밋을 준비하고 push하지 않는다: `wrangler.jsonc`의 `name`, `web/stage1-documents.mjs`의 `SITE_URL`(ZIP README에 들어가므로 빠뜨리면 받은 ZIP이 죽은 주소를 가리킨다), `web/index.html`의 `og:url`, [AGENTS.md](../AGENTS.md) 1절, [README](../README.md), 이 문서. `tests/stage1-page.test.mjs`가 서로 같은지 본다.
 2. 도는 빌드가 없을 때 Cloudflare 대시보드에서 바꾼다: Workers & Pages → Worker → Settings → General → Name을 고치고 저장한다(버튼은 Save 또는 Deploy). Workers & Pages 화면의 "Your subdomain" 옆 Change는 누르지 않는다(주소 가운데의 `hs827`이 바뀐다).
@@ -61,6 +61,7 @@ E2E, `windows`, `linux`로 배포를 막지 않는다(사용자 결정. `linux`�
 - **빌드를 다시 돌리기:** Worker → Deployments → 맨 아래 View build history → 그 빌드의 점 세 개 메뉴 → Retry build. 다시 돌릴 때의 설정과 이름으로 돈다.
 - 옛 주소는 바로 404(`error code: 1042`)가 되고 새 주소로 넘어가지 않는다. 그래서 주소를 알리기 전에 한 번만 바꾼다.
 - push를 먼저 하면 빌드가 멈추거나 옛 이름으로 배포된다(새 화면이 옛 주소에 보임). 그때도 2번을 하고 빌드를 다시 돌리면 된다. Cloudflare가 `wrangler.jsonc`를 옛 이름으로 되돌리는 PR을 열면 병합하지 말고 닫은 뒤 그 브랜치를 지운다.
+- **GitHub 저장소 이름을 바꿀 때:** `web/stage1-documents.mjs`의 `REPOSITORY_URL`과 화면·README의 링크를 고치고, 로컬 저장소의 원격 주소도 `git remote set-url origin <새 주소>`로 바꾼다. push한 커밋에 `Workers Builds` 검사가 생기는지 보고, 없으면 위 3번처럼 다시 연결한다(연결이 끊긴 다른 프로젝트의 사례가 있다). 옛 이름으로 새 저장소를 만들지 않는다. 이유: GitHub가 옛 링크를 새 이름으로 넘겨 주는 것이 끊긴다.
 - 명령으로는 하지 않는다. `wrangler`(4.177.0)와 `cf`(1.3.0)에는 이름 바꾸기 명령이 없고, API로 하려면 계정 토큰을 다뤄야 한다.
 - 새 이름으로 `wrangler deploy`를 하면 이름이 바뀌는 것이 아니라 Worker가 하나 더 생긴다(GitHub 연결과 배포 기록은 옛 Worker에 남음). 그러면 그 이름이 이미 있어 이름을 바꿀 수도 없으므로, 바꾸기 전에 로컬에서 하지 않는다.
 - 근거: [주소](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), [빌드 설정과 토큰](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), [이름이 다를 때](https://developers.cloudflare.com/workers/ci-cd/builds/automatic-prs/), [토큰과 다시 돌리기](https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/), [연결](https://developers.cloudflare.com/workers/ci-cd/builds/).

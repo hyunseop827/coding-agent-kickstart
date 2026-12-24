@@ -8,7 +8,7 @@ import {CONTEXT_MARKER,CLI_LABELS,OS_LABELS} from './stage1-config.mjs';
 // Where the page is, where people ask, the terms of use and each CLI's own install guide with the account it needs
 // (checked 2026-12-23). index.html repeats all but SITE_URL as text; tests/stage1-page.test.mjs compares them.
 export const SITE_URL='https://coding-agent-kickstart.hs827.workers.dev/';
-export const REPOSITORY_URL='https://github.com/hyunseop827/ai-workflow';
+export const REPOSITORY_URL='https://github.com/hyunseop827/coding-agent-kickstart';
 export const USE_TERMS='회사 일을 포함해 어떤 프로젝트에든 쓰고 고쳐도 됩니다. 이 사이트나 템플릿 자체를 팔거나 유료 서비스로 내놓는 것은 안 됩니다. 보증은 없습니다.';
 export const CLI_SETUP=Object.freeze({
   claude:{maker:'Anthropic',guide:'https://code.claude.com/docs/ko/quickstart',account:'유료 요금제(Pro 이상)나 Console 계정이 있어야 합니다.'},

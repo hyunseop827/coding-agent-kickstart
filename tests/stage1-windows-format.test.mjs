@@ -123,15 +123,19 @@ test('the window command is a constant UTF-16LE base64 script that reads, clears
   assert.equal(WINDOW_CHILD_COMMAND,Buffer.from(WINDOW_CHILD_SCRIPT,'utf16le').toString('base64'));
   assert.equal(decodePowerShellCommand(WINDOW_CHILD_COMMAND),WINDOW_CHILD_SCRIPT);
   assert.match(WINDOW_CHILD_SCRIPT,/^[\x20-\x7e\n]*$/);
-  assert.deepEqual([...WINDOW_CHILD_SCRIPT.matchAll(/\$env:([A-Z_]+)/g)].map(match=>match[1]),['WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_MODEL','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ID_FLAG','WORKFLOW_STUDIO_ID_TEXT','WORKFLOW_STUDIO_TITLE','WORKFLOW_STUDIO_ROOT']);
+  assert.deepEqual([...WINDOW_CHILD_SCRIPT.matchAll(/\$env:([A-Z_]+)/g)].map(match=>match[1]),['CODING_AGENT_KICKSTART_CLI','CODING_AGENT_KICKSTART_MODEL','CODING_AGENT_KICKSTART_PROMPT','CODING_AGENT_KICKSTART_ID_FLAG','CODING_AGENT_KICKSTART_ID_TEXT','CODING_AGENT_KICKSTART_TITLE','CODING_AGENT_KICKSTART_ROOT']);
   const lines=WINDOW_CHILD_SCRIPT.trimEnd().split('\n');
-  assert.match(lines[7],/^foreach \(\$n in @\('CLI', 'MODEL', 'PROMPT', 'ID_FLAG', 'ID_TEXT', 'TITLE', 'ROOT'\)\) \{ Remove-Item -LiteralPath \('Env:WORKFLOW_STUDIO_' \+ \$n\)/,'removed before the CLI starts');
+  assert.match(lines[7],/^foreach \(\$n in @\('CLI', 'MODEL', 'PROMPT', 'ID_FLAG', 'ID_TEXT', 'TITLE', 'ROOT'\)\) \{ Remove-Item -LiteralPath \('Env:CODING_AGENT_KICKSTART_' \+ \$n\)/,'removed before the CLI starts');
   // The agent ID goes in as the CLI's own instructions first (--append-system-prompt or -c developer_instructions=…).
   assert.match(lines.at(-1),/^if \(\$c -and \$p -and \$f -and \$i\) \{ if \(\$m\) \{ & \$c \$f \$i --model \$m \$p \} else \{ & \$c \$f \$i \$p \} \}/);
   for(const sample of ['','a','ab','abc','가','😀 x\n',WINDOW_CHILD_SCRIPT])assert.equal(encodePowerShellCommand(sample),Buffer.from(sample,'utf16le').toString('base64'),JSON.stringify(sample));
   for(const state of STATES){
     const ps1=ps1Of(state);
     assert.ok(ps1.includes("\r\n$ChildCommand = '"+WINDOW_CHILD_COMMAND+"'\r\n"));
+    // The launcher sets, and clears before the next window, exactly the variables the window reads.
+    const names=[...WINDOW_CHILD_SCRIPT.matchAll(/\$env:([A-Z_]+)/g)].map(match=>match[1]);
+    assert.deepEqual([...ps1.matchAll(/\$env:([A-Z_]+) = /g)].map(match=>match[1]).filter(name=>name!=='CLAUDE_CODE_DISABLE_TERMINAL_TITLE'),names);
+    assert.ok(ps1.includes("\r\n$StartVariables = @('"+names.join("', '")+"')\r\n"));
     // No -ExecutionPolicy for the windows (an -EncodedCommand is not a script file), and the launcher's own
     // Bypass (PSExecutionPolicyPreference, set by powershell.exe -ExecutionPolicy) is removed before any CLI or window.
     assert.ok(ps1.includes("$ChildArguments = @('-NoLogo', '-NoProfile', '-NoExit', '-EncodedCommand', $ChildCommand)"));
@@ -160,7 +164,7 @@ test('launch.ps1 embeds the validated spec only, and the same tokens give the sa
   assert.equal(ps1Of(hostile),ps1);
   assert.doesNotMatch(ps1,/ZQ\d|고유표식|[ABCD] 역할|윈도우 앱|공통 지침/);
   const spec=buildStage1Spec(resolveStage1(plain));
-  assert.ok(ps1.includes("$Marker = '<!-- workflow-studio:context-empty -->'"));
+  assert.ok(ps1.includes("$Marker = '<!-- coding-agent-kickstart:context-empty -->'"));
   assert.ok(ps1.includes("$Clis = @('claude', 'codex')"));
   assert.ok(ps1.includes("$HasMenu = $true"));
   assert.ok(!ps1.includes('OptionalRootDocuments'),'the snapshot holds the two .workflow documents only');
@@ -220,7 +224,7 @@ const fakeCli=name=>[
   "printf 'name=%s\\n' "+name,
   "printf 'pwd=%s\\n' \"$(pwd)\"",
   'for a in "$@"; do printf \'arg=%s\\n\' "$a"; done',
-  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ID_FLAG','WORKFLOW_STUDIO_ID_TEXT','WORKFLOW_STUDIO_ROOT',...WATCHED].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
+  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','CODING_AGENT_KICKSTART_CLI','CODING_AGENT_KICKSTART_PROMPT','CODING_AGENT_KICKSTART_ID_FLAG','CODING_AGENT_KICKSTART_ID_TEXT','CODING_AGENT_KICKSTART_ROOT',...WATCHED].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
   "printf 'end\\n'",
   '} > "$log"',
   '',
@@ -230,7 +234,7 @@ const fakePowerShell=[
   "printf 'name=powershell\\n'",
   'for a in "$@"; do printf \'arg=%s\\n\' "$a"; done',
   "printf 'pwd=%s\\n' \"$(pwd)\"",
-  ...[...['CLI','MODEL','PROMPT','ID_FLAG','ID_TEXT','TITLE','ROOT'].map(key=>'WORKFLOW_STUDIO_'+key),...WATCHED].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
+  ...[...['CLI','MODEL','PROMPT','ID_FLAG','ID_TEXT','TITLE','ROOT'].map(key=>'CODING_AGENT_KICKSTART_'+key),...WATCHED].map(key=>`printf 'env.${key}=%s\\n' "\${${key}-unset}"`),
   "printf 'end\\n'",
   '} > "$WS_TEST_DIR/window-$$.log"',
   'prev=; encoded=',
@@ -258,7 +262,7 @@ function setup(t,state,{clis=['claude','codex'],git=true,home=null}={}){
   sh(path.join(system,'root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'),fakePowerShell);
   writeFileSync(path.join(base,'runner.ps1'),RUNNER);
   const env={PATH:stub,HOME:PWSH_HOME,TMPDIR:process.env.TMPDIR||tmpdir(),OS:'Windows_NT',SystemRoot:path.join(system,'root'),WS_TEST_DIR:logs,WS_TEST_PWSH:PWSH,
-    CLAUDECODE:'1',CODEX_THREAD_ID:'thread',TERM:'xterm-256color',WORKFLOW_STUDIO_PROMPT:'stale',PSExecutionPolicyPreference:'Bypass',...(home?{USERPROFILE:path.join(base,'profile')}:{})};
+    CLAUDECODE:'1',CODEX_THREAD_ID:'thread',TERM:'xterm-256color',CODING_AGENT_KICKSTART_PROMPT:'stale',PSExecutionPolicyPreference:'Bypass',...(home?{USERPROFILE:path.join(base,'profile')}:{})};
   if(home)mkdirSync(path.join(base,'profile'));
   const launch=async(args,{input='',extraEnv={},constrained=true,omit=[],flags=[]}={})=>{
     const script=path.join(root,'.workflow','start','launch.ps1');
@@ -317,12 +321,12 @@ describe('pwsh',{concurrency:true},()=>{
     const empty=setup(t,windowsState({count:1,clis:['claude']}),{clis:['claude'],git:false});
     plan=parsePlan((await empty.launch(['--dry-run'])).stdout);
     assert.deepEqual([plan.git,plan.context,plan.setup,plan['snapshot.A']],['missing','empty','none',undefined]);
-    const three=setup(t,windowsState({count:3,clis:['claude','claude','claude'],context:'설명\n<!-- workflow-studio:context --> 아님\n'}),{clis:['claude']});
+    const three=setup(t,windowsState({count:3,clis:['claude','claude','claude'],context:'설명\n<!-- coding-agent-kickstart:context --> 아님\n'}),{clis:['claude']});
     mkdirSync(path.join(three.root,'.workflow','runtime','state'),{recursive:true});
     writeFileSync(path.join(three.root,'.workflow','runtime','state','git-init-declined'),'');
     plan=parsePlan((await three.launch(['--dry-run'])).stdout);
     assert.deepEqual([plan.git,plan.agents,plan.context,plan.setup,plan['path.codex'],Object.keys(plan).filter(key=>key.startsWith('snapshot.')).length],['declined','A B C','filled','none',undefined,0]);
-    writeFileSync(path.join(three.root,'.workflow','PROJECT_CONTEXT.md'),'# 제목\r\n  <!-- workflow-studio:context-empty -->  \r\n');
+    writeFileSync(path.join(three.root,'.workflow','PROJECT_CONTEXT.md'),'# 제목\r\n  <!-- coding-agent-kickstart:context-empty -->  \r\n');
     assert.equal(parsePlan((await three.launch(['--dry-run'])).stdout).setup,'ask');
   });
 
@@ -442,7 +446,7 @@ describe('pwsh',{concurrency:true},()=>{
     assert.match(readFileSync(path.join(project.root,'.workflow','PROJECT_CONTEXT.md'),'utf8'),/정리됨/,'the window snapshot was taken after the setup session');
     const logs=await waitForLogs(project,7);
     // pwsh on POSIX gives children TERM=dumb when TERM is unset, so only Windows checks TERM=dumb removal.
-    const clean={'env.CLAUDECODE':'unset','env.CODEX_THREAD_ID':'unset','env.TERM':'xterm-256color','env.WORKFLOW_STUDIO_CLI':'unset','env.WORKFLOW_STUDIO_PROMPT':'unset','env.WORKFLOW_STUDIO_ID_FLAG':'unset','env.WORKFLOW_STUDIO_ID_TEXT':'unset','env.WORKFLOW_STUDIO_ROOT':'unset',
+    const clean={'env.CLAUDECODE':'unset','env.CODEX_THREAD_ID':'unset','env.TERM':'xterm-256color','env.CODING_AGENT_KICKSTART_CLI':'unset','env.CODING_AGENT_KICKSTART_PROMPT':'unset','env.CODING_AGENT_KICKSTART_ID_FLAG':'unset','env.CODING_AGENT_KICKSTART_ID_TEXT':'unset','env.CODING_AGENT_KICKSTART_ROOT':'unset',
       'env.PSExecutionPolicyPreference':'unset','env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE':'unset'};
     const [a,b,c]=project.spec.agents,cli=name=>path.join(project.stub,name+'.cmd');
     const sessions=logs.filter(item=>item.name!=='powershell').map(({name,pwd,args,...env})=>({name,pwd,args,env}));
@@ -453,10 +457,10 @@ describe('pwsh',{concurrency:true},()=>{
     ].map(item=>({...item,pwd:project.root}));
     const order=item=>JSON.stringify([item.args.includes(b.setupPrompt),item.args]);
     assert.deepEqual(sessions.sort((x,y)=>order(x)<order(y)?-1:1),expected.sort((x,y)=>order(x)<order(y)?-1:1));
-    const windows=logs.filter(item=>item.name==='powershell').sort((x,y)=>x['env.WORKFLOW_STUDIO_TITLE']<y['env.WORKFLOW_STUDIO_TITLE']?-1:1);
+    const windows=logs.filter(item=>item.name==='powershell').sort((x,y)=>x['env.CODING_AGENT_KICKSTART_TITLE']<y['env.CODING_AGENT_KICKSTART_TITLE']?-1:1);
     assert.deepEqual(windows,[[a,'claude-opus-4[1m]','Claude Code','claude'],[b,'unset','Codex','codex'],[c,'claude-sonnet-4-5','Claude Code','claude']].map(([agent,model,label,name])=>({
       name:'powershell',args:['-NoLogo','-NoProfile','-NoExit','-EncodedCommand',WINDOW_CHILD_COMMAND],pwd:project.root,
-      'env.WORKFLOW_STUDIO_CLI':cli(name),'env.WORKFLOW_STUDIO_MODEL':model,'env.WORKFLOW_STUDIO_PROMPT':agent.windowPrompt,'env.WORKFLOW_STUDIO_ID_FLAG':agent.identityArgs[0],'env.WORKFLOW_STUDIO_ID_TEXT':agent.identityArgs[1],'env.WORKFLOW_STUDIO_TITLE':'Workflow '+agent.id+' - '+label,'env.WORKFLOW_STUDIO_ROOT':project.root,
+      'env.CODING_AGENT_KICKSTART_CLI':cli(name),'env.CODING_AGENT_KICKSTART_MODEL':model,'env.CODING_AGENT_KICKSTART_PROMPT':agent.windowPrompt,'env.CODING_AGENT_KICKSTART_ID_FLAG':agent.identityArgs[0],'env.CODING_AGENT_KICKSTART_ID_TEXT':agent.identityArgs[1],'env.CODING_AGENT_KICKSTART_TITLE':'Workflow '+agent.id+' - '+label,'env.CODING_AGENT_KICKSTART_ROOT':project.root,
       'env.PSExecutionPolicyPreference':'unset','env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE':name==='claude'?'1':'unset'})));
   });
 
@@ -506,7 +510,7 @@ describe('pwsh',{concurrency:true},()=>{
     const result=await project.launch([]);
     assert.equal(result.status,0,result.stdout);
     const logs=await waitForLogs(project,2);
-    assert.equal(logs.find(item=>item.name==='powershell')['env.WORKFLOW_STUDIO_CLI'],installed);
+    assert.equal(logs.find(item=>item.name==='powershell')['env.CODING_AGENT_KICKSTART_CLI'],installed);
     assert.deepEqual(logs.find(item=>item.name==='claude').args,[...project.spec.agents[0].identityArgs,project.spec.agents[0].windowPrompt]);
     // A codex.exe there does not count: the fallback is for Claude Code only.
     const codex=setup(t,windowsState({count:1,clis:['codex'],context:'설명'}),{clis:[],git:false,home:true});
@@ -561,7 +565,7 @@ describe('pwsh',{concurrency:true},()=>{
     assert.match(result.stdout,/A 담당은 \.md 문서를 UTF-8로 직접 읽도록 시작합니다/);
     const logs=await waitForLogs(project,2);
     assert.deepEqual(logs.find(item=>item.name==='codex').args,[...project.spec.agents[0].identityArgs,project.spec.agents[0].fallbackWindowPrompt]);
-    assert.equal(logs.find(item=>item.name==='powershell')['env.WORKFLOW_STUDIO_PROMPT'],project.spec.agents[0].fallbackWindowPrompt);
+    assert.equal(logs.find(item=>item.name==='powershell')['env.CODING_AGENT_KICKSTART_PROMPT'],project.spec.agents[0].fallbackWindowPrompt);
   });
 
   test('the window script passes hostile paths and values as exact arguments in Constrained Language Mode',{skip:SKIP},async t=>{
@@ -572,14 +576,14 @@ describe('pwsh',{concurrency:true},()=>{
     writeFileSync(path.join(base,'child.ps1'),WINDOW_CHILD_SCRIPT);writeFileSync(path.join(base,'runner.ps1'),RUNNER);
     const prompt='You are agent A. Follow the startup steps in AGENTS.md as agent A. (UTF-8: ok)',flag='-c',identity='developer_instructions=You are workflow agent A in this project folder.';
     for(const [model,args] of [['claude-opus-4[1m]',[flag,identity,'--model','claude-opus-4[1m]',prompt]],[undefined,[flag,identity,prompt]]]){
-      const env={PATH:bin,HOME:PWSH_HOME,TMPDIR:process.env.TMPDIR||tmpdir(),WS_TEST_DIR:base,WORKFLOW_STUDIO_CLI:cli,WORKFLOW_STUDIO_PROMPT:prompt,WORKFLOW_STUDIO_ID_FLAG:flag,WORKFLOW_STUDIO_ID_TEXT:identity,WORKFLOW_STUDIO_TITLE:'Workflow A - Claude Code',WORKFLOW_STUDIO_ROOT:root,CLAUDECODE:'1',...(model?{WORKFLOW_STUDIO_MODEL:model}:{})};
+      const env={PATH:bin,HOME:PWSH_HOME,TMPDIR:process.env.TMPDIR||tmpdir(),WS_TEST_DIR:base,CODING_AGENT_KICKSTART_CLI:cli,CODING_AGENT_KICKSTART_PROMPT:prompt,CODING_AGENT_KICKSTART_ID_FLAG:flag,CODING_AGENT_KICKSTART_ID_TEXT:identity,CODING_AGENT_KICKSTART_TITLE:'Workflow A - Claude Code',CODING_AGENT_KICKSTART_ROOT:root,CLAUDECODE:'1',...(model?{CODING_AGENT_KICKSTART_MODEL:model}:{})};
       const result=await run(PWSH,['-NoLogo','-NoProfile','-NonInteractive','-File',path.join(base,'runner.ps1'),path.join(base,'child.ps1')],{cwd:base,env});
       assert.equal(result.status,0,result.stdout+result.stderr);
       assert.equal(result.stderr,'','no error record in Constrained Language Mode');
       const [log]=readdirSync(base).filter(name=>name.startsWith('call-'));
       const call=parseLog(readFileSync(path.join(base,log),'utf8'));unlinkSync(path.join(base,log));
       assert.deepEqual(call.args,args);assert.equal(call.pwd,root);
-      for(const key of ['CLI','PROMPT','ID_FLAG','ID_TEXT','ROOT'])assert.equal(call['env.WORKFLOW_STUDIO_'+key],'unset',key);
+      for(const key of ['CLI','PROMPT','ID_FLAG','ID_TEXT','ROOT'])assert.equal(call['env.CODING_AGENT_KICKSTART_'+key],'unset',key);
       assert.equal(call['env.CLAUDECODE'],'1','the launcher, not the window script, clears session variables');
     }
     // Without start values it says so instead of running anything.

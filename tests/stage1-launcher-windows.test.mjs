@@ -36,7 +36,7 @@ const fakeCli=name=>[
   'set "WS_OUT=%WS_TEST_DIR%\\call-%WS_ID%\\log.txt"',
   'set "WS_CWD=other"',
   'if exist ".workflow\\PROJECT_CONTEXT.md" set "WS_CWD=root"',
-  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ID_FLAG','WORKFLOW_STUDIO_ID_TEXT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'].flatMap(key=>[`set "WS_V=unset"`,`if defined ${key} set "WS_V=set"`,`>>"%WS_OUT%" echo env.${key}=%WS_V%`]),
+  ...['CLAUDECODE','CODEX_THREAD_ID','TERM','CODING_AGENT_KICKSTART_CLI','CODING_AGENT_KICKSTART_PROMPT','CODING_AGENT_KICKSTART_ID_FLAG','CODING_AGENT_KICKSTART_ID_TEXT','CODING_AGENT_KICKSTART_ROOT','CODING_AGENT_KICKSTART_MODEL','PSExecutionPolicyPreference','CLAUDE_CODE_DISABLE_TERMINAL_TITLE'].flatMap(key=>[`set "WS_V=unset"`,`if defined ${key} set "WS_V=set"`,`>>"%WS_OUT%" echo env.${key}=%WS_V%`]),
   `>>"%WS_OUT%" echo name=${name}`,
   '>>"%WS_OUT%" echo cwd=%WS_CWD%',
   '>>"%WS_OUT%" echo args=%*',
@@ -67,7 +67,7 @@ function setup(t,state,{clis=['claude','codex'],git=true,parent='작업 & 100% !
   if(git)writeFileSync(path.join(stub,'git.cmd'),fakeGit);
   const env=windowsEnv({
     PATH:[path.join(SYSTEM_ROOT,'System32'),SYSTEM_ROOT,path.join(SYSTEM_ROOT,'System32','Wbem'),path.dirname(POWERSHELL),stub].join(';'),
-    USERPROFILE:home,WS_TEST_DIR:logs,CLAUDECODE:'1',CODEX_THREAD_ID:'thread',TERM:'dumb',WORKFLOW_STUDIO_PROMPT:'stale',
+    USERPROFILE:home,WS_TEST_DIR:logs,CLAUDECODE:'1',CODEX_THREAD_ID:'thread',TERM:'dumb',CODING_AGENT_KICKSTART_PROMPT:'stale',
   });
   const cmd=(line,{input='',extraEnv={}}={})=>spawnSync(CMD,['/d','/c',line],{cwd:root,input,encoding:'utf8',env:{...env,...extraEnv},timeout:RUN_LIMIT,windowsVerbatimArguments:true});
   const calls=()=>readdirSync(logs).filter(name=>name.startsWith('call-')).map(name=>{
@@ -223,7 +223,7 @@ async function fullRun(project){
     assert.ok(call,'window for '+prompt);
     assert.deepEqual({name:call.name,argv:call.argv,cwd:call.cwd},{name,argv:[...options,prompt],cwd:'root'});
     // The launcher's -ExecutionPolicy Bypass (PSExecutionPolicyPreference) never reaches a window or CLI.
-    for(const key of ['CLAUDECODE','CODEX_THREAD_ID','TERM','WORKFLOW_STUDIO_CLI','WORKFLOW_STUDIO_PROMPT','WORKFLOW_STUDIO_ID_FLAG','WORKFLOW_STUDIO_ID_TEXT','WORKFLOW_STUDIO_ROOT','WORKFLOW_STUDIO_MODEL','PSExecutionPolicyPreference'])assert.equal(call['env.'+key],'unset',name+' '+key);
+    for(const key of ['CLAUDECODE','CODEX_THREAD_ID','TERM','CODING_AGENT_KICKSTART_CLI','CODING_AGENT_KICKSTART_PROMPT','CODING_AGENT_KICKSTART_ID_FLAG','CODING_AGENT_KICKSTART_ID_TEXT','CODING_AGENT_KICKSTART_ROOT','CODING_AGENT_KICKSTART_MODEL','PSExecutionPolicyPreference'])assert.equal(call['env.'+key],'unset',name+' '+key);
     assert.equal(call['env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE'],name==='claude'?'set':'unset',name+': Claude Code keeps the Workflow title');
   }
   assert.equal(readFileSync(path.join(project.root,'.workflow','runtime','context','B.json'),'latin1'),

@@ -448,7 +448,7 @@ for (const [label, options] of Object.entries(viewports)) {
     });
 
     pageTest('the theme menu: the button opens three choices (mouse and keyboard), keeps an explicit choice across reloads and tabs, and says the result', {...options, colorScheme:'dark'}, async ({page, context}) => {
-      const THEME_KEY = 'workflow-studio.theme', DARK = 'rgb(17, 17, 27)', LIGHT = 'rgb(220, 224, 232)';
+      const THEME_KEY = 'coding-agent-kickstart.theme', DARK = 'rgb(17, 17, 27)', LIGHT = 'rgb(220, 224, 232)';
       const button = page.locator('#theme-button'), menu = page.locator('#theme-menu');
       const shown = () => page.evaluate(key => ({
         label:document.getElementById('theme-button').textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem(key),
@@ -570,7 +570,7 @@ for (const [label, options] of Object.entries(viewports)) {
       const button = page.locator('#theme-button');
       const shown = () => page.evaluate(() => {
         const item = document.getElementById('theme-button');
-        return {label:item.textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem('workflow-studio.theme'), announced:document.getElementById('announcer').textContent,
+        return {label:item.textContent, theme:document.documentElement.dataset.theme, stored:localStorage.getItem('coding-agent-kickstart.theme'), announced:document.getElementById('announcer').textContent,
           title:item.getAttribute('title'), attributes:['aria-expanded', 'aria-controls', 'popovertarget'].map(name => item.getAttribute(name))};
       });
       const plain = {title:'누를 때마다 시스템 → 라이트 → 다크 순으로 바뀝니다.', attributes:[null, null, null]};

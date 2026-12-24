@@ -519,7 +519,7 @@ test('a saved state comes back with its radios, values and agent slots',async t=
 });
 
 test('tab storage the page cannot read opens blank and is replaced by the next change',async t=>{
-  for(const raw of ['{not json','{"format":"workflow-studio.stage1","version":9}','null','[]']){
+  for(const raw of ['{not json','{"format":"coding-agent-kickstart.stage1","version":9}','null','[]']){
     const page=await openPage(t,{stored:{[KEY]:raw}});
     assert.deepEqual(['count-2','mode-custom','os-macos'].map(id=>page.$(id).checked),[false,false,false],raw);
     assert.equal(page.$('progress-count').textContent,'0/4');
@@ -772,7 +772,7 @@ test('an error on typed text shows under its field at once; a missing value wait
   assert.equal(page.$('role-name-A-error').textContent,'A 담당 역할 이름은 40자 이하로 입력해주세요.');
   assert.equal(page.$('role-name-A').getAttribute('aria-invalid'),'true');
   assert.equal(page.$('validation-errors').hidden,true,'the list still waits for a press');
-  await page.type('project-context','앞 <!-- workflow-studio:context-empty --> 뒤');
+  await page.type('project-context','앞 <!-- coding-agent-kickstart:context-empty --> 뒤');
   assert.match(page.$('project-context-error').textContent,/빈 설명 표식/);
   await page.type('common-instructions','깨진 \uFFFD');
   assert.match(page.$('common-instructions-error').textContent,/^공통 지침에 깨진 문자/);

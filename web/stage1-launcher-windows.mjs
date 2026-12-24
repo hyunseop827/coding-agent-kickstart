@@ -71,16 +71,16 @@ export function windowsStubCmd(os){
   ]);
 }
 
-/** Runs in each new window. It takes its values from WORKFLOW_STUDIO_* and removes them before the CLI starts. */
+/** Runs in each new window. It takes its values from CODING_AGENT_KICKSTART_* and removes them before the CLI starts. */
 export const WINDOW_CHILD_SCRIPT=[
-  '$c = $env:WORKFLOW_STUDIO_CLI',
-  '$m = $env:WORKFLOW_STUDIO_MODEL',
-  '$p = $env:WORKFLOW_STUDIO_PROMPT',
-  '$f = $env:WORKFLOW_STUDIO_ID_FLAG',
-  '$i = $env:WORKFLOW_STUDIO_ID_TEXT',
-  '$t = $env:WORKFLOW_STUDIO_TITLE',
-  '$r = $env:WORKFLOW_STUDIO_ROOT',
-  "foreach ($n in @('CLI', 'MODEL', 'PROMPT', 'ID_FLAG', 'ID_TEXT', 'TITLE', 'ROOT')) { Remove-Item -LiteralPath ('Env:WORKFLOW_STUDIO_' + $n) -ErrorAction SilentlyContinue }",
+  '$c = $env:CODING_AGENT_KICKSTART_CLI',
+  '$m = $env:CODING_AGENT_KICKSTART_MODEL',
+  '$p = $env:CODING_AGENT_KICKSTART_PROMPT',
+  '$f = $env:CODING_AGENT_KICKSTART_ID_FLAG',
+  '$i = $env:CODING_AGENT_KICKSTART_ID_TEXT',
+  '$t = $env:CODING_AGENT_KICKSTART_TITLE',
+  '$r = $env:CODING_AGENT_KICKSTART_ROOT',
+  "foreach ($n in @('CLI', 'MODEL', 'PROMPT', 'ID_FLAG', 'ID_TEXT', 'TITLE', 'ROOT')) { Remove-Item -LiteralPath ('Env:CODING_AGENT_KICKSTART_' + $n) -ErrorAction SilentlyContinue }",
   'if ($t) { try { $Host.UI.RawUI.WindowTitle = $t } catch {} }',
   "if ($r) { try { Set-Location -LiteralPath $r -ErrorAction Stop } catch { $c = $null } }",
   "if ($c -and $p -and $f -and $i) { if ($m) { & $c $f $i --model $m $p } else { & $c $f $i $p } } else { Write-Host 'Coding Agent Kickstart: the start values are missing. Run ./workflow again in the project folder.' }",
@@ -121,13 +121,13 @@ function dataBlock(spec){
 const HEADER=String.raw`# Coding Agent Kickstart launcher for Windows PowerShell 5.1 (generated with the ZIP; do not edit).
 # Cmdlets and basic operators only: no .NET static calls, ::new, Add-Type or ConvertTo-Json, so it
 # also runs in Constrained Language Mode. No path or user-written text is part of this source;
-# each agent window gets its values through WORKFLOW_STUDIO_* environment variables.
+# each agent window gets its values through CODING_AGENT_KICKSTART_* environment variables.
 `;
 const BODY=String.raw`
 $LF = [string][char]10
 $CliLabels = @{ claude = 'Claude Code'; codex = 'Codex' }
 $SessionVariables = @(${AGENT_SESSION_ENV_VARS.map(name=>"'"+name+"'").join(', ')})
-$StartVariables = @('WORKFLOW_STUDIO_CLI', 'WORKFLOW_STUDIO_MODEL', 'WORKFLOW_STUDIO_PROMPT', 'WORKFLOW_STUDIO_ID_FLAG', 'WORKFLOW_STUDIO_ID_TEXT', 'WORKFLOW_STUDIO_TITLE', 'WORKFLOW_STUDIO_ROOT')
+$StartVariables = @('CODING_AGENT_KICKSTART_CLI', 'CODING_AGENT_KICKSTART_MODEL', 'CODING_AGENT_KICKSTART_PROMPT', 'CODING_AGENT_KICKSTART_ID_FLAG', 'CODING_AGENT_KICKSTART_ID_TEXT', 'CODING_AGENT_KICKSTART_TITLE', 'CODING_AGENT_KICKSTART_ROOT')
 $LauncherVariables = @('PSExecutionPolicyPreference')
 $ContextFile = '.workflow/PROJECT_CONTEXT.md'
 $DeclinedMarker = '.workflow/runtime/state/git-init-declined'
@@ -471,13 +471,13 @@ $Opened = @()
 foreach ($agent in $Agents) {
   Clear-SessionEnvironment
   Set-TitleSetting ($agent.Cli -eq 'claude')
-  $env:WORKFLOW_STUDIO_CLI = $CliPaths[$agent.Cli]
-  if ($agent.Model) { $env:WORKFLOW_STUDIO_MODEL = $agent.Model }
-  $env:WORKFLOW_STUDIO_PROMPT = $Prompts[$agent.Id]
-  $env:WORKFLOW_STUDIO_ID_FLAG = $agent.IdFlag
-  $env:WORKFLOW_STUDIO_ID_TEXT = $agent.IdText
-  $env:WORKFLOW_STUDIO_TITLE = 'Workflow ' + $agent.Id + ' - ' + $CliLabels[$agent.Cli]
-  $env:WORKFLOW_STUDIO_ROOT = $Root
+  $env:CODING_AGENT_KICKSTART_CLI = $CliPaths[$agent.Cli]
+  if ($agent.Model) { $env:CODING_AGENT_KICKSTART_MODEL = $agent.Model }
+  $env:CODING_AGENT_KICKSTART_PROMPT = $Prompts[$agent.Id]
+  $env:CODING_AGENT_KICKSTART_ID_FLAG = $agent.IdFlag
+  $env:CODING_AGENT_KICKSTART_ID_TEXT = $agent.IdText
+  $env:CODING_AGENT_KICKSTART_TITLE = 'Workflow ' + $agent.Id + ' - ' + $CliLabels[$agent.Cli]
+  $env:CODING_AGENT_KICKSTART_ROOT = $Root
   try { Start-Process -FilePath $PowerShellPath -WorkingDirectory $WorkingDirectory -ArgumentList $ChildArguments -ErrorAction Stop; $Opened += $agent.Id }
   catch {
     Clear-SessionEnvironment
