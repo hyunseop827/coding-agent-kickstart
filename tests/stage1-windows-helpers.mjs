@@ -40,16 +40,16 @@ export function expectedSnapshot(root,agentId,documents){
  * marker anywhere in the file, whatever surrounds it (CRLF, spaces, U+0085, a BOM, other text).
  * tests/stage1-launcher-posix.test.mjs runs the same cases, so both launchers judge alike. */
 export const CONTEXT_CASES=Object.freeze([
-  ['<!-- workflow-studio:context-empty -->\n# 프로젝트 설명\n','empty'],
-  ['# 제목\r\n<!-- workflow-studio:context-empty -->\r\n','empty'],
-  ['# 제목\r<!-- workflow-studio:context-empty -->\r','empty'],
-  ['  <!-- workflow-studio:context-empty -->  \n','empty'],
-  ['\t<!-- workflow-studio:context-empty -->','empty'],
-  ['\uFEFF<!-- workflow-studio:context-empty -->\n','empty'],
-  ['설명\n\u0085<!-- workflow-studio:context-empty -->\n','empty'],
-  ['설명 <!-- workflow-studio:context-empty --> 안\n','empty'],
+  ['<!-- coding-agent-kickstart:context-empty -->\n# 프로젝트 설명\n','empty'],
+  ['# 제목\r\n<!-- coding-agent-kickstart:context-empty -->\r\n','empty'],
+  ['# 제목\r<!-- coding-agent-kickstart:context-empty -->\r','empty'],
+  ['  <!-- coding-agent-kickstart:context-empty -->  \n','empty'],
+  ['\t<!-- coding-agent-kickstart:context-empty -->','empty'],
+  ['\uFEFF<!-- coding-agent-kickstart:context-empty -->\n','empty'],
+  ['설명\n\u0085<!-- coding-agent-kickstart:context-empty -->\n','empty'],
+  ['설명 <!-- coding-agent-kickstart:context-empty --> 안\n','empty'],
   ['# 프로젝트 설명\n\n정리한 설명입니다.\n','filled'],
-  ['# 설명\n<!-- workflow-studio:context -->\n<!-- workflow-studio:context-empty --\n','filled'],
+  ['# 설명\n<!-- coding-agent-kickstart:context -->\n<!-- coding-agent-kickstart:context-empty --\n','filled'],
   ['','filled'],
 ]);
 

@@ -1,9 +1,9 @@
 import {STAGE1_TEMPLATES,roleNameError,roleDocumentError,hasControlCharacter,hasBrokenCharacter,BROKEN_NOTE,codePointLength,tooLong,TEXT_MAX,COMMON_MAX} from './stage1-templates.mjs';
 
 /** Stage-1 page state and its resolved download form (docs/STAGE1_DESIGN.md 3.3). */
-export const STAGE1_FORMAT='workflow-studio.stage1';
+export const STAGE1_FORMAT='coding-agent-kickstart.stage1';
 const STAGE1_VERSION=1;
-export const STAGE1_STORAGE_KEY='workflow-studio.stage1.v1';
+export const STAGE1_STORAGE_KEY='coding-agent-kickstart.stage1.v1';
 export const AGENT_IDS=Object.freeze(['A','B','C','D']);
 export const OS_CHOICES=Object.freeze(['macos','windows','linux']);
 export const CLI_CHOICES=Object.freeze(['claude','codex']);
@@ -11,7 +11,7 @@ export const CLI_LABELS=Object.freeze({claude:'Claude Code',codex:'Codex'});
 export const OS_LABELS=Object.freeze({macos:'macOS',windows:'Windows',linux:'Linux'});
 // A model ID: a letter or digit, then up to 159 letters, digits and . _ : / [ ] - (no spaces or quotes).
 export const MODEL_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,159}$/;
-export const CONTEXT_MARKER='<!-- workflow-studio:context-empty -->';
+export const CONTEXT_MARKER='<!-- coding-agent-kickstart:context-empty -->';
 // Claude Code's folder-trust screen focuses 'No, exit', so Enter alone quits it (real-CLI check, 2026-10-17).
 // Shown by both launchers; plain text without " $ ` \\ so it fits sh double quotes and PowerShell single quotes.
 export const CLAUDE_TRUST_HINT="처음 여는 폴더면 CLI가 이 폴더를 신뢰할지 먼저 묻습니다. Claude Code는 기본 선택이 'No, exit'이라 Enter만 누르면 종료되니, 화살표로 'Yes, I trust this folder'를 고른 뒤 Enter를 누르세요.";

@@ -5,7 +5,7 @@
  * a radio there, its tokens and its #theme-option-name::before icon rule in style.css, its entries below and its
  * name in the no-popover button title (e2e checks the same text). Without popover support the button cycles. */
 (function(){
-  var KEY='workflow-studio.theme',MODES=['system','light','dark'];
+  var KEY='coding-agent-kickstart.theme',MODES=['system','light','dark'];
   // BAR_COLORS are the --bg values of style.css (tests/theme-tokens.test.mjs keeps them equal).
   var LABELS={light:'라이트',dark:'다크'},BAR_COLORS={dark:'#11111b',light:'#dce0e8'};
   var root=document.documentElement,light=window.matchMedia('(prefers-color-scheme: light)');

@@ -81,11 +81,11 @@
 
 ### 3.3 구성 형식과 검증
 
-- 브라우저 저장: 탭마다 따로인 `sessionStorage`의 `workflow-studio.stage1.v1`. 그 탭의 설정은 새로 고침과 뒤로·앞으로 이동(`performance`의 navigation type이 `reload`·`back_forward`)일 때만 되살리고, 그 밖에 들어오면(새 탭, 같은 탭에서 주소·링크·북마크로 다시 옴) 읽지 않고 지운 뒤 빈 화면으로 연다. 이유: 들어올 때마다 지난 선택이 되살아나 바로 다운로드할 수 있게 되지 않게(2026-10-29 사용자 결정). 탭을 복제하면 그때의 설정이 복사되고, 브라우저가 되살린 탭(닫은 탭 다시 열기, 이전 탭 이어서 열기)은 브라우저가 주는 navigation type에 따라 남을 수 있다.
-- 상태: `{format:'workflow-studio.stage1', version:1, os, project:{name, context}, mode:'custom'|'template'|null, templateId, agentCount:1~4|null, commonInstructions, agents:{A:{cli:'claude'|'codex'|null, model, roleName, roleDocument}, …}}`. 숨긴 담당 칸의 내용도 남긴다(담당 수를 다시 늘리면 복원).
+- 브라우저 저장: 탭마다 따로인 `sessionStorage`의 `coding-agent-kickstart.stage1.v1`. 그 탭의 설정은 새로 고침과 뒤로·앞으로 이동(`performance`의 navigation type이 `reload`·`back_forward`)일 때만 되살리고, 그 밖에 들어오면(새 탭, 같은 탭에서 주소·링크·북마크로 다시 옴) 읽지 않고 지운 뒤 빈 화면으로 연다. 이유: 들어올 때마다 지난 선택이 되살아나 바로 다운로드할 수 있게 되지 않게(2026-10-29 사용자 결정). 탭을 복제하면 그때의 설정이 복사되고, 브라우저가 되살린 탭(닫은 탭 다시 열기, 이전 탭 이어서 열기)은 브라우저가 주는 navigation type에 따라 남을 수 있다.
+- 상태: `{format:'coding-agent-kickstart.stage1', version:1, os, project:{name, context}, mode:'custom'|'template'|null, templateId, agentCount:1~4|null, commonInstructions, agents:{A:{cli:'claude'|'codex'|null, model, roleName, roleDocument}, …}}`. 숨긴 담당 칸의 내용도 남긴다(담당 수를 다시 늘리면 복원).
 - **기본 선택 없음:** 화면은 빈 상태(`createStage1Blank`: OS·작업 방식·담당 수·CLI 모두 없음, 글은 빈칸)로 시작한다. 이유: 네 단계를 모두 사용자가 직접 골라야 ZIP을 받게 하려는 것(2026-10-26 사용자 결정). `createStage1Defaults`(직접 작성, 담당 2명, A Claude Code·B Codex)로 화면이 시작하지는 않는다. 시험과 실제 CLI 하네스가 완성된 설정을 만드는 바탕이다.
 - 정규화: 모르는 키는 버리고, 고를 값(OS·작업 방식·담당 수·CLI)이 없거나 틀리면 빈 값(null)으로 두고(기본값으로 채우지 않음), 글은 그대로 둔다. 예전 화면이 저장한 상태(작업 방식·담당 수·CLI가 늘 있음)는 그대로 되살아난다. 다른 형식·버전은 한국어 오류로 거부한다.
-- **내부 이름:** 저장 키·형식 이름·빈 설명 표식의 `workflow-studio`와 Windows 창 환경변수의 `WORKFLOW_STUDIO_`는 이름을 정하기 전의 가제다. 그대로 둔다. 이유: 표식은 전에 받은 ZIP의 `PROJECT_CONTEXT.md`에도 있어 새 실행기가 알아봐야 하고, 나머지는 사용자에게 보이지 않는다.
+- **내부 이름:** 저장 키·형식 이름·빈 설명 표식은 `coding-agent-kickstart`로, Windows 창 환경변수는 `CODING_AGENT_KICKSTART_`로 시작한다. 2026-12-24까지 받은 ZIP의 빈 `PROJECT_CONTEXT.md`에는 표식이 옛 가제로 적혀 있어, 그 파일을 새 ZIP의 폴더에 옮기면 새 실행기는 채워진 설명으로 본다. 옛 표식은 알아보게 하지 않는다. 이유: 주소를 알리기 전이라 그런 ZIP은 저장소 주인에게만 있고, ZIP README의 "설정 바꾸기"대로 하면 빈 파일은 새것으로 바뀐다.
 - `resolveStage1`이 다운로드용 확정 형식을 만든다. 템플릿 모드에서는 담당 수·역할·공통 지침을 **템플릿에서만** 가져온다. CLI·모델은 두 모드 모두 화면 값이다. ZIP 문서는 이 형식으로 만든다.
 
 | 항목 | 규칙 |
@@ -148,7 +148,7 @@
 - **Codex 공용 서버:** Codex(npm 설치 포함)는 백그라운드 서버(`~/.codex/packages/app-server-daemon/…/codex app-server`)를 하나 띄워 같이 쓰지만, 실행기처럼 `-c`로 설정을 넘기면 그 서버를 쓰지 않고 자기 안에서 돈다(Codex 0.163.0: 화면 경고 `Running without the shared background server: command-line configuration overrides (-c, …) requires embedded mode.`, 서버가 꺼져 있으면 띄우지도 않음). 그래서 담당 창과 정리 세션의 Codex에는 다른 프로그램에서 뜬 서버의 환경이 닿지 않고, 창을 닫으면 함께 끝나므로 README에 서버 안내를 두지 않는다. 실행기는 서버를 건드리지 않는다(사용자의 다른 Codex 작업이 끊기므로).
 - **사용자가 쓴 글은 sh·cmd·ps1 원문에 넣지 않는다.** 원문에는 검증된 토큰(담당 ID, CLI 종류, 모델 ID, 담당 수)과 고정 ASCII 첫 지시·담당 ID 지침만 들어간다.
 - `menu.txt`: 담당 순서대로 `A · <역할 이름> (Claude Code)`(Codex는 `(Codex)`), UTF-8, LF. 실행기는 해석하지 않고 출력만 한다.
-- **빈 설명 표식:** `<!-- workflow-studio:context-empty -->`. 실행기는 이 표식이 `PROJECT_CONTEXT.md` **어디에든** 있으면 비어 있다고 본다. 이유: "한 줄 전체" 규칙은 OS마다 공백·BOM 처리가 달라 판단이 어긋났다. 설명을 정리한 담당은 파일을 다시 쓰며 표식을 지운다.
+- **빈 설명 표식:** `<!-- coding-agent-kickstart:context-empty -->`. 실행기는 이 표식이 `PROJECT_CONTEXT.md` **어디에든** 있으면 비어 있다고 본다. 이유: "한 줄 전체" 규칙은 OS마다 공백·BOM 처리가 달라 판단이 어긋났다. 설명을 정리한 담당은 파일을 다시 쓰며 표식을 지운다.
 - **빈 `PROJECT_CONTEXT.md`:** 표식과 "정리 방법"(묻기 → 요약 확인 → 파일을 통째로 다시 쓰기)이 들어 있다. 정리한 담당이 파일을 다시 쓰면 둘 다 사라진다. 이유: 한 번만 쓰는 정리 안내를 따로 두거나 `AGENTS.md`에 넣지 않으려고(`AGENTS.md`는 모든 대화에 계속 들어간다).
   - 묻는 항목에 실행·검증 명령(빌드·시험·실행 명령)이 있고, 다시 쓸 때 항목마다 이름이 같은 절(`## 실행·검증 명령` 등)로 쓴다. 다른 항목은 모르면 "미정"이지만, 명령을 모르면 그 절은 쓰지 않는다. 이유: 템플릿이 빌드·시험 명령을 그 절에서 읽고, 그 절이 없거나 "미정"이면 A가 작업을 시작할 때 찾아 채운다([시나리오 4](SCENARIOS.md#시나리오-4--템플릿-설계구현검증으로-일하기)).
   - 다시 쓸 때 표식·"아직 비어 있습니다" 문단·"정리 방법" 말고 파일에 이미 있던 절은 확인받은 대로 남긴다(이름이 같은 항목이면 그 절에 담는다). 이유: 정리를 건너뛰고(`[y/N]`에 `y`) 일한 담당이 더한 절(예: `## 실행·검증 명령`)이 다음 `./workflow`의 정리에서 지워지지 않게.
@@ -278,13 +278,13 @@
 
 **창 열기**
 - 창마다 `Start-Process`로 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -NoExit -EncodedCommand <고정 스크립트>`를 연다(절대경로인 이유는 위 5번과 같음). 창에는 `-ExecutionPolicy`를 주지 않는다. 창 제목은 `Workflow <X> - <CLI 이름>`이다.
-- CLI 경로·모델·첫 지시·담당 ID 지침(플래그와 글)·제목·루트는 환경변수 `WORKFLOW_STUDIO_CLI MODEL PROMPT ID_FLAG ID_TEXT TITLE ROOT`로 넘긴다. 창 스크립트는 읽은 뒤 지운다. 이유: PowerShell은 `‘ ’ ‚ ‛`도 작은따옴표로 읽어, 값을 원문에 넣으면 주입이 된다.
+- CLI 경로·모델·첫 지시·담당 ID 지침(플래그와 글)·제목·루트는 환경변수 `CODING_AGENT_KICKSTART_CLI MODEL PROMPT ID_FLAG ID_TEXT TITLE ROOT`로 넘긴다. 창 스크립트는 읽은 뒤 지운다. 이유: PowerShell은 `‘ ’ ‚ ‛`도 작은따옴표로 읽어, 값을 원문에 넣으면 주입이 된다.
 - `-WorkingDirectory`는 와일드카드 문자를 백틱으로 이스케이프해 넘긴다.
 - `-NoExit`라 CLI가 끝나면 창은 프로젝트 폴더의 PowerShell로 남는다(macOS와 달리 종료 코드 0에도 남는다).
 - 창은 시스템 기본 터미널에서 열린다(`Start-Process`가 정함. Windows Terminal이 기본이면 그 창이나 탭, 아니면 콘솔 창). macOS와 달리 실행한 터미널 앱을 따르지 않는다(사용자 결정, 2026-10-25).
 
 **환경변수 정리**
-- macOS와 같은 목록, `TERM=dumb`, `GIT_EDITOR=true`, 앞 창의 `WORKFLOW_STUDIO_*`, `PSExecutionPolicyPreference`를 정리 세션 전과 각 창 전에 지운다. 이유: `-ExecutionPolicy Bypass`가 이 변수로 자식에게 물려진다.
+- macOS와 같은 목록, `TERM=dumb`, `GIT_EDITOR=true`, 앞 창의 `CODING_AGENT_KICKSTART_*`, `PSExecutionPolicyPreference`를 정리 세션 전과 각 창 전에 지운다. 이유: `-ExecutionPolicy Bypass`가 이 변수로 자식에게 물려진다.
 - Claude Code 창에만 `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1`을 넣고, 다른 창 전에는 원래 값으로 돌려놓는다.
 - Windows에는 `env -i`에 해당하는 것이 없어, 창은 실행기의 나머지 환경을 물려받는다.
 
