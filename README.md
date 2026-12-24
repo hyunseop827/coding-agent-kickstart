@@ -21,7 +21,7 @@ PC에 필요한 것은 쓰려는 CLI의 설치와 로그인뿐이고, 템플릿�
 
 ## 문의와 사용 조건
 
-- **문의:** 이 저장소의 [Issues](https://github.com/hyunseop827/coding-agent-kickstart/issues)에 남겨 주세요.
+- **문의:** 이 저장소의 [Issues](https://github.com/hyunseop827/coding-agent-kickstart/issues)에 남겨 주세요. 보안 문제는 남에게 보이지 않는 [비공개 신고](https://github.com/hyunseop827/coding-agent-kickstart/security/advisories/new)로 알려 주세요.
 - **사용 조건:** 회사 일을 포함해 어떤 프로젝트에든 쓰고 고쳐도 됩니다. 이 사이트나 템플릿 자체를 팔거나 유료 서비스로 내놓는 것은 안 됩니다. 보증은 없습니다.
 - 개인이 만든 비공식 도구이며 Anthropic·OpenAI와 관계없습니다.
 - 저장소 전체의 조건은 [LICENSE](LICENSE)에 있고, 화면 글꼴과 아이콘에는 각자의 라이선스가 따로 있습니다([web/fonts/SOURCES.txt](web/fonts/SOURCES.txt), [web/fonts/OFL.txt](web/fonts/OFL.txt)).
