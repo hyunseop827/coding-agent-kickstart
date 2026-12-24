@@ -84,8 +84,8 @@
 - 브라우저 저장: 탭마다 따로인 `sessionStorage`의 `coding-agent-kickstart.stage1.v1`. 그 탭의 설정은 새로 고침과 뒤로·앞으로 이동(`performance`의 navigation type이 `reload`·`back_forward`)일 때만 되살리고, 그 밖에 들어오면(새 탭, 같은 탭에서 주소·링크·북마크로 다시 옴) 읽지 않고 지운 뒤 빈 화면으로 연다. 이유: 들어올 때마다 지난 선택이 되살아나 바로 다운로드할 수 있게 되지 않게(2026-10-29 사용자 결정). 탭을 복제하면 그때의 설정이 복사되고, 브라우저가 되살린 탭(닫은 탭 다시 열기, 이전 탭 이어서 열기)은 브라우저가 주는 navigation type에 따라 남을 수 있다.
 - 상태: `{format:'coding-agent-kickstart.stage1', version:1, os, project:{name, context}, mode:'custom'|'template'|null, templateId, agentCount:1~4|null, commonInstructions, agents:{A:{cli:'claude'|'codex'|null, model, roleName, roleDocument}, …}}`. 숨긴 담당 칸의 내용도 남긴다(담당 수를 다시 늘리면 복원).
 - **기본 선택 없음:** 화면은 빈 상태(`createStage1Blank`: OS·작업 방식·담당 수·CLI 모두 없음, 글은 빈칸)로 시작한다. 이유: 네 단계를 모두 사용자가 직접 골라야 ZIP을 받게 하려는 것(2026-10-26 사용자 결정). `createStage1Defaults`(직접 작성, 담당 2명, A Claude Code·B Codex)로 화면이 시작하지는 않는다. 시험과 실제 CLI 하네스가 완성된 설정을 만드는 바탕이다.
-- 정규화: 모르는 키는 버리고, 고를 값(OS·작업 방식·담당 수·CLI)이 없거나 틀리면 빈 값(null)으로 두고(기본값으로 채우지 않음), 글은 그대로 둔다. 예전 화면이 저장한 상태(작업 방식·담당 수·CLI가 늘 있음)는 그대로 되살아난다. 다른 형식·버전은 한국어 오류로 거부한다.
-- **내부 이름:** 저장 키·형식 이름·빈 설명 표식은 `coding-agent-kickstart`로, Windows 창 환경변수는 `CODING_AGENT_KICKSTART_`로 시작한다. 2026-12-24까지 받은 ZIP의 빈 `PROJECT_CONTEXT.md`에는 표식이 옛 가제로 적혀 있어, 그 파일을 새 ZIP의 폴더에 옮기면 새 실행기는 채워진 설명으로 본다. 옛 표식은 알아보게 하지 않는다. 이유: 주소를 알리기 전이라 그런 ZIP은 저장소 주인에게만 있고, ZIP README의 "설정 바꾸기"대로 하면 빈 파일은 새것으로 바뀐다.
+- 정규화: 모르는 키는 버리고, 고를 값(OS·작업 방식·담당 수·CLI)이 없거나 틀리면 빈 값(null)으로 두고(기본값으로 채우지 않음), 글은 그대로 둔다. 다른 형식·버전은 한국어 오류로 거부한다.
+- **내부 이름:** 저장 키·형식 이름·빈 설명 표식은 `coding-agent-kickstart`로, Windows 창 환경변수는 `CODING_AGENT_KICKSTART_`로 시작한다. 2026-12-24까지 받은 ZIP의 빈 `PROJECT_CONTEXT.md`에는 표식이 옛 가제로 적혀 있어, 그 파일을 새 ZIP의 폴더에 옮기면 새 실행기는 채워진 설명으로 본다. 옛 표식은 알아보게 하지 않는다. 이유: 주소를 알리기 전이라 그런 ZIP은 저장소 주인에게만 있고, ZIP README의 "설정 바꾸기"대로 하면 아무것도 더하지 않은 빈 파일은 새것으로 바뀐다. 담당이 `## 실행·검증 명령` 같은 절을 더해 둔 빈 파일을 되돌려 놓을 때는 첫 줄을 새 표식으로 바꾼다.
 - `resolveStage1`이 다운로드용 확정 형식을 만든다. 템플릿 모드에서는 담당 수·역할·공통 지침을 **템플릿에서만** 가져온다. CLI·모델은 두 모드 모두 화면 값이다. ZIP 문서는 이 형식으로 만든다.
 
 | 항목 | 규칙 |

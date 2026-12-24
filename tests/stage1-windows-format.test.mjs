@@ -132,6 +132,10 @@ test('the window command is a constant UTF-16LE base64 script that reads, clears
   for(const state of STATES){
     const ps1=ps1Of(state);
     assert.ok(ps1.includes("\r\n$ChildCommand = '"+WINDOW_CHILD_COMMAND+"'\r\n"));
+    // The launcher sets, and clears before the next window, exactly the variables the window reads.
+    const names=[...WINDOW_CHILD_SCRIPT.matchAll(/\$env:([A-Z_]+)/g)].map(match=>match[1]);
+    assert.deepEqual([...ps1.matchAll(/\$env:([A-Z_]+) = /g)].map(match=>match[1]).filter(name=>name!=='CLAUDE_CODE_DISABLE_TERMINAL_TITLE'),names);
+    assert.ok(ps1.includes("\r\n$StartVariables = @('"+names.join("', '")+"')\r\n"));
     // No -ExecutionPolicy for the windows (an -EncodedCommand is not a script file), and the launcher's own
     // Bypass (PSExecutionPolicyPreference, set by powershell.exe -ExecutionPolicy) is removed before any CLI or window.
     assert.ok(ps1.includes("$ChildArguments = @('-NoLogo', '-NoProfile', '-NoExit', '-EncodedCommand', $ChildCommand)"));
