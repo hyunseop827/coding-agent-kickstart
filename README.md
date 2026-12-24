@@ -90,7 +90,7 @@ my-app/
 ```
 
 > [!TIP]
-> 처음 실행하면 몇 가지를 묻습니다. Git 저장소로 만들지 물으면 Enter를 누르고, Claude Code가 폴더를 믿을지 물으면 `Yes, I trust this folder`를 고릅니다(그냥 Enter를 누르면 끝납니다). 나오는 순서는 [시나리오 1](docs/SCENARIOS.md#시나리오-1--macos에서-처음-쓰기)에 있습니다.
+> 처음 실행하면 몇 가지를 묻습니다. Git 저장소로 만들지 물으면 Enter를 누르고, Claude Code가 폴더를 믿을지 물으면 화살표로 `Yes, I trust this folder`를 고릅니다. 기본 선택이 `No, exit`라서 Enter만 누르면 Claude Code가 꺼집니다. 나오는 순서는 [시나리오 1](docs/SCENARIOS.md#시나리오-1--macos에서-처음-쓰기)에 있습니다.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/step-4-dark.png"><img src="docs/images/step-4-light.png" width="100%" alt="4단계: 담당마다 창"></picture>
 
@@ -103,12 +103,12 @@ my-app/
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/key-user-dark.png"><img src="docs/images/key-user-light.png" width="44" alt="회색 선"></picture> 나 &nbsp; <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/key-a-dark.png"><img src="docs/images/key-a-light.png" width="44" alt="초록 선"></picture> 담당 A &nbsp; <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/key-b-dark.png"><img src="docs/images/key-b-light.png" width="44" alt="보라 선"></picture> 담당 B &nbsp; <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/key-sub-dark.png"><img src="docs/images/key-sub-light.png" width="44" alt="주황 선"></picture> 서브 에이전트(담당이 자기 CLI 안에서 부르는 도우미)
 
 <p align="center">
-<a href="docs/SCENARIOS.md#시나리오-4--템플릿-설계구현검증으로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-1-dark.png"><img src="docs/images/template-1-light.png" width="410" alt="설계·구현·검증, 담당 2명. 내가 할 일을 주면 A가 설계, 구현, 리뷰를 합니다. 넘길 말은 내가 B의 창으로 옮기고 B가 검증합니다. 고칠 것이 있으면 구현으로 돌아가고, 둘 다 허가하면 병합합니다."></picture></a>
-<a href="docs/SCENARIOS.md#시나리오-5--템플릿-설계구현자체-리뷰로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-2-dark.png"><img src="docs/images/template-2-light.png" width="410" alt="설계·구현·자체 리뷰, 담당 1명. A가 창 하나에서 설계하고 구현하면 서브 에이전트가 리뷰합니다. 고칠 것이 있으면 구현으로 돌아가고, 끝나면 병합합니다."></picture></a>
-<a href="docs/SCENARIOS.md#시나리오-6--템플릿-빠른-mvp로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-3-dark.png"><img src="docs/images/template-3-light.png" width="410" alt="빠른 MVP, 담당 1명. 내가 아이디어를 주면 A가 질문과 답으로 계획을 세우고, 내가 승인하면 뼈대를 만듭니다. 서브 에이전트들이 동시에 3개까지 나눠 구현하고 A가 통합합니다."></picture></a>
-<a href="docs/SCENARIOS.md#시나리오-7--템플릿-보안-점검으로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-4-dark.png"><img src="docs/images/template-4-light.png" width="410" alt="보안 점검, 담당 1명. 내가 범위를 정하면 A가 후보를 찾습니다. 서브 에이전트가 반박해 거짓 경보를 거르고, 다른 서브 에이전트가 고치고, 새 서브 에이전트가 다시 공격해 검증하면 A가 보고합니다."></picture></a>
-<a href="docs/SCENARIOS.md#시나리오-8--템플릿-오케스트레이션으로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-5-dark.png"><img src="docs/images/template-5-light.png" width="410" alt="오케스트레이션, 담당 1명. A가 질문과 답으로 명세를 쓰고 내가 시작이라고 답합니다. 작은 일은 A가 바로 하고 큰 일은 서브 에이전트들이 나눠 합니다. A가 확인하고 보고합니다."></picture></a>
-<a href="https://coding-agent-kickstart.hs827.workers.dev/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-own-dark.png"><img src="docs/images/template-own-light.png" width="410" alt="직접 작성, 담당 1~4명. 나에게서 나온 네 줄이 공통 지침을 지나 담당 A, B, C, D의 창으로 하나씩 들어갑니다. 창마다 역할을 적는 칸이 비어 있습니다."></picture></a>
+<a href="docs/SCENARIOS.md#시나리오-4--템플릿-설계구현검증으로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-1-dark.png"><img src="docs/images/template-1-light.png" width="400" alt="설계·구현·검증, 담당 2명. 코드를 바꾼 일은 B가 검증하고, 둘 다 허가해야 병합합니다. 내가 할 일을 주면 A가 설계, 구현, 리뷰를 합니다. 넘길 말은 내가 B의 창으로 옮기고 B가 검증합니다. 고칠 것이 있으면 구현으로 돌아가고, 둘 다 허가하면 병합합니다."></picture></a>
+<a href="docs/SCENARIOS.md#시나리오-5--템플릿-설계구현자체-리뷰로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-2-dark.png"><img src="docs/images/template-2-light.png" width="400" alt="설계·구현·자체 리뷰, 담당 1명. 창 하나에서 만들고, 바꾼 코드는 서브 에이전트가 리뷰합니다. A가 창 하나에서 설계하고 구현하면 서브 에이전트가 리뷰합니다. 고칠 것이 있으면 구현으로 돌아가고, 끝나면 병합합니다."></picture></a>
+<a href="docs/SCENARIOS.md#시나리오-6--템플릿-빠른-mvp로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-3-dark.png"><img src="docs/images/template-3-light.png" width="400" alt="빠른 MVP, 담당 1명. 아이디어를 돌아가는 첫 버전으로 빨리 만듭니다. 내가 아이디어를 주면 A가 질문과 답으로 계획을 세우고, 내가 승인하면 뼈대를 만듭니다. 서브 에이전트들이 동시에 3개까지 나눠 구현하고 A가 통합합니다."></picture></a>
+<a href="docs/SCENARIOS.md#시나리오-7--템플릿-보안-점검으로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-4-dark.png"><img src="docs/images/template-4-light.png" width="400" alt="보안 점검, 담당 1명. 커밋이 있는 저장소에서 보안 문제를 찾아 고칩니다. 내가 범위를 정하면 A가 후보를 찾습니다. 서브 에이전트가 반박해 거짓 경보를 거르고, 다른 서브 에이전트가 고치고, 새 서브 에이전트가 다시 공격해 검증하면 A가 보고합니다."></picture></a>
+<a href="docs/SCENARIOS.md#시나리오-8--템플릿-오케스트레이션으로-일하기"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-5-dark.png"><img src="docs/images/template-5-light.png" width="400" alt="오케스트레이션, 담당 1명. 정할 것이 남지 않을 때까지 묻고, 큰 일을 나눠 시킵니다. A가 질문과 답으로 명세를 쓰고 내가 시작이라고 답합니다. 작은 일은 A가 바로 하고 큰 일은 서브 에이전트들이 나눠 합니다. A가 확인하고 보고합니다."></picture></a>
+<a href="https://coding-agent-kickstart.hs827.workers.dev/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/template-own-dark.png"><img src="docs/images/template-own-light.png" width="400" alt="직접 작성, 담당 1~4명. 역할 이름, 역할 문서, 공통 지침을 직접 적습니다. 나에게서 나온 네 줄이 공통 지침을 지나 담당 A, B, C, D의 창으로 하나씩 들어갑니다. 창마다 역할을 적는 칸이 비어 있습니다."></picture></a>
 </p>
 
 ## 시나리오
@@ -139,9 +139,9 @@ my-app/
 ## 사용 조건
 
 <p align="center">
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terms-yes-dark.png"><img src="docs/images/terms-yes-light.png" width="272" alt="해도 됩니다: 개인 프로젝트에 쓰기, 회사 일에 쓰기, 고쳐서 쓰기"></picture></a>
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terms-no-dark.png"><img src="docs/images/terms-no-light.png" width="272" alt="안 됩니다: 이 사이트나 템플릿을 팔기, 유료 서비스로 내놓기"></picture></a>
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terms-note-dark.png"><img src="docs/images/terms-note-light.png" width="272" alt="알아 두세요: 보증은 없습니다"></picture></a>
+<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terms-yes-dark.png"><img src="docs/images/terms-yes-light.png" width="264" alt="해도 됩니다: 개인 프로젝트에 쓰기, 회사 일에 쓰기, 고쳐서 쓰기"></picture></a>
+<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terms-no-dark.png"><img src="docs/images/terms-no-light.png" width="264" alt="안 됩니다: 이 사이트나 템플릿을 팔기, 유료 서비스로 내놓기"></picture></a>
+<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terms-note-dark.png"><img src="docs/images/terms-note-light.png" width="264" alt="알아 두세요: 보증은 없습니다"></picture></a>
 </p>
 
 > 회사 일을 포함해 어떤 프로젝트에든 쓰고 고쳐도 됩니다. 이 사이트나 템플릿 자체를 팔거나 유료 서비스로 내놓는 것은 안 됩니다. 보증은 없습니다.

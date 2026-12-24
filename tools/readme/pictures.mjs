@@ -33,7 +33,7 @@ const PICTURES=new Map(SCENES.map(([name,width,height,html])=>[name,['png',(brow
 PICTURES.set('site',['png',async(browser,theme)=>{
   const server=await startStaticServer();
   try{
-    const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:2,colorScheme:theme,reducedMotion:'reduce',locale:'ko-KR'});
+    const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFactor:2,colorScheme:theme,locale:'ko-KR'});
     await page.goto(server.origin+'/');
     await page.check('#os-macos');await page.fill('#project-name','my-app');await page.check('#mode-template');await page.check('#template-1');
     await page.selectOption('#cli-A','claude');await page.selectOption('#cli-B','codex');

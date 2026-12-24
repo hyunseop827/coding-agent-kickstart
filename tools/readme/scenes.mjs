@@ -3,7 +3,7 @@
 // One language for all: the four dots of the logo go on as four lines, one for each agent. A line is who works, a ring is
 // what they do, "나" is the user, an orange line a sub-agent.
 // Drawn by hand, so nothing notices when they no longer tell the truth: change TEMPLATES here when the way a template works
-// changes, and TERMS when the terms of use do. Only the names and numbers of the templates are read from web/.
+// changes, and TERMS when the terms of use do. Of the cards, only the names and numbers of the templates come from web/.
 import {readFileSync} from 'node:fs';
 import {STAGE1_TEMPLATES} from '../../web/stage1-templates.mjs';
 
